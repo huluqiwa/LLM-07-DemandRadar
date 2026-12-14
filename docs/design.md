@@ -35,16 +35,21 @@
 
 🔴 一套 compose 跑全栈，六个服务：
 
-| 服务 | 镜像 | 端口 | 内存硬限 | 作用 |
-| --- | --- | --- | --- | --- |
-| `postgres` | `pgvector/pgvector:pg16` | 127.0.0.1:5432 | 3G | 唯一数据存储，含向量 |
-| `redis` | `redis:7-alpine` | 127.0.0.1:6379 | 1G | 榜单/档案页缓存，不做会话 |
-| `api` | 本项目构建（FastAPI + uvicorn） | 127.0.0.1:8000 | 2.5G | 对外 HTTP |
-| `worker` | 同 api 镜像，不同入口 | — | 1.5G | 采集与流水线执行 |
-| `scheduler` | 同 api 镜像，APScheduler 入口 | — | 256M | 03:00 触发任务、写心跳 |
-| `embeddings` | `ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4` | 127.0.0.1:8083 | 2G | bge-m3 嵌入服务 |
+| 服务 | 镜像 | 宿主端口 | 内存硬限 | 实测常驻 | 作用 |
+| --- | --- | --- | --- | --- | --- |
+| `postgres` | `pgvector/pgvector:pg16` | 127.0.0.1:15432 → 5432 | 3G | ~50M | 唯一数据存储，含向量 |
+| `redis` | `redis:7-alpine` | 127.0.0.1:16379 → 6379 | 1G | ~9M | 榜单/档案页缓存，不做会话 |
+| `api` | 本项目构建（FastAPI + uvicorn） | 127.0.0.1:8000 | 1.5G | ~58M | 对外 HTTP |
+| `worker` | 同 api 镜像，不同入口 | — | 1G | ~27M | 采集与流水线执行 |
+| `scheduler` | 同 api 镜像，APScheduler 入口 | — | 256M | ~30M | 03:00 触发任务、写心跳 |
+| `embeddings` | `ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4` | 127.0.0.1:8083 → 80 | 3.5G | ~3.23G | bge-m3 嵌入服务 |
+| `frontend` | 本项目构建（Next.js 15 standalone） | 127.0.0.1:3000 | 768M | ~86M | SSR 前台 |
 
-内存合计 ≈ 10.25G，WSL2 上限 12G。🔴 `api` + `worker` 合计 4G，与说明书 §6.3 的 "app 4G" 对齐；不设 `mem_limit` 视为缺陷。
+内存硬限合计 ≈ 11.0G，WSL2 上限 12G（`api` 1.5G + `worker` 1G = 2.5G，比说明书 §6.3 的 "app 4G" 收紧，理由是 DR-001 实测两者常驻合计不足 90M，原 4G 是空占额度）。🔴 不设 `mem_limit` 视为缺陷。
+
+🟡 端口修订（2026-12-15 实测）：本机 5432 / 6379 已被同名项目的另一套容器占用，本项目宿主端口改 15432 / 16379，容器内仍是标准端口，`DATABASE_URL` / `REDIS_URL` 用容器名寻址，不受影响。
+
+🟡 内存实测（2026-12-15，DR-001 起容器后 `docker stats`）：`embeddings` 用 ONNX float32 后端常驻 **3.23G**，2.5G 限额会被反复 OOM 重启（实测 RestartCount 7），故上调到 3.5G。这是本项目最吃内存的服务，后续若要压到 2.5G 只能换 `--dtype float16` 或改用 candle 后端，需重做向量一致性验证。
 
 🟡 现状核对（2026-12-15）：本机 `campus-elf` 一套容器仍在运行并占用约 12G 中的大部分。开发期由项目负责人手动停止，本项目不与并行。压测与跑批前用 `docker stats` 记录实际峰值，写入 `benchmarks/`。
 
@@ -65,15 +70,20 @@ embeddings:
     - "--max-batch-tokens=2048"
     - "--max-client-batch-size=8"
   volumes:
-    - hf_cache:/data              # TEI 默认模型缓存目录，权重约 2.3G，只下载一次
+    - hfcache:/data               # TEI 模型缓存目录（HF_HOME），权重约 2.3G，只下载一次
+  environment:
+    - HF_ENDPOINT=${HF_ENDPOINT:-}  # 权重下载端点由 .env 提供，国内网络可指镜像站
   ports:
     - "127.0.0.1:8083:80"
-  mem_limit: 2g
+  mem_limit: 3.5g
   healthcheck:
-    test: ["CMD-SHELL", "curl -sf http://localhost:80/health || exit 1"]
+    test: ["CMD-SHELL", "curl -fsS http://localhost:80/health || exit 1"]
     interval: 15s
-    retries: 5
+    retries: 20
+    start_period: 120s
 ```
+
+🟡 参数实测修正（2026-12-15）：`cpu-1.9.4` 镜像的 `text-embeddings-router` **不认识 `--max-input-length`**（报 `unexpected argument`），也没有 `--pooling` 之外的输入长度开关；实际可用集合就是 `--model-id / --revision / --port / --auto-truncate / --dtype / --max-batch-tokens / --max-client-batch-size`。缺 `--auto-truncate` 时 TEI 会在启动日志里告警"输入长度 8192 超过 max-batch-tokens 2048，将被截断"。上线前以容器 `--help` 为准，不要照抄文档。
 
 🔴 **必须固定 `--revision`**。bge-m3 不同 revision 的输出不在同一向量空间，换版后历史向量全部失效，必须整库重算。`5617a9f61b028005a4858fdac845db406aefb181` 为本机现有容器正在使用的版本，沿用可保证与新写入向量同空间。
 
@@ -452,4 +462,5 @@ gap_score   = round(100 * gap_raw, 2)
 | 无 HTTPS | Cookie 明文传输 | 后台限内网/SSH 隧道；`tech-debt.md` 登记；第三方验收前必补 |
 | 嵌入服务 CPU 吞吐 | 日批变慢 | 批 ≤8、异步队列；超 60 分钟再切 GPU profile |
 | 缺口分公式未经日志校准 | 排序失真 | 两周后校准（4.2） |
-| 内存 10.25G / WSL 12G | OOM | compose 硬限 + 压测记录峰值，超限回调并记 TD |
+| 内存 11.0G / WSL 12G | OOM | compose 硬限 + 压测记录峰值，超限回调并记 TD；`embeddings` 单项 3.5G 是最大头 |
+| Docker Hub 直连不可用（本机） | 首次构建拉不到基础镜像 | 用可用镜像站拉取后本地 `docker tag` 成官方名，不改 Docker Desktop 守护进程配置 |
