@@ -1,0 +1,46 @@
+# 依赖
+node_modules/
+vendor/
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# 构建产物
+dist/
+build/
+target/
+*.class
+.next/
+out/
+
+# 环境与密钥（3.2.6 / 6.1.5 / 6.1.7 红线，绝对不入库）
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 日志与临时文件
+*.log
+tmp/
+
+# 本项目增补
+data/
+snapshots/
+benchmarks/*.json
+
+!.env.example

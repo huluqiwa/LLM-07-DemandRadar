@@ -1,0 +1,455 @@
+# design.md — 需求雷达 Demand Radar 技术设计
+
+> 阶段二产物。前置文档：`AGENTS.md`（开发需求说明书，冲突时以其为准）、`spec.md`（功能点与验收标准）、`milestone.md`（开发顺序）。
+> 本文负责回答"怎么做"：数据表、接口、数据流、参数、部署与取舍理由。
+> 标记约定：🔴 已决策不得擅改 / 🟡 可迭代但改前需记录 / 🟢 说明性内容。
+
+---
+
+## 1. 系统结构
+
+```
+                    ┌──────────────────────────── 离线（每日 03:00 触发） ────────────────────────────┐
+                    │                                                                             │
+  App Store         │  collector/appstore ──┐                                                     │
+  Search API ──────▶│  collector/suggest  ──┼──▶ 归一化 ──▶ 去重 ──▶ 证据入库 ──▶ 嵌入 ──▶ 主题归类 │
+  百度 sugrec ─────▶│                      │        (规则)   (hash)   (evidence)  (bge-m3)  (规则+兜底)│
+                    │                      │                                                    │
+                    │                      └──▶ 归簇（阈值+二级判据）──▶ 指标计算(SQL) ──▶ 快照     │
+                    │                                                    │                        │
+                    └────────────────────────────────────────────────────┼────────────────────────┘
+                                                                         ▼
+                                     ┌────────────── 在线（只读 + 三类轻写） ──────────────┐
+  浏览器 ──▶ Next.js 15 (SSR) ──▶ FastAPI ──▶ PostgreSQL 16 + pgvector
+                                     │              (evidence / cluster / snapshot)
+                                     └──▶ Redis 7（榜单与档案页缓存，TTL 300s）
+```
+
+🔴 在线链路**不调用任何大模型**。结论文字由检索结果套模板生成，保证首屏稳定与零成本；模型只在离线批处理里做两件事：证据摘要压到 60 字、失败时的兜底文案不生成而是走模板。
+
+🟢 链路分层对齐说明书 §1 的四层概念：原始层（`raw_review`、`suggest_term`）→ 证据层（`evidence`）→ 主题层（`theme` / `evidence.theme_id`）→ 需求簇层（`cluster` / `cluster_evidence`）。上层全部由下层计算，任何人工改写只发生在 `cluster` 的展示字段上。
+
+---
+
+## 2. 部署拓扑与资源预算
+
+🔴 一套 compose 跑全栈，六个服务：
+
+| 服务 | 镜像 | 端口 | 内存硬限 | 作用 |
+| --- | --- | --- | --- | --- |
+| `postgres` | `pgvector/pgvector:pg16` | 127.0.0.1:5432 | 3G | 唯一数据存储，含向量 |
+| `redis` | `redis:7-alpine` | 127.0.0.1:6379 | 1G | 榜单/档案页缓存，不做会话 |
+| `api` | 本项目构建（FastAPI + uvicorn） | 127.0.0.1:8000 | 2.5G | 对外 HTTP |
+| `worker` | 同 api 镜像，不同入口 | — | 1.5G | 采集与流水线执行 |
+| `scheduler` | 同 api 镜像，APScheduler 入口 | — | 256M | 03:00 触发任务、写心跳 |
+| `embeddings` | `ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4` | 127.0.0.1:8083 | 2G | bge-m3 嵌入服务 |
+
+内存合计 ≈ 10.25G，WSL2 上限 12G。🔴 `api` + `worker` 合计 4G，与说明书 §6.3 的 "app 4G" 对齐；不设 `mem_limit` 视为缺陷。
+
+🟡 现状核对（2026-12-15）：本机 `campus-elf` 一套容器仍在运行并占用约 12G 中的大部分。开发期由项目负责人手动停止，本项目不与并行。压测与跑批前用 `docker stats` 记录实际峰值，写入 `benchmarks/`。
+
+### 2.1 embeddings 服务（A3 落地）
+
+🔴 本项目**自建**该服务，不复用其他项目的容器。理由：日更流水线 7×24 依赖它，跨项目复用会在他方 teardown 时连带失效；自身 compose 管理可保证 `docker compose up` 一把起齐。
+
+```yaml
+embeddings:
+  image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4
+  pull_policy: missing            # 本机已有该镜像，不重复拉取
+  command:
+    - "--model-id=BAAI/bge-m3"
+    - "--revision=5617a9f61b028005a4858fdac845db406aefb181"
+    - "--port=80"
+    - "--auto-truncate"
+    - "--dtype=float32"
+    - "--max-batch-tokens=2048"
+    - "--max-client-batch-size=8"
+  volumes:
+    - hf_cache:/data              # TEI 默认模型缓存目录，权重约 2.3G，只下载一次
+  ports:
+    - "127.0.0.1:8083:80"
+  mem_limit: 2g
+  healthcheck:
+    test: ["CMD-SHELL", "curl -sf http://localhost:80/health || exit 1"]
+    interval: 15s
+    retries: 5
+```
+
+🔴 **必须固定 `--revision`**。bge-m3 不同 revision 的输出不在同一向量空间，换版后历史向量全部失效，必须整库重算。`5617a9f61b028005a4858fdac845db406aefb181` 为本机现有容器正在使用的版本，沿用可保证与新写入向量同空间。
+
+🟡 `--max-client-batch-size=8` 是 TEI 客户端批上限，代码侧批大小必须 ≤ 8，超过会被服务端拆批而不是报错，容易误判吞吐。CPU 形态下 1 万条短评论的嵌入耗时按经验约 10–25 分钟，实测值写入 `benchmarks/embedding-throughput.md`。
+
+🟡 GPU 形态（`text-embeddings-inference:1.9.4` CUDA 版 + `--dtype=float16`）作为可选 profile 保留，不进第一期。触发条件：CPU 形态的日批处理耗时稳定超过 60 分钟。
+
+### 2.2 端点命名
+
+| 场景 | `BGE_M3_ENDPOINT` |
+| --- | --- |
+| 容器内（api / worker） | `http://embeddings:80` |
+| 宿主机（本地脚本、调试） | `http://127.0.0.1:8083` |
+
+接口：`POST /embed`，body `{"inputs": ["..."], "truncate": true}`，返回 `[[float; 1024], ...]`。维度 1024，L2 归一化由服务端完成（`model_type.embedding.pooling = cls`）。
+
+---
+
+## 3. 数据模型
+
+🔴 单库承载结构化数据与向量，不引入独立向量库（A9）。所有表带 `created_at`，可变表带 `updated_at`。
+
+### 3.1 表清单
+
+| 表 | 作用 | 关键约束 |
+| --- | --- | --- |
+| `category` | 品类（12 类） | `code` 唯一 |
+| `product` | 被采产品（47 款，13 个品类） | `itunes_track_id` 唯一 |
+| `raw_review` | 原始评论落库（只追加） | `(product_id, source_ref)` 唯一 |
+| `evidence` | 清洗后的可引用证据 | `dedup_hash` 唯一 |
+| `suggest_term` | 搜索联想词原始记录 | `(source, term, seed, fetched_date)` 唯一 |
+| `theme` | 抱怨主题（树形） | `code` 唯一 |
+| `cluster` | 需求簇（前台展示对象） | `status` + `version` |
+| `cluster_evidence` | 簇与证据多对多 | 复合主键 |
+| `cluster_version` | 已发布簇的历史快照 | `(cluster_id, version)` 唯一 |
+| `snapshot` | 每日指标快照 | `(scope, scope_id, snapshot_date)` 唯一 |
+| `task_state` | 采集源游标与最后成功时间 | `source` 唯一 |
+| `task_run` | 每次任务执行记录 | — |
+| `app_user` | 用户（运营 / 普通） | `email` 唯一 |
+| `user_session` | 刷新令牌落库（A1 撤销能力） | `token_hash` 唯一 |
+| `favorite` | 收藏需求卡 | `(user_id, cluster_id)` 唯一 |
+| `feedback` | 用户反馈（进候选池） | — |
+| `search_log` | 搜索日志（90 天后匿名化） | — |
+| `watch` | 监控订阅（一期仅建表，不写业务） | `(user_id, target_type, target_id)` 唯一 |
+| `export_log` | 导出记录（一期仅建表） | — |
+
+### 3.2 核心表 DDL
+
+```sql
+CREATE TABLE product (
+    id               BIGSERIAL PRIMARY KEY,
+    itunes_track_id  BIGINT UNIQUE NOT NULL,
+    bundle_id        TEXT,
+    name             TEXT NOT NULL,
+    name_en          TEXT,
+    aliases          TEXT[] DEFAULT '{}',        -- 别名/英文名，供"查竞品"意图命中
+    category_id      BIGINT REFERENCES category(id),
+    seller           TEXT,
+    avg_rating       NUMERIC(3,2),               -- 累计历史分，仅作头信息
+    rating_count     INTEGER,
+    current_version  TEXT,
+    version_date     DATE,
+    coverage_start   DATE,                       -- 评论实际覆盖起点（A6）
+    coverage_end     DATE,                       -- 评论实际覆盖终点（A6）
+    collect_enabled  BOOLEAN DEFAULT TRUE,   -- 采集开关：false 时不再抓取，历史保留
+    is_active        BOOLEAN DEFAULT TRUE,   -- 软删除标记：false 表示已下架/停用
+    note             TEXT,                   -- 运营备注（为什么加/为什么停）
+    added_by         BIGINT REFERENCES app_user(id),
+    last_checked_at  TIMESTAMPTZ
+);
+
+CREATE TABLE evidence (
+    id              BIGSERIAL PRIMARY KEY,
+    product_id      BIGINT NOT NULL REFERENCES product(id),
+    source          TEXT NOT NULL,               -- appstore_review / appstore_rating
+    channel         TEXT NOT NULL,               -- 渠道，二期扩小红书等（3.4 预留）
+    source_ref      TEXT NOT NULL,               -- 原始 review id 或 URL 片段
+    source_url      TEXT NOT NULL,               -- 可点回来源，硬约束
+    author_hash     TEXT,                        -- 作者标识哈希，不存原始昵称
+    rating          SMALLINT CHECK (rating BETWEEN 1 AND 5),
+    body            TEXT NOT NULL,               -- 原文，内部存储最多 1000 字
+    summary_60      TEXT,                        -- 展示用摘要，≤60 字（红线 3.6）
+    lang            TEXT DEFAULT 'zh',
+    review_date     DATE NOT NULL,               -- 评论发布日期，已转 UTC+8（业务日）
+    published_raw   TEXT,                        -- 原始时间字符串，保留时区用于排查
+    app_version     TEXT,
+    theme_id        BIGINT REFERENCES theme(id),
+    embedding       VECTOR(1024),
+    env             TEXT NOT NULL DEFAULT 'live' CHECK (env IN ('live','backfill')),
+    dedup_hash      TEXT UNIQUE NOT NULL,        -- sha256(product_id|author_hash|review_date|body[:120])
+    ingested_at     TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX idx_evidence_date      ON evidence (review_date DESC);
+CREATE INDEX idx_evidence_product   ON evidence (product_id, review_date DESC);
+CREATE INDEX idx_evidence_theme     ON evidence (theme_id, review_date DESC);
+CREATE INDEX idx_evidence_body_trgm ON evidence USING gin (body gin_trgm_ops);
+CREATE INDEX idx_evidence_emb       ON evidence USING hnsw (embedding vector_cosine_ops)
+                                    WITH (m = 16, ef_construction = 64);
+
+CREATE TABLE cluster (
+    id             BIGSERIAL PRIMARY KEY,
+    title          TEXT NOT NULL,                 -- 一句话需求名
+    one_liner      TEXT,                          -- 一句话结论（前台首屏）
+    category_id    BIGINT REFERENCES category(id),
+    theme_id       BIGINT REFERENCES theme(id),
+    scene_tags     TEXT[] DEFAULT '{}',
+    audience_tags  TEXT[] DEFAULT '{}',
+    counter_evidence TEXT,                        -- 反证字段，人工维护
+    status         TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','archived')),
+    version        INTEGER NOT NULL DEFAULT 0,
+    gap_score      NUMERIC(5,2),
+    signal_level   TEXT CHECK (signal_level IN ('A','B','C')),   -- A强/B中/C弱
+    trend          TEXT CHECK (trend IN ('up','flat','down')),
+    evidence_count INTEGER DEFAULT 0,
+    product_count  INTEGER DEFAULT 0,
+    coverage_start DATE,
+    coverage_end   DATE,
+    published_at   TIMESTAMPTZ,
+    published_by   BIGINT REFERENCES app_user(id),
+    created_at     TIMESTAMPTZ DEFAULT now(),
+    updated_at     TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE INDEX idx_cluster_status ON cluster (status, gap_score DESC NULLS LAST);
+CREATE INDEX idx_cluster_title_trgm ON cluster USING gin (title gin_trgm_ops);
+```
+
+🔴 **采集目录的真相在库，不在文件**：`category` 与 `product` 表是唯一运行时数据源；`config/products.seed.yaml` 只是首次初始化（`uv run python -m app.cli products seed`）与灾后重建用的种子，运行期任何代码路径都不得回读该文件。增删与停用走 DR-047 后台或 CLI，二者共用同一个 service；每次变更写审计。这一条同时是 §10 配置分层与 §5.4 配置化的落点——"今天要采哪 47 款"属于业务数据，不属于代码。
+
+🟡 `cluster_version` 存发布瞬间的整行 JSON 快照，用于"前台读已发布版本、后台改草稿"的双态隔离；前台查询只读 `status='published'` 且 `version` 最新的快照。
+
+🟡 `evidence.body` 与 `summary_60` 分离：原文入库供检索与重算，展示层只允许渲染 `summary_60`，这是 3.6 红线在数据层的落点，不允许前端绕过。
+
+### 3.3 数据量预估（首版）
+
+| 表 | 首年量级 | 说明 |
+| --- | --- | --- |
+| `raw_review` | ~15 万 | 47 款 × 250 条 × 年度增量 |
+| `evidence` | ~12 万 | 去重后 |
+| `suggest_term` | ~5 万 | 百度联想每日拉取 |
+| `cluster` | 数百 | 人工审核控制新增 |
+| `snapshot` | ~2 万 | 每日 × 产品/簇/全局 |
+
+🟢 这个量级用 `pg_trgm` + pgvector 足够，200 万条以上再评估独立检索引擎（A9）。
+
+---
+
+## 4. 指标与口径
+
+🔴 所有数字走 SQL 或确定性代码，模型不得参与计算（3.6）。
+
+### 4.1 双时间口径
+
+| 口径 | 字段 | 用途 |
+| --- | --- | --- |
+| 业务日 | `evidence.review_date` | 前台一切统计、榜单、趋势、"数据截止日" |
+| 管道日 | `task_run.finished_at` | 后台"本次新增 N 条"、任务健康度 |
+
+🔴 前台文案禁止出现"今天/今日"，统一写"数据截止 YYYY-MM-DD"，取值为 `max(evidence.review_date)`。原因：评论 RSS 实测有 1–2 天延迟，按系统时间切窗会出现恒为 0 的空列表。
+
+🔴 每个产品必须展示覆盖区间 `coverage_start ~ coverage_end`。当某产品近 30 日证据数 < 30 时，页面标注"样本区间不足"，该产品的相关指标不参与跨产品排序。
+
+### 4.2 缺口分（gap_score）
+
+对"产品 p × 主题 t"：
+
+```
+theme_share = cnt_30d(p, t) / cnt_30d(p)                    -- 0..1
+volume      = min(1, log10(1 + cnt_30d(p, t)) / 3)          -- 1000 条封顶
+freshness   = 0.5 ^ (days_since_last_evidence(p, t) / 14)   -- 半衰期 14 天
+unresolved  = 1.0                                            -- 一期无"已解决"信号，恒为 1，字段保留
+gap_raw     = theme_share * volume * freshness * unresolved  -- 0..1
+gap_score   = round(100 * gap_raw, 2)
+```
+
+簇级 `gap_score` = 簇内各产品 `gap_score` 按证据条数加权平均。
+
+分档：**≥70 极高 / 50–69 高 / 30–49 中 / 15–29 低 / <15 观察**。
+
+🟡 该公式首版写死，跑满两周真实日志后用分布做一次校准（目标：极高档不超过 10 个簇），校准结论写入 `docs/tech-debt.md` 对应条目。禁止在无日志依据时调参。
+
+### 4.3 信号强度（A/B/C）
+
+| 级别 | 判据 | 前台表述 |
+| --- | --- | --- |
+| A | 证据数 ≥ 10 且 涉及产品数 ≥ 3 | 强信号 |
+| B | 证据数 5–9 且 产品数 2–3 | 中信号 |
+| C | 其余 | 弱信号 |
+
+### 4.4 趋势
+
+`近 7 日条数` 对比`前 7 日条数`：变化率 > +10% 记 `up`，< −10% 记 `down`，其余 `flat`。两窗口任一侧证据数 < 3 时趋势置空并显示"—"，不做噪声放大。
+
+### 4.5 首页排序
+
+`ORDER BY gap_score DESC, evidence_count DESC, updated_at DESC`，仅取 `status='published'`。榜单缓存 300s。
+
+---
+
+## 5. 接口契约
+
+🟢 全部返回 JSON，错误统一 `{code, message, trace_id}`。分页 `?page=&size=`（size 上限 50）。
+
+### 5.1 公开接口（游客可读）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/clusters?sort=gap&page=1` | 榜单首页数据 |
+| GET | `/api/clusters/{id}` | 需求卡：定义、缺口分、趋势、证据链、可切入角度、同赛道类似功能 |
+| GET | `/api/products/{id}/profile` | 竞品档案：头信息、状态一句话、主题堆叠条、原声 3 条、替代品流向、功能缺口、横向对照 |
+| GET | `/api/search?q=` | 三分支搜索，返回 `intent` + 结果块 |
+| GET | `/api/meta` | 数据截止日、各源覆盖情况、页脚引用 |
+
+`/api/search` 响应骨架：
+
+```json
+{
+  "intent": "verify_hypothesis",
+  "intent_confidence": 0.82,
+  "conclusion": {
+    "text": "近 30 天有 47 位用户在 6 款记账 App 下抱怨开屏广告，占这 6 款差评的 31%，其中「喵喵记账」最集中。",
+    "signal_level": "A",
+    "evidence_count": 47,
+    "product_count": 6,
+    "gap_score": 63.4
+  },
+  "top_evidence": [
+    {"id": 10231, "product": "喵喵记账", "rating": 1, "date": "2026-12-10", "summary": "开屏广告关了还会再弹，会员也去不掉", "source_url": "https://..."}
+  ],
+  "landscape": "该赛道 12 款产品中 9 款存在广告/会员墙抱怨，尚无产品以「无广告」作为卖点。",
+  "expanded": {"clusters": [], "products": []}
+}
+```
+
+🟡 `conclusion.text` 由模板渲染，字段全部来自 SQL 结果；模板文件在 `prompts/conclusion.md`，占位符白名单固定为 `{product_count} {evidence_count} {theme_share} {top_product} {gap_score}`。
+
+### 5.2 需登录的写接口
+
+| 方法 | 路径 | 幂等 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/auth/login` | — | 失败 5 次锁 15 分钟 |
+| POST | `/api/auth/refresh` | — | 轮换刷新令牌 |
+| POST | `/api/auth/logout` | — | 撤销当前 refresh token |
+| POST | `/api/favorites` | `Idempotency-Key` | 收藏需求卡 |
+| DELETE | `/api/favorites/{cluster_id}` | 自然幂等 | 取消收藏 |
+| POST | `/api/feedback` | `Idempotency-Key` | 反馈/纠错，进候选池 |
+
+### 5.3 后台接口（`role='admin'`，内网）
+
+`/api/admin/clusters/{id}/publish`、`/api/admin/clusters/{id}/merge`、`/api/admin/clusters/{id}/split`、`/api/admin/clusters/{id}/draft`、`/api/admin/themes`（CRUD）、`/api/admin/themes/dryrun`（试跑最近 1000 条）、`/api/admin/tasks`、`/api/admin/tasks/{source}/rerun?date=`、`/api/admin/logs`。
+
+🔴 发布门禁在服务端判定：`evidence_count ≥ 5 且 product_count ≥ 3`，不满足返回 422 并说明缺哪一项；前端置灰只是提示，不能作为唯一拦截。
+
+---
+
+## 6. 页面与路由
+
+| 路由 | 页面 | 渲染 |
+| --- | --- | --- |
+| `/` | 榜单首页：Top 20 需求簇 + 搜索框 + 数据截止日 | SSR + 300s 缓存 |
+| `/product/[id]` | 竞品档案页 | SSR + 300s 缓存 |
+| `/cluster/[id]` | 需求卡页 | SSR |
+| `/search?q=` | 搜索结果页（三分支同页不同块） | SSR，不缓存 |
+| `/admin/*` | 运营后台 | SSR + 客户端交互，强制登录 |
+
+🔴 首屏必须出现结论，折叠区只放扩展结果。竞品档案页八块顺序固定：头信息 → 一句话状态 → 主题堆叠条 → 原声 3 条 → 替代品流向 → 功能缺口 → 横向对照 → 覆盖区间声明。
+
+🟡 SEO：`/product`、`/cluster` 输出 `sitemap.xml` 与结构化数据，`/search` 加 `noindex`。
+
+---
+
+## 7. RAG 管线（在线只做检索与拼装）
+
+| 环节 | 本期做法 | 参数 |
+| --- | --- | --- |
+| 切块 | 不切块，一条评论一个证据单元 | `evidence.max_chars=300`（超长截断后嵌入） |
+| 嵌入 | bge-m3 1024 维，批大小 ≤ 8 | `BGE_M3_ENDPOINT`、超时 60s、重试 2 次 |
+| 召回 | 三路并集：① SQL 条件过滤（品类/产品/时间窗/主题）② `pg_trgm` 相似度 > 0.3 ③ pgvector 余弦 Top 50 | `retrieve.top_k=50`、`trgm.threshold=0.3` |
+| 重排序 | 规则排序：`级(证据强度) × 时间衰减(半衰期 30 天)`，不做模型重排 | `rank.weights` 在 `config/` |
+| 生成 | **不调模型**，模板渲染结论一句话 | `prompts/conclusion.md` |
+| 校验 | 模板字段必须能在 SQL 结果中找到对应值，缺失则整句降级为"证据不足，请扩大搜索范围" | 硬约束 |
+
+🔴 与说明书 §5.3 的差异说明：说明书预留了"在线解释兜底链路（SSE + LLM）"，经 2026-12-15 决策**一期不启用**。原因：外部 MaaS 是公网 API，首 token P95 1.5s 不可控；每次搜索都产生成本；且一期在线链路无幻觉护栏的收益。SSE 接口位保留在 `/api/search/explain`，默认 404，二期再开。
+
+🟡 离线侧模型调用点只有两处：①证据摘要压缩到 60 字（批处理，每批 20 条）②簇的一句话定义候选生成（运营采纳才算）。两处都要求输出 JSON，带 schema 校验与失败重试 1 次。
+
+---
+
+## 8. 鉴权与权限矩阵
+
+| 能力 | 游客 | 注册用户 | 运营（admin） |
+| --- | --- | --- | --- |
+| 浏览榜单/档案/需求卡 | ✅ | ✅ | ✅ |
+| 搜索 | ✅ | ✅ | ✅ |
+| 收藏、反馈 | ❌ | ✅ | ✅ |
+| 后台上传/合并/发布簇 | ❌ | ❌ | ✅ |
+| 主题词表、任务补跑 | ❌ | ❌ | ✅ |
+
+🔴 令牌：access 2h（内存/Cookie，`httpOnly`+`SameSite=Lax`）、refresh 7d 落 `user_session`（存 `token_hash`，支持撤销）。密码 `bcrypt cost=12`。`Secure` 标记由 `COOKIE_SECURE` 环境变量控制，本期默认 `false`（无 HTTPS），已在 `tech-debt.md` 登记。
+
+🟡 单租户、两角色，不做权限矩阵配置化。后台接口全部在 `/api/admin` 前缀下，中间件统一校验角色，禁止在业务函数里各写一遍。
+
+---
+
+## 9. 任务编排
+
+```
+03:00 scheduler 触发 daily_collect
+  1. refresh_products     复查产品列表与评分（iTunes Search，12 次请求）
+  2. collect_reviews      逐产品拉评论 RSS（47 款 × ≤5 页）
+  3. collect_suggest      百度联想（品类词 + 主题词，去重后约 200 次请求）
+  4. normalize_and_dedup  归一化日期、截断、去重、写 evidence
+  5. embed_pending        批量嵌入（批 ≤8，失败入待处理队列）
+  6. classify_themes      主题归类（规则优先，未命中入候选池）
+  7. cluster_and_metrics  归簇 + 指标 + 快照
+  8. write_daily_log      更新日志（数据截止日、各源新增、新建/发布簇数）
+```
+
+🟡 五任务串行（2、3 可并行但串行更省内存），预计 40 分钟内跑完；每步写 `task_run`，失败按源熔断（连续 3 次告警），断点续跑依赖 `task_state.cursor`。
+
+🔴 回填（A6）：`env='backfill'`，**按每款产品 RSS 的实际覆盖区间**执行，不写死 30 天；回填数据不计入"本次新增"，前台统计照常计入（它是真实历史评论）。回填与 live 在 `evidence.env` 上可区分，报表可分离查看。
+
+---
+
+## 10. 配置分层
+
+| 层 | 位置 | 内容 | 改后生效 |
+| --- | --- | --- | --- |
+| 密钥与连接 | `.env` | `LLM_*`、`BGE_M3_ENDPOINT`、`DATABASE_URL`、`REDIS_URL`、`JWT_SECRET`、`ADMIN_INIT_*`、`COOKIE_SECURE` | 重启 |
+| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试 | 重启 |
+| 动态业务配置 | 数据库配置表 | 主题词表、意图词表、榜单阈值、**采集目录（品类与产品清单）** | 后台保存或 CLI 即生效 |
+| 提示词 | `prompts/*.md` | 摘要、簇定义、结论模板 | 下次调用 |
+
+🔴 启动时校验 `.env` 必需键，缺键直接退出并打印缺失键名（A.2 第 1 条）。代码中不得出现供应商名、模型名、端点的字面量。
+
+---
+
+## 11. 关键决策记录（ADR）
+
+| 编号 | 决策 | 理由 | 反悔成本 |
+| --- | --- | --- | --- |
+| ADR-01 | 在线不调 LLM，模板渲染结论 | 延迟可控、零成本、无幻觉 | 低（接口位保留） |
+| ADR-02 | 嵌入服务本项目自建（8083） | 生命周期自主，避免跨项目 teardown 连带失效 | 低（切回外部端点只改 `.env`） |
+| ADR-03 | 嵌入用 CPU 形态，GPU 作可选 profile | 日批 1 万条 CPU 够用；WSL2 GPU 直通不稳，不值得在第一期引入 | 低（换镜像 + 改 dtype） |
+| ADR-04 | 固定 bge-m3 revision | 保证历史向量与新向量同空间 | 高（需整库重算） |
+| ADR-05 | 前台一律用业务日（评论发布日期） | RSS 有 1–2 天延迟，系统时间口径会切出空窗 | 高（影响所有统计） |
+| ADR-06 | 不引入 Elasticsearch，`pg_trgm` + pgvector | 首版 12 万条量级足够，少一个运维组件 | 低（模型层可替换） |
+| ADR-07 | 归簇阈值 0.85 + 同品类同主题二级判据 | 误合并会让证据强度虚高，是最致命的错误 | 中（阈值可调，误合并的簇难拆） |
+| ADR-08 | 不切块，一条评论一个证据单元 | 语料是短评论，切块只会切断语义 | 低 |
+| ADR-09 | 一期不做独立向量库 / 不做重排序模型 | 规则排序在 50 条候选上足够 | 低 |
+| ADR-10 | 后台单角色 admin，不做权限配置化 | 单租户单人运营 | 低 |
+
+---
+
+## 12. 性能测量口径
+
+| 指标 | 口径 | 目标 |
+| --- | --- | --- |
+| 首屏渲染 | 浏览器发起请求 → LCP，含 SSR 与首屏数据 | P95 ≤ 1.5s |
+| 常规 API | 网关收到请求 → 响应头返回 | P95 ≤ 500ms |
+| 搜索 | 含三路召回与模板渲染 | P95 ≤ 800ms |
+| 并发 | k6 200 VU 持续 5 分钟 | P95 ≤ 阈值 ×1.5，错误率 ≤ 0.5% |
+| 批处理 | daily_collect 全链路 | ≤ 40 分钟 |
+
+🟡 压测脚本与报告存 `benchmarks/`，压测前需确认 `campus-elf` 那套已停，否则数据无效。
+
+---
+
+## 13. 已知风险
+
+| 风险 | 影响 | 对策 |
+| --- | --- | --- |
+| 评论 RSS 每 App 仅约 250 条，覆盖 18–1916 天不等 | 跨产品"近 30 日"不可比 | 强制展示覆盖区间 + 样本不足不参与排序（4.1） |
+| App Store RSS 可能变更或限流 | 采集中断 | 沿用上次快照 + 页面显示"数据更新延迟"；熔断告警 |
+| 无 HTTPS | Cookie 明文传输 | 后台限内网/SSH 隧道；`tech-debt.md` 登记；第三方验收前必补 |
+| 嵌入服务 CPU 吞吐 | 日批变慢 | 批 ≤8、异步队列；超 60 分钟再切 GPU profile |
+| 缺口分公式未经日志校准 | 排序失真 | 两周后校准（4.2） |
+| 内存 10.25G / WSL 12G | OOM | compose 硬限 + 压测记录峰值，超限回调并记 TD |
