@@ -2,17 +2,32 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-24 更新）
+## 1. 当前状态（2026-12-24 更新 · DR-013 合并后）
 
 | 项 | 状态 |
 | --- | --- |
 | 当前阶段 | 阶段三（功能点循环） |
-| 当前里程碑 | M1 数据底座（进行中）；M0 收口仍待做（不阻塞 M1 开发） |
-| 当前功能点 | **DR-012 App Store 采集器**：已合并（PR #7，squash `71cf0e9`），main 推送 CI 绿（run 51386697942）；**未做独立审查**（TD-015） |
+| 当前里程碑 | **M1 数据底座三个功能点全部完成**（DR-011 / DR-012 / DR-013）→ 下一步 **M1 里程碑收口（8.5）**，之后进入 M2 |
+| 当前功能点 | **DR-013 清洗去重与证据入库（含嵌入）**：已合并（PR #9，squash `32ce41d`），main 推送 CI 绿（run 51391561228）；**未做独立审查**（TD-015） |
 | 分支 | `main`（工作区干净） |
-| 最近 CI | PR #7 后端门禁 / 变更范围识别 / 密钥扫描 success、前端门禁 skipped（未改前端，属预期）；main 推送 CI 全绿 |
+| 最近 CI | PR #9 后端门禁 / 变更范围识别 / 密钥扫描 success、前端门禁 skipped（未改前端，属预期）；main 推送 CI 全绿 |
 | 未提交改动 | 无 |
 | 一期交付 | **未上线**（层 3 未启动，符合预期） |
+
+### 1.4 DR-013 做到哪了（2026-12-24）
+
+| 项 | 结果 |
+| --- | --- |
+| 清洗映射 | `backend/app/pipeline/normalize.py`：`clean_body`（折叠空白/去控制字符/截断 1000）、`make_summary_60`（去 emoji、≤60 字、59+…）、`hash_author`、`compute_dedup_hash`（design §3.2 公式）、`build_evidence_values`（坏 payload 返回 None 计 skipped） |
+| 配置 | `config/evidence.yaml`：`body_max_chars=1000`、`summary_max_chars=60`、`embed_max_chars=300`、嵌入重试 2 次退避 1→10s；读取器 `backend/app/pipeline/config.py` |
+| 嵌入客户端 | `backend/app/embedding.py`：`POST {BGE_M3_ENDPOINT}/embed`，批 ≤8（`.env` `BGE_M3_BATCH_SIZE`），超时 60s，重试 2 次（4xx 不重试），校验条数/1024 维/有限值；`EmbeddingError`；**零向量/随机向量绝不写** |
+| 服务 | `backend/app/services/evidence.py`：`normalize_pending`（待办 = raw_review 无同 `(product_id, source_ref)` 的 evidence；`insert_evidence` `ON CONFLICT (dedup_hash)` 兜底）、`embed_pending`（待办 = `embedding IS NULL`；每批 commit；服务不可用即停 → degraded + `pending_embedding`） |
+| CLI | `evidence normalize [--limit N]`、`evidence embed [--limit N]`、`evidence run [--limit N]`；embed degraded 退出码 1 |
+| task_run | `normalize_evidence`（source=appstore_review，added_count=新建数，error_message 记 scanned/created/merged_duplicates/skipped）；`embed_pending`（source=embedding，added_count=补齐向量数，degraded 时 error_message={"pending_embedding": N}） |
+| 测试 | `pytest` 74 passed（原 41 + 33）：纯函数 16 + HTTP mock 8 + 真库 9（GWT-1~5、幂等、limit、批大小、CLI） |
+| 真实冒烟 | 容器内 `evidence normalize`：1000 条 raw_review → created 1000 / merged 0 / skipped 0；真实 bge-m3 嵌入正常（8 条约 12s，CPU 形态慢）；`BGE_M3_ENDPOINT` 指到不可用地址 → degraded、退出码 1、embedding 仍 NULL；恢复后再跑只补空向量 |
+| 数据库现状（开发库） | `evidence` 1000 行；`max(length(summary_60))=60`；覆盖 2026-07-22 ~ 2026-12-22；向量已补齐约一半（后台任务逐批 commit，未补完的可随时 `evidence embed` 续跑） |
+| 新登记 TD | TD-021（坏 payload / 合并重复行每次重扫）、TD-022（author_hash 无盐，M2 前评估）、TD-023（evidence.env 恒 live，随 DR-045 传回填标记）、TD-024（lang 固定 zh，M2 看英文占比） |
 
 ### 1.3 DR-012 做到哪了（2026-12-24）
 
@@ -141,13 +156,14 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 15. **容器内跑 CLI 才能读配置**：`api`/`worker`/`scheduler` 已挂 `./config:/config:ro`；改动后要 `docker compose up -d`（不是只 build）让新挂载生效。宿主机直接跑 `python -m app.cli` 时靠 `find_config_file()` 回退到仓库 `config/`。
 16. **iTunes RSS 非官方接口限流**：会返回 HTTP 200 + 约 865 字节空 feed（隔几分钟可能恢复）。所以第 1 页空 = 失败页，不是"0 条成功"。
 17. **本机 `pytest` 需要 Docker 的 postgres 在跑**（测试库 `demand_radar_test` 由 conftest 自建自删），且 `backend` 是独立 PyPI 项目：`uv add` 要在 `backend/` 下执行。
+18. **CPU 嵌入慢**：bge-m3 在本机 CPU 形态实测 **8 条约 12s**（批量 ≤8 限制下 1000 条约 20 分钟，长文本更慢）。日批量上来后按 design §2.1 观察是否切 GPU profile；手工冒烟建议用 `evidence embed --limit 8/16`。
 
 ## 6. 未处置技术债
 
-见 `docs/tech-debt.md`，当前 20 条。DR-012 更新：新增 TD-017（RSS link 只到评论页，M2 前评估）、TD-018（refresh_products 未实现，M4）、TD-019（RSS 200 空 feed 限流，M1 观察）、TD-020（目录变更未落审计表，随 DR-047 落）；TD-015 仍未做独立审查。
+见 `docs/tech-debt.md`，当前 24 条。DR-013 更新：新增 TD-021（坏 payload / 合并重复行每次重扫，M1 收口复查）、TD-022（author_hash 无盐，M2 前评估）、TD-023（evidence.env 恒 live，随 DR-045）、TD-024（lang 固定 zh，M2 看占比）；TD-015 仍未做独立审查；TD-016 依赖告警待 M1 收口处置；TD-019 RSS 空 feed 观察结论待 M1 收口。
 
 ## 7. 下一步
 
-1. 下一个功能点：**DR-013 清洗去重与证据入库（含嵌入）**（见 `docs/milestone.md` 的 M1 顺序）。
-2. M1 收口时补做：M0 遗留收口项、TD-015（独立审查）、TD-016（依赖告警人工升级）、TD-019 观察结论。
-3. 未关闭的外部输入：B1（服务器规格）、B2（域名证书）、B3（告警渠道）——都不阻塞 M0–M3。
+1. **M1 里程碑收口（层 2，说明书 8.5）**：M1 三个功能点（DR-011 / DR-012 / DR-013）已全部完成 → 按 milestone.md 验收编号逐项核对附证据、过一遍 TD 台账（TD-015 独立审查、TD-016 依赖告警升级、TD-019 观察结论、TD-021 复查）、文档一致性、产出验收记录；M0 遗留收口项一并补。
+2. 收口完成并确认后进入 M2：下一个功能点是 **DR-021 主题归类**。
+3. 未关闭的外部输入：B1（服务器规格）、B2（域名证书）、B3（告警渠道，M2 收口前需关）——都不阻塞 M1 收口。
