@@ -12,15 +12,15 @@
 | TD-005 | k6 未安装 | 性能里程碑无法立刻压测，只能等装完 | 已采纳 | M3 收口前安装并出报告 | M3 收口 |
 | TD-006 | 分支保护与 required checks 是否可用未确认（依赖远端仓库类型） | 若平台不支持，"禁止直推 main"只能靠纪律，存在误推风险 | 已延后（M1 收口实测：GitHub 分支保护未开启，API 返回 404；单开发阶段靠纪律禁直推 main，已在 handoff 明示） | 多人协作或层 3 发布前开启分支保护，required checks 只挂必跑 job（密钥扫描/变更范围识别） | 层 3 前 |
 | TD-007 | 后台仅 admin 单角色，不做权限配置化 | 将来多人运营时需要改代码加角色 | 已拒绝 | 单租户单人运营，收益不足；ADR-10 | — |
-| TD-008 | 嵌入服务为 CPU 形态，吞吐未实测 | 若日批超过 60 分钟会挤压采集窗口 | 已完成 | 实测写入 `benchmarks/embedding-throughput.md`：1.5–2.9 条/秒，1 万条约 60–110 分钟；吞吐差距另立 TD-025 | — |
+| TD-008 | 嵌入服务为 CPU 形态，吞吐未实测 | 若日批超过 60 分钟会挤压采集窗口 | 已完成 | 实测写入 `benchmarks/embedding-throughput.md`：1.5–3.01 条/秒，1.05 万条约 58 分钟；吞吐差距另立 TD-025 | — |
 | TD-009 | 服务器与部署目标未定（B1） | 一期只能在内网跑，无法对外交付 | 已延后 | 层 3 前关闭 | 一期收口 |
 | TD-010 | `pg_trgm` 对中文短词（2 字）召回偏弱 | 搜"广告"这类短词可能漏掉部分证据 | 已采纳 | DR-034 用"关键词 ILIKE + trgm + 向量"三路并集补偿；仍不足再评估 `zhparser` | M3 收口 |
 | TD-011 | 未引入重排序模型，仅规则排序 | Top 3 证据可能不是"最硬"的三条 | 已延后 | 二期评估；首版 50 条候选内规则足够 | 二期启动 |
 | TD-012 | 评论原文 730 天后硬删除，无归档 | 老簇的证据链会出现"证据已过期"，历史对照能力下降 | 已延后 | 二期评估冷归档；一期按 A5 执行 | 二期启动 |
 | TD-013 | `uv.lock` 与 `package-lock.json` 已入库，但 CI 用 `uv sync` / `npm install`（非 `--frozen` / `npm ci`），锁文件可被静默改写 | 本地与 CI 装到的依赖版本可能不一致，出现"我这能跑、CI 不能跑" | 已完成 | DR-011 PR：CI 改 `uv sync --frozen --dev` + `npm ci`，Dockerfile 改 `uv sync --frozen` | — |
 | TD-014 | embeddings 容器硬限上调到 3.5G（实测常驻 3.23G），CPU 形态吞吐未压测 | 该服务是内存第一大户，若再涨 0.3G 就撞 WSL 12G 上限；日批耗时未知 | 已完成 | 实测写入 `benchmarks/embedding-throughput.md`：运行中峰值 3.02 GiB / 3.5 GiB，稳定未 OOM；维持 3.5G 限额 | — |
-| TD-015 | DR-001 起各功能点均未开独立子 Agent 审查，仅为实现者自审（主 Agent 无法另起独立审查上下文） | 自己写的自己审，容易漏掉同类问题 | 已延后（M1 收口确认仍无法完成独立审查，作为 M2 启动前的未关闭 Major） | 需项目负责人拍板：接受自审 / 指定独立审查人 / 引入外部审查工具 | M2 启动前（负责人拍板） |
-| TD-016 | 依赖安全告警 12 条（starlette 6、pytest 1、postcss 5，Dependabot 开出） | 旧版依赖含 DoS/SSRF/XSS 类已知漏洞；一期只在内网跑风险有限，但开源/暴露后会放大 | 已延后（M1 收口评估：修复需跨大版本——fastapi 0.115.6→0.168.4 要求 starlette 0.41→1.6+，pytest 8.3→9.x；Dependabot PR #3 把 next 15.5→16.5、postcss→8.5.23。按 6.1.10 大版本须负责人评估后单独开 PR；且 Dependabot 的 uv 更新作业连续失败不会自动开后端 PR） | 项目负责人评估后单独开 PR（后端依赖一次、前端 next 16 一次），重跑全量测试 | M2 收口（层 3 前必须清零） |
+| TD-015 | DR-001 起各功能点均未开独立子 Agent 审查，仅为实现者自审（主 Agent 无法另起独立审查上下文） | 自己写的自己审，容易漏掉同类问题 | 已完成 | 负责人 2026-12-24 拍板接受自审并在 `review-log.md` / `docs/milestone-M1-closure.md` 留痕；后续引入独立审查工具或多人协作时恢复独立审查 | — |
+| TD-016 | 依赖安全告警（starlette / pytest / postcss） | 旧版依赖含已知漏洞 | 已完成 | 负责人 2026-12-24 批准升级：PR #13 后端 fastapi 0.168.4 + starlette 1.11.2 + pytest 9.2.0 + pytest-asyncio 1.5.0；PR #14 前端 next 16.5.3 + postcss 8.5.23 + eslint-config-next 16.5.3（eslint 配置改扁平直引）；main CI 绿，Dependabot open 0 | — |
 | TD-017 | App Store RSS 的 `link` 只到应用评论页，不精确到单条评论 | `evidence.source_url` 只能指到应用评论页，用户点开不能直达那条原声，溯源体验打折 | 已延后 | DR-013 落 `source_url` 时评估用 review id 拼链接是否可直达；M2 前复查 | M2 收口 |
 | TD-018 | `refresh_products`（每日用 iTunes lookup 复查评分/版本）未实现 | `avg_rating` / `rating_count` 停在种子快照（2026-12-15），档案页头信息会越来越旧 | 已采纳 | 随 DR-045（任务监控）或 M4 排期补一个 `refresh_products` 任务 | M4 收口 |
 | TD-019 | iTunes 评论 RSS 为非官方接口，实测会出现 HTTP 200 + 空 feed（疑似限流，隔几分钟可能自行恢复） | 个别产品当天可能采不到，只能留旧数据并标 degraded/partial | 已延后（M1 全量 47 款实测：3 款第 1 页空 feed，重跑后 1 款恢复、2 款仍空，全部为 partial 非 failed；判定为可接受的偶发，保持现状） | 若连续 3 天仍 >5% 产品失败，则在 `AppStoreReviewSource` 加"第 1 页空间隔 5s 重试 1 次"；DR-045 单产品补跑可兜底 | DR-045 / M4 收口 |
