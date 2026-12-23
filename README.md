@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-阶段三（功能点循环）进行中：M0 工程骨架（DR-001）与 M1 的 DR-011 数据表与迁移、DR-012 App Store 采集器已完成并合入 main；下一个功能点：**DR-013 清洗去重与证据入库（含嵌入）**。**未上线**（层 3 未启动，本期无域名无 HTTPS）。
+阶段三（功能点循环）进行中：M1 数据底座三个功能点（DR-011 数据表与迁移、DR-012 App Store 采集器、DR-013 清洗去重与证据入库含嵌入）已合并；下一步是 **M1 里程碑收口**，随后进入 M2 的 DR-021 主题归类。**未上线**（层 3 未启动，本期无域名无 HTTPS）。
 
 ## 先读哪份
 
@@ -47,5 +47,6 @@ curl http://127.0.0.1:8000/healthz
 
 初始化采集目录（仅首次 / 灾后重建）：`docker compose exec -T api python -m app.cli products seed`
 手工采集一款产品：`docker compose exec -T api python -m app.cli collect reviews --track-id 6449834812`
+证据入库与向量补齐：`docker compose exec -T api python -m app.cli evidence run`（先 normalize 再 embed；仅补空向量）
 
 门禁命令、已知坑与下一步见 `docs/handoff.md`。

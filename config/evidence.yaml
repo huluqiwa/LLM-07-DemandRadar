@@ -1,0 +1,12 @@
+# evidence.yaml — 证据清洗与嵌入的静态配置（改后重启生效；design.md §2.4）
+#
+# 只放"规则阈值 / 重试节奏"这类技术参数；连接参数仍来自 .env（BGE_M3_ENDPOINT 等）。
+# 每项含义见 backend/app/pipeline/config.py。
+
+body_max_chars: 1000        # evidence.body 入库截断（spec DR-013 范围）
+summary_max_chars: 60       # summary_60 展示上限（红线 3.6：≤60 字）
+embed_max_chars: 300        # 送进 bge-m3 的文本截断（design §7：超长截断后嵌入）
+
+embed_max_retries: 2        # 嵌入请求失败后的重试次数（说明书 3.5）
+embed_backoff_base_seconds: 1.0
+embed_backoff_max_seconds: 10.0

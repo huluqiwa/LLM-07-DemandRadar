@@ -7,6 +7,9 @@
     python -m app.cli products disable <track_id>
     python -m app.cli products enable <track_id>
     python -m app.cli collect reviews [--track-id ID ...]
+    python -m app.cli evidence normalize [--limit N]
+    python -m app.cli evidence embed [--limit N]
+    python -m app.cli evidence run [--limit N]
 """
 
 from __future__ import annotations
@@ -23,7 +26,9 @@ from app.collector.appstore import AppStoreReviewSource, lookup_product
 from app.collector.base import FetchError
 from app.collector.config import get_collector_config
 from app.db import get_engine, get_session_factory, reset_engine
+from app.embedding import EmbeddingClient, create_embedding_client
 from app.services.collection import collect_appstore_reviews
+from app.services.evidence import embed_pending, normalize_pending
 from app.services.products import (
     add_product,
     list_products,
@@ -63,6 +68,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="只采这些产品（可重复）",
     )
+
+    evidence = sub.add_parser("evidence", help="证据管线：清洗去重入库与向量补齐")
+    e_sub = evidence.add_subparsers(dest="evidence_command", required=True)
+    e_norm = e_sub.add_parser("normalize", help="把 raw_review 清洗去重写入 evidence（不调嵌入）")
+    e_norm.add_argument("--limit", type=int, default=None, help="最多扫描多少条 raw_review")
+    e_emb = e_sub.add_parser("embed", help="为 embedding 为空的行补向量（已有向量不重算）")
+    e_emb.add_argument("--limit", type=int, default=None, help="本次最多处理多少条待嵌入行")
+    e_run = e_sub.add_parser("run", help="先 normalize 再 embed")
+    e_run.add_argument("--limit", type=int, default=None, help="两段各自的最多条数上限")
     return parser
 
 
@@ -155,11 +169,42 @@ async def _cmd_collect(args: argparse.Namespace) -> int:
     return 0 if summary.status in ("success", "partial") else 1
 
 
+def create_embedder() -> EmbeddingClient:
+    """构造默认嵌入客户端（测试用 monkeypatch 替换本函数）。"""
+    return create_embedding_client()
+
+
+async def _cmd_evidence(args: argparse.Namespace) -> int:
+    """执行 evidence normalize / embed / run，打印 JSON 摘要；embed degraded 时返回退出码 1。"""
+    cmd = args.evidence_command
+    factory = get_session_factory()
+    payload: dict[str, object] = {}
+    exit_code = 0
+    if cmd in ("normalize", "run"):
+        async with factory() as session:
+            norm = await normalize_pending(session, limit=args.limit)
+        payload.update(asdict(norm))
+    if cmd in ("embed", "run"):
+        embedder = create_embedder()
+        try:
+            async with factory() as session:
+                emb = await embed_pending(session, embedder, limit=args.limit)
+        finally:
+            await embedder.aclose()
+        payload["embed"] = asdict(emb)
+        if emb.status != "success":
+            exit_code = 1
+    print(json.dumps(payload, ensure_ascii=False))
+    return exit_code
+
+
 async def _dispatch(args: argparse.Namespace) -> int:
     """按子命令分发，结束时释放数据库引擎。"""
     try:
         if args.command == "products":
             return await _cmd_products(args)
+        if args.command == "evidence":
+            return await _cmd_evidence(args)
         return await _cmd_collect(args)
     finally:
         await get_engine().dispose()

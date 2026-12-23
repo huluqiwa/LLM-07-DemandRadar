@@ -23,6 +23,7 @@
 | PR #1（已合并 `c63cc93`） | DR-001 工程骨架 | 自审 1 轮 | 2（已修） | 1（已修） | 2 | 通过（**未做独立审查**，见 TD-015） | 2026-12-15 |
 | PR #4（已合并 `a743c92`） | DR-011 数据表与迁移 | 自审 1 轮 | 1（已修） | 1（已修） | 2 | 通过（**未做独立审查**，见 TD-015） | 2026-12-23 |
 | PR #7（已合并 `71cf0e9`） | DR-012 App Store 采集器 | 自审 1 轮 | 1（已修） | 1（已修） | 3 | 通过（**未做独立审查**，见 TD-015） | 2026-12-24 |
+| PR #（待合入） | DR-013 清洗去重与证据入库（含嵌入） | 自审 1 轮 | 0 | 1（已修） | 4 | 通过（**未做独立审查**，见 TD-015） | 2026-12-24 |
 
 **合并后核对（2026-12-23）**：PR #1 四项 check 全绿 → squash 合并 → 删除 `feature/DR-001-scaffold` → main 推送 CI（run 51368283182）四个 job 全部 success。
 
@@ -54,6 +55,16 @@
 - **Minor 2：mypy 报 `yaml` 无 stubs、`products.py` 的 `dict.get(Any|None)` 类型错；ruff 报行长 / import 排序 / `isinstance` 风格** → mypy override 加 `yaml.*`、抽 `_category_id()`、`ruff format` + `--fix`。复审：`ruff check` / `format --check` / `mypy app` 全绿。
 - **Minor 3：日期边界单测初始期望写错**（美西 15:59:59 换算后是 UTC+8 次日 06:59，不是当天）→ 改为 08:59:59 / 09:00:00 真实边界。复审：通过。
 - 对照检查：6.2 编码规范 ✅（URL/UA/超时/重试/间隔全部来自 `config/collector.yaml`，产品清单来自库，无硬编码；docstring 齐全）/ 3.2 安全红线 ✅（无凭证入库；SQL 参数化）/ 3.4 预留 ✅（`ReviewSource` 协议，新渠道不改编排）/ 6.1 Git 红线 ✅（分支 + PR）/ 3.5 可靠性 ✅（超时 10s + 重试 3 次指数退避 + 熔断计数 `fail_streak` + 降级留旧数据）/ 3.1 性能：47×5 请求 ≈ 2 分钟（间隔 0.5s），无并发要求未压测 / 测试覆盖 ✅（41 passed：解析容错、业务日边界、重试退避 5 例、GWT-1~5 + 停用 + 种子 + 增停启 + CLI）/ spec 与 design 一致性 ✅（§2.3 已回写实跑校正）
+
+### DR-013 自审明细（实现者自审，非独立审查）
+
+- 审查范围：`backend/app/embedding.py`、`backend/app/pipeline/{normalize,config}.py`、`backend/app/services/evidence.py`、`backend/app/cli.py`（evidence 子命令）、`config/evidence.yaml`、`backend/tests/{test_evidence_units,test_embedding_client,test_evidence}.py`
+- **Major 1：证据测试把行留在共用测试库，污染既有迁移用例** → `test_migration.py::test_dedup_hash_unique_and_service_returns_exists` 断言 `evidence` 计数为 1，但前面 `test_evidence.py` 的用例（尤其走全局 db 的 CLI 用例）跑完没清数据，整库全跑时该用例失败（单独跑通过）。修复：`session` fixture 与 CLI 用例结束时 `TRUNCATE ... RESTART IDENTITY CASCADE`（说明书 8.3.9 临时数据用后即清）。复审：全量 `pytest` 74 passed。
+- **Minor 1：httpx 默认端口不入 URL** → 测试断言 `http://embed.test:80/embed` 失败，改为 `http://embed.test/embed`。
+- **Minor 2：测试数据长度算错**（"这个记账软件广告实在太多了" ×40 = 520 字没到 1000）→ 改 ×80。
+- **Minor 3：pgvector 读回是数组类型**，测试直接 `==` 比较向量抛 `ValueError: truth value of an array ...` → 改 `list(row.embedding)` 比较。
+- **Minor 4：坏 payload 未入 evidence 因此每次重扫**（测试期望第二次 scanned=1 实为 2）→ 修正期望并登记 TD-021 说明取舍。
+- 对照检查：6.2 编码规范 ✅（阈值/截断/重试全在 `config/evidence.yaml` 与 `.env`，无硬编码；docstring 齐全；`Embedder` 协议便于替换）/ 3.2 安全红线 ✅（不存作者原文、`summary_60` 限长；无凭证入库）/ 3.4 预留 ✅（`channel` 字段与 `Embedder` 协议）/ 3.5 可靠性 ✅（超时 60s + 重试 2 次退避 + 嵌入失败降级不阻塞）/ 3.6 证据可溯源 ✅（`source_url` 必有，缺失回退应用页）/ 3.1 性能：实测 CPU 嵌入 8 条 ≈12s，1000 条 ≈20 分钟，写进 handoff 环境坑；批量每批 commit / 测试覆盖 ✅（33 个新用例：GWT-1~5 + 幂等 + limit + 批大小 + 重试/不重试/维度校验 + CLI 退出码）/ spec 与 design 一致性 ✅（design §2.4 已回写实测）。
 
 ---
 
