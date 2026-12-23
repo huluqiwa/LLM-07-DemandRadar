@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "需求雷达 Demand Radar 后端：采集、归簇、指标与前台 API"
 requires-python = "==3.13.*"
 dependencies = [
-    "fastapi==0.115.6",
+    "fastapi==0.168.4",
     "uvicorn[standard]==0.34.0",
     "pydantic-settings==2.7.1",
     "sqlalchemy[asyncio]==2.0.36",
@@ -19,8 +19,8 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "pytest==8.3.4",
-    "pytest-asyncio==0.25.2",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
     "ruff==0.8.6",
     "mypy==1.14.1",
 ]
