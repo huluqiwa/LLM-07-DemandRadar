@@ -2,17 +2,31 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-23 更新）
+## 1. 当前状态（2026-12-24 更新）
 
 | 项 | 状态 |
 | --- | --- |
 | 当前阶段 | 阶段三（功能点循环） |
 | 当前里程碑 | M1 数据底座（进行中）；M0 收口仍待做（不阻塞 M1 开发） |
-| 当前功能点 | **DR-011 数据表与迁移**：已合并（PR #4，squash `a743c92`），main 推送 CI 绿；**未做独立审查**（TD-015） |
+| 当前功能点 | **DR-012 App Store 采集器**：已合并（PR #7，squash `71cf0e9`），main 推送 CI 绿（run 51386697942）；**未做独立审查**（TD-015） |
 | 分支 | `main`（工作区干净） |
-| 最近 CI | PR #4 四项全绿；main 推送 CI 绿（run 51372190495：密钥扫描 / 变更范围识别 / 前端门禁 / 后端门禁 全 success，后端 job 含 pgvector service） |
+| 最近 CI | PR #7 后端门禁 / 变更范围识别 / 密钥扫描 success、前端门禁 skipped（未改前端，属预期）；main 推送 CI 全绿 |
 | 未提交改动 | 无 |
 | 一期交付 | **未上线**（层 3 未启动，符合预期） |
+
+### 1.3 DR-012 做到哪了（2026-12-24）
+
+| 项 | 结果 |
+| --- | --- |
+| 采集器 | `backend/app/collector/`：`ReviewSource` 协议 + `AppStoreReviewSource`（iTunes RSS 分页、超时 10s、重试 3 次指数退避、限速间隔），新渠道只需实现协议 |
+| 服务 | `backend/app/services/products.py`（种子/列表/增停启）、`collection.py`（编排、cursor 断点续跑、`fail_streak` 熔断、task_run 状态映射） |
+| 落库 | `backend/app/repositories/raw_review.py`：`ON CONFLICT DO NOTHING RETURNING id`，同日重跑 `added_count=0`；`pipeline/normalize.py` 业务日按 `Asia/Shanghai` 取 date |
+| CLI | `python -m app.cli products seed\|list\|add\|disable\|enable`、`collect reviews [--track-id]`（退出码 0 成功/partial、1 degraded、2 已知异常） |
+| 配置 | `config/products.seed.yaml`（47 款 / 13 品类）、`config/collector.yaml`（URL/UA/超时/重试/间隔/id）；compose 给 api/worker/scheduler 挂 `./config:/config:ro` |
+| 测试 | `pytest` 41 passed（原 21 + 采集器 20）：解析容错、业务日边界、重试退避、GWT-1~5、停用/种子/增停启/CLI |
+| 真实冒烟 | 容器内 seed 13/47；实采 6 款产品共 1000 条（喵喵记账 200、团团记账 150、鲨鱼/iCost/随手记 650）；同日重跑 `added_count=0` |
+| 关键坑 | Apple 限流会返回 HTTP 200 + 空 feed → **第 1 页空按失败页（`FetchError`）**，产品 failed → 运行 degraded；第 2 页起空才是正常末页 |
+| 新依赖 | `tzdata==2025.2`（Windows 无系统时区库）；新增技术债 TD-017~TD-020 |
 
 ### 1.2 DR-011 做到哪了（2026-12-23）
 
@@ -38,6 +52,18 @@
 | 后端本地门禁 | `ruff check` 通过、`ruff format --check` 通过、`mypy app` 通过、`pytest` 14 passed |
 | 前端本地门禁 | `eslint .` 通过、`tsc --noEmit` 通过、`next build` 成功（15.5.29） |
 | compose 契约测试 | 6 项断言全绿（服务齐、限额齐、healthcheck 齐、端口避让、嵌入镜像固定、api 等依赖健康） |
+
+### 1.0 2026-12-23 状态（历史）
+
+| 项 | 状态 |
+| --- | --- |
+| 当前阶段 | 阶段三（功能点循环） |
+| 当前里程碑 | M1 数据底座（进行中）；M0 收口仍待做（不阻塞 M1 开发） |
+| 当前功能点 | **DR-011 数据表与迁移**：已合并（PR #4，squash `a743c92`），main 推送 CI 绿；**未做独立审查**（TD-015） |
+| 分支 | `main`（工作区干净） |
+| 最近 CI | PR #4 四项全绿；main 推送 CI 绿（run 51372190495：密钥扫描 / 变更范围识别 / 前端门禁 / 后端门禁 全 success，后端 job 含 pgvector service） |
+| 未提交改动 | 无 |
+| 一期交付 | **未上线**（层 3 未启动，符合预期） |
 
 ## 2. 环境启动
 
@@ -112,13 +138,16 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 12. **`alembic.ini` 不能有非 ASCII 字符**：configparser 在 Windows 下按系统 locale（GBK/CP936）读文件，ini 里有中文会在本地 `pytest` / `alembic` 时抛 `UnicodeDecodeError`。凡改 `alembic.ini` 只用英文。
 13. **迁移入口**：`docker compose exec -T api alembic upgrade head`（镜像已重 build 才能看到新迁移）；本机 `pytest` 直接连 `127.0.0.1:{POSTGRES_HOST_PORT}` 的 `demand_radar_test`（测试自建自删），不碰业务的 `demand_radar`。
 14. **手工索引**：hnsw / gin trgm / 带 `DESC` 的 4 个索引由迁移原生 SQL 创建并在 `migrations/env.py` 的 `include_object` 里排除比对；新增此类索引须同时加到该过滤列表 + `test_migration.py` 的断言。
+15. **容器内跑 CLI 才能读配置**：`api`/`worker`/`scheduler` 已挂 `./config:/config:ro`；改动后要 `docker compose up -d`（不是只 build）让新挂载生效。宿主机直接跑 `python -m app.cli` 时靠 `find_config_file()` 回退到仓库 `config/`。
+16. **iTunes RSS 非官方接口限流**：会返回 HTTP 200 + 约 865 字节空 feed（隔几分钟可能恢复）。所以第 1 页空 = 失败页，不是"0 条成功"。
+17. **本机 `pytest` 需要 Docker 的 postgres 在跑**（测试库 `demand_radar_test` 由 conftest 自建自删），且 `backend` 是独立 PyPI 项目：`uv add` 要在 `backend/` 下执行。
 
 ## 6. 未处置技术债
 
-见 `docs/tech-debt.md`，当前 16 条。DR-011 更新：TD-013 已完成（`--frozen`/`npm ci` 落地）；TD-015 仍未做独立审查（DR-011 也是自审）；新增 TD-016（12 条依赖安全告警：starlette / postcss，M1 收口处置）。
+见 `docs/tech-debt.md`，当前 20 条。DR-012 更新：新增 TD-017（RSS link 只到评论页，M2 前评估）、TD-018（refresh_products 未实现，M4）、TD-019（RSS 200 空 feed 限流，M1 观察）、TD-020（目录变更未落审计表，随 DR-047 落）；TD-015 仍未做独立审查。
 
 ## 7. 下一步
 
-1. DR-011 PR 合并 + main CI 绿后，做 M1 里程碑收口（含 M0 遗留项：8.5 核对 + TD 评审）。
-2. 下一个功能点：DR-012 App Store 采集器（见 `docs/milestone.md` 的 M1 顺序）。
+1. 下一个功能点：**DR-013 清洗去重与证据入库（含嵌入）**（见 `docs/milestone.md` 的 M1 顺序）。
+2. M1 收口时补做：M0 遗留收口项、TD-015（独立审查）、TD-016（依赖告警人工升级）、TD-019 观察结论。
 3. 未关闭的外部输入：B1（服务器规格）、B2（域名证书）、B3（告警渠道）——都不阻塞 M0–M3。
