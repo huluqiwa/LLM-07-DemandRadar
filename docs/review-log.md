@@ -68,6 +68,17 @@
 
 ---
 
+## M1 收口 / TD-016 依赖升级（2026-12-24）
+
+| PR | 内容 | 审查 | CI | 结论 |
+| --- | --- | --- | --- | --- |
+| #13 | 后端依赖升级 fastapi 0.115.6→0.168.4（starlette 0.41.3→1.11.2）、pytest 8.3.4→9.2.0、pytest-asyncio 0.25.2→1.5.0 | 自审（TD-015，负责人已批准）：仅改 pyproject + uv.lock，无业务代码改动；本地 ruff / format / mypy / pytest 74 passed；唯一新告警为 FastAPI TestClient 对 httpx 的第三方弃用提示，不影响通过 | 后端门禁 pass / 其余符合预期 | 已合并 `4e60fc7` |
+| #14 | 前端依赖升级 next 15.5.29→16.5.3（postcss 8.4.31→8.5.23）、eslint-config-next→16.5.3；eslint.config.mjs 改扁平直引并移除 @eslint/eslintrc；同步 next 16 自动改写的 tsconfig / next-env.d.ts | 自审：本地 lint / typecheck / build 全绿；替代 Dependabot PR #3（已关闭） | 前端门禁 pass | 已合并 `c2515f8` |
+| #15 | M1 收口记录终版 + 3 款产品补充证据 + tech-debt / handoff / README / benchmarks 回填 | 自审：文档与数据实测一致 | 纯文档（密钥扫描 / 变更范围） | 已合并（见下） |
+
+- TD-015：负责人 2026-12-24 拍板接受自审并记录在案。
+- TD-016：升级后 Dependabot open 告警 0；本地容器已重建为 7 容器 healthy。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。
