@@ -100,6 +100,34 @@ embeddings:
 
 接口：`POST /embed`，body `{"inputs": ["..."], "truncate": true}`，返回 `[[float; 1024], ...]`。维度 1024，L2 归一化由服务端完成（`model_type.embedding.pooling = cls`）。
 
+### 2.3 采集器与静态配置（DR-012 落盘）
+
+🟡 模块：`backend/app/collector/`（`base.py` 协议、`http.py` 重试、`config.py` 配置读取、`appstore.py` App Store 实现）、`app/pipeline/normalize.py`（业务日换算）、`app/services/{products,collection}.py`、`app/cli.py`。新增渠道只实现 `ReviewSource` 协议，不改 `services/collection.py`（3.4 预留）。
+
+| 配置 | 位置 | 内容 | 生效 |
+| --- | --- | --- | --- |
+| 采集源参数 | `config/collector.yaml` | App Store RSS / lookup URL 模板、country=cn、max_pages=5、超时 10s、max_retries=3、退避 1→2→4s（封顶 30s）、请求间隔 0.5s、UA | 重启（容器内 `./config:/config:ro` 只读挂载） |
+| 目录种子 | `config/products.seed.yaml` | 47 款 / 13 品类（2026-12-15 定稿）；只在 `python -m app.cli products seed` 时读取，运行期不读 | 一次性（幂等） |
+
+CLI（宿主机在 `backend/` 下 `uv run python -m app.cli ...`；容器内 `docker compose exec -T api python -m app.cli ...`）：
+
+| 命令 | 作用 |
+| --- | --- |
+| `products seed` | 幂等导入种子（品类按 code upsert；产品按 itunes_track_id 只补空字段，不覆盖运营改名/开关） |
+| `products list [--json]` | 列出产品（品类、`collect_enabled`、覆盖区间） |
+| `products add <track_id> [--category CODE] [--alias NAME ...]` | 调 iTunes lookup 拉元数据后新增（已存在返回 created=false） |
+| `products disable|enable <track_id>` | 改 `collect_enabled`（不删行、历史保留） |
+| `collect reviews [--track-id ID ...]` | 跑一次采集；`--track-id` 为冒烟限制范围；status=degraded 时退出码 1 |
+
+🟡 采集语义（DR-012 实跑校正，2026-12-24）：
+
+- iTunes 评论 RSS 实测每产品约 150–250 条、每页 50 条；**第 1 页就为空**（HTTP 200 + 约 865 字节空 feed，疑 Apple 限流，稍后可能自行恢复）视作异常 → 该页记失败、产品判 failed → run `degraded`，**不允许**当作"正常末页"（否则会静默 0 新增且 success）；第 2 页起为空才是正常末页。
+- `task_state.cursor = {"run_date": "...", "progress": {"<product_id>": {"pages_done": [...], "finished": bool}}}`：同一天续跑只跳过 `pages_done`；run 正常结束（含 partial / degraded）清空游标；被异常打断保留（逐页 commit）。
+- `task_run.status`：任一产品全部页失败 → `degraded`；有失败页但非全败 → `partial`；全成功 → `success`；run 被中断 → `failed`（异常原样上抛，`fail_streak` +1）。`task_run.error_message` 存每产品状态 JSON（`product_id → {track_id, status, failed_pages, error}`）。
+- `task_state.fail_streak`：success 归零、degraded/failed +1、partial 不变；`last_success_at` 仅在 success/partial 更新；`task_state.coverage_*` 为启用产品覆盖区间的最小 / 最大值。
+- `product.coverage_start/end` = 已采评论业务日（UTC+8）的 min / max，只扩不缩；`evidence.review_date`（DR-013）复用同一 `to_business_date()`。
+- 业务日换算依赖 `tzdata` 包（Windows 无系统时区库，`ZoneInfo("Asia/Shanghai")` 会报 `ZoneInfoNotFoundError`），已加入 `pyproject.toml`。
+
 ---
 
 ## 3. 数据模型

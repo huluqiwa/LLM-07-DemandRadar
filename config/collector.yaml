@@ -1,0 +1,16 @@
+# collector.yaml — 采集源静态配置（改后重启生效；design.md §10）
+#
+# 只放"接口地址 / 节奏 / 重试"这类技术参数；产品与品类清单位于数据库（种子 config/products.seed.yaml）。
+# 每项含义见 backend/app/collector/config.py。
+
+appstore:
+  country: cn
+  review_rss_url: "https://itunes.apple.com/{country}/rss/customerreviews/page={page}/id={track_id}/sortby=mostrecent/json"
+  lookup_url: "https://itunes.apple.com/lookup?country={country}&id={track_id}"
+  max_pages: 5
+  request_timeout_seconds: 10
+  max_retries: 3
+  backoff_base_seconds: 1.0
+  backoff_max_seconds: 30.0
+  request_interval_seconds: 0.5
+  user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"

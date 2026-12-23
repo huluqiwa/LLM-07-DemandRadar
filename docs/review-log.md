@@ -22,6 +22,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | PR #1（已合并 `c63cc93`） | DR-001 工程骨架 | 自审 1 轮 | 2（已修） | 1（已修） | 2 | 通过（**未做独立审查**，见 TD-015） | 2026-12-15 |
 | PR #4（已合并 `a743c92`） | DR-011 数据表与迁移 | 自审 1 轮 | 1（已修） | 1（已修） | 2 | 通过（**未做独立审查**，见 TD-015） | 2026-12-23 |
+| PR #（待合入） | DR-012 App Store 采集器 | 自审 1 轮 | 1（已修） | 1（已修） | 3 | 通过（**未做独立审查**，见 TD-015） | 2026-12-24 |
 
 **合并后核对（2026-12-23）**：PR #1 四项 check 全绿 → squash 合并 → 删除 `feature/DR-001-scaffold` → main 推送 CI（run 51368283182）四个 job 全部 success。
 
@@ -43,6 +44,16 @@
 - **Minor 1：测试用 raw SQL 传 `date` 参数用了字符串** → asyncpg `DataError`。修复：改传 `datetime.date`。复审：7 个迁移用例全绿。
 - **Minor 2：`pgvector.sqlalchemy` 无 `py.typed`，mypy 报 import-untyped** → 修复：`pyproject.toml` 加 mypy override（`ignore_missing_imports`）；同时 Dockerfile 补 `alembic.ini` / `migrations` 拷贝并改用 `uv sync --frozen`（TD-013）。
 - 对照检查：6.2 编码规范 ✅（无硬编码，连接串只来自 env/.env，SQL 参数化）/ 3.2 安全红线 ✅（测试库名固定且每次重建，不碰业务库；无凭证入库）/ 6.1 Git 红线 ✅（分支 + PR）/ 3.1 性能：迁移无热点，未压测（不属于本功能点）/ 测试覆盖 ✅（7 个用例覆盖 upgrade / check / extensions / 索引定义 / 唯一约束 + 服务层幂等 / NULLS NOT DISTINCT / downgrade + 重复 upgrade）/ spec 与 design 一致性 ✅（其余 16 张表要点已回写 design.md §3.2）
+
+### DR-012 自审明细（实现者自审，非独立审查）
+
+- 审查范围：`backend/app/collector/**`、`backend/app/pipeline/normalize.py`、`backend/app/services/{products,collection}.py`、`backend/app/cli.py`、`backend/app/paths.py`、`backend/app/repositories/raw_review.py`、`config/collector.yaml`、`config/products.seed.yaml`、`docker-compose.yml`（config 挂载）、`backend/tests/**`
+- **Blocker 1：Apple 限流时返回 HTTP 200 + 空 feed，被当成"正常末页"** → 首次实跑 `collect reviews --track-id 6449834812` 输出 `status=success, added_count=0`、`raw_review` 0 行、覆盖区间为空，属于静默失败。修复：`AppStoreReviewSource.fetch_page` 对 `page == 1` 且无有效条目抛 `FetchError`（失败页 → 产品 failed → degraded）；新增 MockTransport 用例。复审：空 feed 恢复后重跑 6449834812 得 150 条。
+- **Major 1：测试辅助函数 `test_dsn` 被 pytest 当成用例收集**（返回字符串触发 `PytestReturnNotNoneWarning`），且批量改 import 时把 `support.db` 的导入弄丢导致 `NameError` → 重命名 `resolve_test_dsn` 并在 `conftest.py` / `test_migration.py` 显式导入。复审：全量 `pytest` 41 passed，无该警告。
+- **Minor 1：缺 `tzdata` 依赖**（Windows 无系统时区库，`ZoneInfo("Asia/Shanghai")` 抛 `ZoneInfoNotFoundError`）→ `uv add tzdata==2025.2`。复审：宿主机与容器内时区换算均正常。
+- **Minor 2：mypy 报 `yaml` 无 stubs、`products.py` 的 `dict.get(Any|None)` 类型错；ruff 报行长 / import 排序 / `isinstance` 风格** → mypy override 加 `yaml.*`、抽 `_category_id()`、`ruff format` + `--fix`。复审：`ruff check` / `format --check` / `mypy app` 全绿。
+- **Minor 3：日期边界单测初始期望写错**（美西 15:59:59 换算后是 UTC+8 次日 06:59，不是当天）→ 改为 08:59:59 / 09:00:00 真实边界。复审：通过。
+- 对照检查：6.2 编码规范 ✅（URL/UA/超时/重试/间隔全部来自 `config/collector.yaml`，产品清单来自库，无硬编码；docstring 齐全）/ 3.2 安全红线 ✅（无凭证入库；SQL 参数化）/ 3.4 预留 ✅（`ReviewSource` 协议，新渠道不改编排）/ 6.1 Git 红线 ✅（分支 + PR）/ 3.5 可靠性 ✅（超时 10s + 重试 3 次指数退避 + 熔断计数 `fail_streak` + 降级留旧数据）/ 3.1 性能：47×5 请求 ≈ 2 分钟（间隔 0.5s），无并发要求未压测 / 测试覆盖 ✅（41 passed：解析容错、业务日边界、重试退避 5 例、GWT-1~5 + 停用 + 种子 + 增停启 + CLI）/ spec 与 design 一致性 ✅（§2.3 已回写实跑校正）
 
 ---
 

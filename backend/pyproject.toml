@@ -14,6 +14,7 @@ dependencies = [
     "pyyaml==6.0.2",
     "alembic==1.14.1",
     "pgvector==0.3.6",
+    "tzdata==2025.2",
 ]
 
 [dependency-groups]
@@ -50,7 +51,7 @@ plugins = []
 exclude = ["tests/"]
 
 [[tool.mypy.overrides]]
-module = ["pgvector.*"]
+module = ["pgvector.*", "yaml.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
