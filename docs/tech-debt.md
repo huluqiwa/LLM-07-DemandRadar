@@ -22,6 +22,10 @@
 | TD-015 | DR-001 未开独立子 Agent 审查，仅为实现者自审 | 自己写的自己审，容易漏掉同类问题（如 compose 并行构建镜像名冲突这类坑） | 已延后 | 从 DR-011 起按 8.3.6 开独立审查；DR-011 仍只能用实现者自审（主 Agent 不能另起独立审查上下文），M0/M1 收口前需补 | M1 收口 |
 | TD-016 | 依赖安全告警 12 条（starlette 7 条、postcss 5 条，GitHub Dependabot 自动开出） | 已上线的 starlette 旧版含 DoS/SSRF 类漏洞；一期只在内网跑，风险有限，但升级包发版后会暴露 | 已采纳 | Dependabot PR #3（postcss + next）需人工评估后合并；starlette 随 FastAPI 升级人工开 PR 并重跑全量测试——Dependabot 的 uv 更新作业已连续失败（run 51372446564），不会再自动开后端 PR，需手工改 `pyproject.toml` + `uv lock` 或排查其失败原因 | M1 收口 |
 
+| TD-017 | App Store RSS 的 `link` 只到应用评论页，不精确到单条评论 | `evidence.source_url` 只能指到应用评论页，用户点开不能直达那条原声，溯源体验打折 | 已延后 | DR-013 落 `source_url` 时评估用 review id 拼链接是否可直达；M2 前复查 | M2 收口 |
+| TD-018 | `refresh_products`（每日用 iTunes lookup 复查评分/版本）未实现 | `avg_rating` / `rating_count` 停在种子快照（2026-12-15），档案页头信息会越来越旧 | 已采纳 | 随 DR-045（任务监控）或 M4 排期补一个 `refresh_products` 任务 | M4 收口 |
+| TD-019 | iTunes 评论 RSS 为非官方接口，实测会出现 HTTP 200 + 空 feed（疑似限流，隔几分钟可能自行恢复） | 个别产品当天可能采不到，只能留旧数据并标 degraded | 已采纳（已缓解：第 1 页空按失败页 → degraded → `fail_streak` 累加） | 观察真实跑批 3 天：频率高就加"空 feed 重试一次（间隔 5s）"或调大请求间隔；结论写 M1 收口 | M1 收口 |
+| TD-020 | 采集目录变更（CLI `products add/disable/enable`）只写结构化日志，未落审计表 | 查不到"谁在什么时候改了采集目录"（design.md §3.2 要求每次变更写审计） | 已采纳 | 与 DR-047（后台采集目录管理）一起落审计表 | M4 收口 |
 ---
 
 ## 登记规则
