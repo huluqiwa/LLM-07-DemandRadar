@@ -7,7 +7,7 @@
 | 项 | 状态 |
 | --- | --- |
 | 当前阶段 | 阶段三 层 2：**M1 里程碑收口**（DR-011 / DR-012 / DR-013 均已完成并合入 main） |
-| 收口结论 | **暂未收口**：见 `docs/milestone-M1-closure.md`。已达标：10 条链接抽查 10/10 可达、coverage 47/47 与库一致、benchmarks 已写入；未达标：`evidence` 9750 < 1 万；进行中：嵌入覆盖（后台 `embed_pending` 在补，待嵌入队列 = `embedding IS NULL`，可 `evidence embed` 续跑） |
+| 收口结论 | **暂未收口**：见 `docs/milestone-M1-closure.md`。已达标：10 条链接抽查 10/10 可达、coverage 47/47 与库一致、嵌入覆盖 9750/9750=100%（task_run #15 success）、benchmarks 已写入；唯一未达标：`evidence` 9750 < 1 万（差 250） |
 | 需负责人拍板 | ① 差 250 条证据：补 2–3 款产品 or 接受 47 款自然上限；② TD-015 独立审查怎么办；③ TD-016 依赖大版本升级是否授权开 PR；④ 嵌入吞吐慢（TD-025）是否接受夜跑窗口 |
 | 分支 | `main`（工作区干净） |
 | 最近 CI | DR-013 系列 PR #9（`32ce41d`）/ #10（`0c5af6c`）均绿；M1 收口文档 PR 见下 |
