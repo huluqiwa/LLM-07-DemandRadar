@@ -38,6 +38,22 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: demandradar
+          POSTGRES_PASSWORD: demandradar
+          POSTGRES_DB: demand_radar
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U demandradar -d demand_radar"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql+asyncpg://demandradar:demandradar@localhost:5432/demand_radar
     steps:
       - uses: actions/checkout@v4
 
@@ -49,7 +65,7 @@ jobs:
 
       - name: 安装依赖
         working-directory: backend
-        run: uv sync --dev
+        run: uv sync --frozen --dev
 
       - name: 静态检查 ruff
         working-directory: backend
@@ -61,7 +77,7 @@ jobs:
         working-directory: backend
         run: uv run mypy app
 
-      - name: 单元测试
+      - name: 单元与迁移集成测试
         working-directory: backend
         run: uv run pytest -q
 
@@ -85,7 +101,7 @@ jobs:
 
       - name: 安装依赖
         working-directory: frontend
-        run: npm install
+        run: npm ci
 
       - name: Lint
         working-directory: frontend
