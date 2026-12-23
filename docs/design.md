@@ -110,7 +110,7 @@ embeddings:
 
 | 表 | 作用 | 关键约束 |
 | --- | --- | --- |
-| `category` | 品类（12 类） | `code` 唯一 |
+| `category` | 品类（13 类） | `code` 唯一 |
 | `product` | 被采产品（47 款，13 个品类） | `itunes_track_id` 唯一 |
 | `raw_review` | 原始评论落库（只追加） | `(product_id, source_ref)` 唯一 |
 | `evidence` | 清洗后的可引用证据 | `dedup_hash` 唯一 |
@@ -211,6 +211,29 @@ CREATE TABLE cluster (
 CREATE INDEX idx_cluster_status ON cluster (status, gap_score DESC NULLS LAST);
 CREATE INDEX idx_cluster_title_trgm ON cluster USING gin (title gin_trgm_ops);
 ```
+
+🟡 **其余 16 张表的权威 DDL 以 `backend/migrations/versions/0001_initial_schema.py` 与 `backend/app/models/` 为准**（DR-011 落盘）。要点：
+
+| 表 | 关键字段 / 约束 |
+| --- | --- |
+| `category` | `code` 唯一；`is_active`、`sort_order` |
+| `raw_review` | `payload JSONB`（只追加）；`(product_id, source_ref)` 唯一 |
+| `suggest_term` | `(source, term, seed, fetched_date)` 唯一 |
+| `theme` | 树形 `parent_id`；`keywords` / `regex_patterns` / `priority` 存库 |
+| `cluster_evidence` | 复合主键 `(cluster_id, evidence_id)`；`cluster_id` 级联删除 |
+| `cluster_version` | `(cluster_id, version)` 唯一；`snapshot JSONB` |
+| `snapshot` | `(scope, scope_id, snapshot_date)` 唯一，**`NULLS NOT DISTINCT`**（PG15+），保证 `scope='global'` 也能去重 |
+| `task_state` | `source` 唯一；`cursor JSONB`；`coverage_start/end`；`fail_streak` |
+| `task_run` | `status ∈ running/success/partial/degraded/failed`；`failed_pages INTEGER[]`；`added_count` |
+| `app_user` | `email` 唯一；`role ∈ user/admin`；`failed_login_count`、`locked_until` |
+| `user_session` | `token_hash` 唯一；`expires_at`；`revoked_at`（A1 撤销能力） |
+| `favorite` | `(user_id, cluster_id)` 唯一（兼作幂等约束） |
+| `feedback` | `target_type ∈ cluster/product/search/general`；`idempotency_key` 唯一；`status ∈ pending/accepted/rejected` |
+| `search_log` | `anon_at`（90 天后匿名化标记）；`ip_hash` |
+| `watch` | `(user_id, target_type, target_id)` 唯一（`NULLS NOT DISTINCT`）；一期仅建表 |
+| `export_log` | 一期仅建表 |
+
+🟡 **特殊索引的手工管理约定（DR-011）**：hnsw（`idx_evidence_emb`）、gin trgm（`idx_evidence_body_trgm`、`idx_cluster_title_trgm`）以及带 `DESC` 表达式的 4 个索引，由迁移里的原生 SQL 创建，`migrations/env.py` 的 `include_object` 把它们排除在 autogenerate 比对之外；它们的存在性由 `backend/tests/test_migration.py` 的 `pg_indexes` 断言兜底。`alembic check` 负责其余表/列/普通索引无漂移。
 
 🔴 **采集目录的真相在库，不在文件**：`category` 与 `product` 表是唯一运行时数据源；`config/products.seed.yaml` 只是首次初始化（`uv run python -m app.cli products seed`）与灾后重建用的种子，运行期任何代码路径都不得回读该文件。增删与停用走 DR-047 后台或 CLI，二者共用同一个 service；每次变更写审计。这一条同时是 §10 配置分层与 §5.4 配置化的落点——"今天要采哪 47 款"属于业务数据，不属于代码。
 

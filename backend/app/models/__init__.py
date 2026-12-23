@@ -1,0 +1,39 @@
+"""ORM 模型包。导入本包即把所有表注册进 `Base.metadata`。"""
+
+from app.models.base import Base
+from app.models.catalog import Category, Evidence, Product, RawReview, SuggestTerm
+from app.models.metrics import Snapshot
+from app.models.tasks import TaskRun, TaskState
+from app.models.theme import Cluster, ClusterEvidence, ClusterVersion, Theme
+from app.models.users import (
+    AppUser,
+    ExportLog,
+    Favorite,
+    Feedback,
+    SearchLog,
+    UserSession,
+    Watch,
+)
+
+__all__ = [
+    "AppUser",
+    "Base",
+    "Category",
+    "Cluster",
+    "ClusterEvidence",
+    "ClusterVersion",
+    "Evidence",
+    "ExportLog",
+    "Favorite",
+    "Feedback",
+    "Product",
+    "RawReview",
+    "SearchLog",
+    "Snapshot",
+    "SuggestTerm",
+    "TaskRun",
+    "TaskState",
+    "Theme",
+    "UserSession",
+    "Watch",
+]

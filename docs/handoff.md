@@ -7,12 +7,24 @@
 | 项 | 状态 |
 | --- | --- |
 | 当前阶段 | 阶段三（功能点循环） |
-| 当前里程碑 | M0 工程骨架 — **全部功能点已完成，待里程碑收口（8.5）** |
-| 当前功能点 | **DR-001 工程骨架**：已合并（PR #1，squash `c63cc93`），main 推送 CI 绿；**未做独立审查**（TD-015） |
-| 分支 | `main`（工作区干净） |
-| 最近 CI | PR #1 四项全绿；main 推送 CI 绿（run 51368283182：变更范围识别 / 密钥扫描 / 后端门禁 / 前端门禁 全部 success） |
-| 未提交改动 | 无 |
+| 当前里程碑 | M1 数据底座（进行中）；M0 已合并且 CI 绿，里程碑收口待做 |
+| 当前功能点 | **DR-011 数据表与迁移**：代码与本地实跑完成；待 PR 合并 + CI（**未做独立审查**，TD-015） |
+| 分支 | `feature/DR-011-schema-migration`（基线 `main@ba910c1`） |
+| 最近 CI | main 推送 CI 绿（run 51368935131，docs 回填 PR #2）；DR-011 PR 待触发 |
+| 未提交改动 | 见第 1.2 节 |
 | 一期交付 | **未上线**（层 3 未启动，符合预期） |
+
+### 1.2 DR-011 做到哪了（2026-12-23）
+
+| 项 | 结果 |
+| --- | --- |
+| 迁移 | `backend/migrations/versions/0001_initial_schema.py`：19 张表 + `vector` / `pg_trgm` 扩展 + 5 个手工索引（hnsw / gin trgm / DESC） |
+| 模型 | `backend/app/models/`（base / catalog / theme / metrics / tasks / users），`Base.metadata` 即 `target_metadata` |
+| 真库升级 | 容器内 `alembic upgrade head` 成功，`alembic current` = `0001 (head)`，`public` 下 20 张表（19 + `alembic_version`） |
+| 漂移检查 | `alembic check` → `No new upgrade operations detected.` |
+| 本地测试 | `pytest` 21 passed（原 14 + 迁移 7），含 `dedup_hash` 二次写入返回 `created=False`、`snapshot` NULLS NOT DISTINCT、`downgrade base` 清表后可重升级 |
+| 门禁 | ruff / ruff format / mypy 全绿；CI 的 backend job 新增 `pgvector/pgvector:pg16` service 供迁移测试用 |
+| 顺带关掉 | TD-013：CI 改 `uv sync --frozen` + `npm ci`，Dockerfile 改 `uv sync --frozen` |
 
 ### 1.1 DR-001 实际跑通的东西（已并入 main）
 
@@ -97,13 +109,16 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 9. **评论时间**：RSS 返回美西时间（`-07:00`），入库必须转 UTC+8 后取 `date`，否则"近 7 日"会错一天。
 10. **RSS 延迟**：最新评论通常滞后 1–2 天，前台文案一律"数据截止 X 日"，不写"今天"。
 11. **工具链**：Python 3.13.16、uv 0.11.17、Node 22.23.2、npm 10.9.8、git 2.32、gh 已登录 `huluqiwa`；**k6 未安装**（TD-005），psql 未装（用容器内的）。
+12. **`alembic.ini` 不能有非 ASCII 字符**：configparser 在 Windows 下按系统 locale（GBK/CP936）读文件，ini 里有中文会在本地 `pytest` / `alembic` 时抛 `UnicodeDecodeError`。凡改 `alembic.ini` 只用英文。
+13. **迁移入口**：`docker compose exec -T api alembic upgrade head`（镜像已重 build 才能看到新迁移）；本机 `pytest` 直接连 `127.0.0.1:{POSTGRES_HOST_PORT}` 的 `demand_radar_test`（测试自建自删），不碰业务的 `demand_radar`。
+14. **手工索引**：hnsw / gin trgm / 带 `DESC` 的 4 个索引由迁移原生 SQL 创建并在 `migrations/env.py` 的 `include_object` 里排除比对；新增此类索引须同时加到该过滤列表 + `test_migration.py` 的断言。
 
 ## 6. 未处置技术债
 
-见 `docs/tech-debt.md`，当前 15 条。DR-001 新增 3 条：TD-013（`uv.lock` 与 `package-lock.json` 的锁文件策略）、TD-014（embeddings 3.5G 内存与 CPU 吞吐未压测）、TD-015（DR-001 未做独立子 Agent 审查）。
+见 `docs/tech-debt.md`，当前 16 条。DR-011 更新：TD-013 已完成（`--frozen`/`npm ci` 落地）；TD-015 仍未做独立审查（DR-011 也是自审）；新增 TD-016（12 条依赖安全告警：starlette / postcss，M1 收口处置）。
 
 ## 7. 下一步
 
-1. M0 收口（8.5）：逐条核对 DR-001 GWT-1~5 证据；过一遍 TD-013/014/015/006；确认后进入 M1。
-2. DR-011 起进入数据层（M1 第一个功能点）：`alembic` 骨架 + design.md §3 全部表与索引（pgvector HNSW + pg_trgm GIN）；先数据后接口再界面。
+1. DR-011 PR 合并 + main CI 绿后，做 M1 里程碑收口（含 M0 遗留项：8.5 核对 + TD 评审）。
+2. 下一个功能点：DR-012 App Store 采集器（见 `docs/milestone.md` 的 M1 顺序）。
 3. 未关闭的外部输入：B1（服务器规格）、B2（域名证书）、B3（告警渠道）——都不阻塞 M0–M3。

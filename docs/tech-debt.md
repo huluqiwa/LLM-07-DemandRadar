@@ -17,9 +17,10 @@
 | TD-010 | `pg_trgm` 对中文短词（2 字）召回偏弱 | 搜"广告"这类短词可能漏掉部分证据 | 已采纳 | DR-034 用"关键词 ILIKE + trgm + 向量"三路并集补偿；仍不足再评估 `zhparser` | M3 收口 |
 | TD-011 | 未引入重排序模型，仅规则排序 | Top 3 证据可能不是"最硬"的三条 | 已延后 | 二期评估；首版 50 条候选内规则足够 | 二期启动 |
 | TD-012 | 评论原文 730 天后硬删除，无归档 | 老簇的证据链会出现"证据已过期"，历史对照能力下降 | 已延后 | 二期评估冷归档；一期按 A5 执行 | 二期启动 |
-| TD-013 | `uv.lock` 与 `package-lock.json` 已入库，但 CI 用 `uv sync` / `npm install`（非 `--frozen` / `npm ci`），锁文件可被静默改写 | 本地与 CI 装到的依赖版本可能不一致，出现"我这能跑、CI 不能跑" | 已采纳 | DR-001 收尾后改 `uv sync --frozen` + `npm ci`；需先生成并提交两份锁文件 | M1 收口 |
+| TD-013 | `uv.lock` 与 `package-lock.json` 已入库，但 CI 用 `uv sync` / `npm install`（非 `--frozen` / `npm ci`），锁文件可被静默改写 | 本地与 CI 装到的依赖版本可能不一致，出现"我这能跑、CI 不能跑" | 已完成 | DR-011 PR：CI 改 `uv sync --frozen --dev` + `npm ci`，Dockerfile 改 `uv sync --frozen` | — |
 | TD-014 | embeddings 容器硬限上调到 3.5G（实测常驻 3.23G），CPU 形态吞吐未压测 | 该服务是内存第一大户，若再涨 0.3G 就撞 WSL 12G 上限；日批耗时未知 | 已采纳 | DR-013 实测写入 `benchmarks/embedding-throughput.md`；压不下去再评估 float16/GPU profile | M1 收口 |
-| TD-015 | DR-001 未开独立子 Agent 审查，仅为实现者自审 | 自己写的自己审，容易漏掉同类问题（如 compose 并行构建镜像名冲突这类坑） | 已延后 | 从 DR-011 起按 8.3.6 开独立审查；DR-001 属骨架，风险由本地实跑覆盖 | M0 收口 |
+| TD-015 | DR-001 未开独立子 Agent 审查，仅为实现者自审 | 自己写的自己审，容易漏掉同类问题（如 compose 并行构建镜像名冲突这类坑） | 已延后 | 从 DR-011 起按 8.3.6 开独立审查；DR-011 仍只能用实现者自审（主 Agent 不能另起独立审查上下文），M0/M1 收口前需补 | M1 收口 |
+| TD-016 | 依赖安全告警 12 条（starlette 7 条、postcss 5 条，GitHub Dependabot 自动开出） | 已上线的 starlette 旧版含 DoS/SSRF 类漏洞；一期只在内网跑，风险有限，但升级包发版后会暴露 | 已采纳 | Dependabot PR #3（postcss + next）需人工评估后合并；starlette 随 FastAPI 升级单独开 PR，需重跑全量测试 | M1 收口 |
 
 ---
 

@@ -12,9 +12,12 @@ WORKDIR /app
 
 # 先装依赖再拷源码，最大化层缓存
 COPY pyproject.toml uv.lock* ./
-RUN uv sync --no-dev --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project
 
 COPY app ./app
+# 迁移文件与 alembic.ini 进镜像：容器内可执行 `alembic upgrade head`
+COPY alembic.ini ./
+COPY migrations ./migrations
 
 ENV PATH="/opt/venv/bin:${PATH}"
 
