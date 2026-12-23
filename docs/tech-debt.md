@@ -26,6 +26,10 @@
 | TD-018 | `refresh_products`（每日用 iTunes lookup 复查评分/版本）未实现 | `avg_rating` / `rating_count` 停在种子快照（2026-12-15），档案页头信息会越来越旧 | 已采纳 | 随 DR-045（任务监控）或 M4 排期补一个 `refresh_products` 任务 | M4 收口 |
 | TD-019 | iTunes 评论 RSS 为非官方接口，实测会出现 HTTP 200 + 空 feed（疑似限流，隔几分钟可能自行恢复） | 个别产品当天可能采不到，只能留旧数据并标 degraded | 已采纳（已缓解：第 1 页空按失败页 → degraded → `fail_streak` 累加） | 观察真实跑批 3 天：频率高就加"空 feed 重试一次（间隔 5s）"或调大请求间隔；结论写 M1 收口 | M1 收口 |
 | TD-020 | 采集目录变更（CLI `products add/disable/enable`）只写结构化日志，未落审计表 | 查不到"谁在什么时候改了采集目录"（design.md §3.2 要求每次变更写审计） | 已采纳 | 与 DR-047（后台采集目录管理）一起落审计表 | M4 收口 |
+| TD-021 | `normalize_pending` 的待办集合靠 `raw_review LEFT JOIN evidence ON (product_id, source_ref)` 判定：坏 payload（缺时间/正文）与已被 `dedup_hash` 合并掉的重复行不会被消费，每次 normalize 都会被重扫（计 skipped / merged） | 每次 normalize 多扫少量无效行；任务摘要里 scanned 会包含它们 | 已采纳 | 量小先记录；若重扫量大，在 DR-022 归簇前评估加 `raw_review.normalized_at` 列（需迁移） | M1 收口复查 |
+| TD-022 | `author_hash` 为 `sha256(author uri/name)` 无盐，作者 uri 可枚举反推 | 理论上可从哈希反推作者标识（非 PII 直存，但弱匿名） | 已延后 | M2 前评估改 HMAC-SHA256 + 密钥入 `.env`（需重算历史哈希） | M2 收口 |
+| TD-023 | `evidence.env` 暂恒为 `live`：`raw_review` 无 env 列，采集补跑（backfill）无法把标记传到证据层 | 回填证据与 live 证据无法按 env 分离统计（A6 要求可分离） | 已采纳 | 随 DR-045 补跑任务给 `raw_review` 加来源标记并透传到 `evidence.env` | DR-045 / M4 |
+| TD-024 | `evidence.lang` 固定 `zh`，未做语种识别 | 若出现英文评论，主题归类（DR-021 中文关键词）可能漏归 | 已延后 | M2 评估主题命中率时一起看，若英文评论占比高再加语种识别 | M2 收口 |
 ---
 
 ## 登记规则

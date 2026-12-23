@@ -128,6 +128,35 @@ CLI（宿主机在 `backend/` 下 `uv run python -m app.cli ...`；容器内 `do
 - `product.coverage_start/end` = 已采评论业务日（UTC+8）的 min / max，只扩不缩；`evidence.review_date`（DR-013）复用同一 `to_business_date()`。
 - 业务日换算依赖 `tzdata` 包（Windows 无系统时区库，`ZoneInfo("Asia/Shanghai")` 会报 `ZoneInfoNotFoundError`），已加入 `pyproject.toml`。
 
+### 2.4 证据管线：清洗去重与嵌入（DR-013 落盘）
+
+🟡 模块：`backend/app/pipeline/normalize.py`（纯函数：清洗/摘要/dedup_hash/映射）、`backend/app/pipeline/config.py`（读 `evidence.yaml`）、`backend/app/embedding.py`（TEI 嵌入客户端，协议 `Embedder`）、`backend/app/services/evidence.py`（`normalize_pending` / `embed_pending`）、`backend/app/cli.py`（`evidence` 子命令）。
+
+| 配置 | 位置 | 内容 | 生效 |
+| --- | --- | --- | --- |
+| 证据规则与嵌入重试 | `config/evidence.yaml` | `body_max_chars=1000`、`summary_max_chars=60`、`embed_max_chars=300`、`embed_max_retries=2`、退避 1→10s | 重启 |
+| 嵌入连接 | `.env` | `BGE_M3_ENDPOINT`、`BGE_M3_TIMEOUT_SECONDS=60`、`BGE_M3_BATCH_SIZE=8`（批上限 8，与 compose `--max-client-batch-size=8` 对齐，越界启动即报错） | 重启 |
+
+CLI：
+
+| 命令 | 作用 | 退出码 |
+| --- | --- | --- |
+| `evidence normalize [--limit N]` | 把未加工的 `raw_review` 清洗去重写入 `evidence`（`embedding` 留 NULL，不调嵌入） | 0 |
+| `evidence embed [--limit N]` | 为 `embedding IS NULL` 的 evidence 分批（≤8）调 bge-m3 补向量，已有向量不重算 | 0 成功 / 1 degraded |
+| `evidence run [--limit N]` | 先 normalize 再 embed | 同上（任一段 degraded 则 1） |
+
+🟡 语义（DR-013）：
+
+- **待加工集合** = `raw_review` 中不存在同 `(product_id, source_ref)` 的 `evidence` 行（`normalize_pending`）；**待嵌入队列** = `evidence.embedding IS NULL`（不另建队列表）。
+- **字段映射**：`source=appstore_review`、`channel=app_store`、`source_url` 取 `payload.link.attributes.href`（缺失回退 `https://apps.apple.com/{country}/app/id{track_id}`，TD-017）、`rating` 非 1..5 或缺 → NULL、`review_date` 复用 `to_business_date()`、`published_raw` 留原串、`app_version=im:version`、`author_hash=sha256(author.uri|name)`（TD-022 无盐）、`lang=zh`（TD-024）、`env=live`（TD-023）、`theme_id` 与 `embedding` 先 NULL。
+- **正文与摘要**：`body` 折叠空白 + 去控制字符后截断 1000 字；`summary_60` 规则生成（不调模型）：去 emoji/符号/格式符 → 折叠空白 → ≤60 字取原文，超长取前 59 字 + `…`（总长 60）；去 emoji 后为空时退回原文截断。
+- **dedup_hash** = `sha256(product_id|author_hash|review_date|body[:120])`（design §3.2 公式）；同一评论被不同页返回（`source_ref` 不同）由唯一约束合并为 1 条，计入 `merged_duplicates`。`insert_evidence` 的 `ON CONFLICT (dedup_hash) DO NOTHING` 是最终兜底。
+- **嵌入**：`POST {BGE_M3_ENDPOINT}/embed`，body `{"inputs": [...], "truncate": true}`，每批条数 ≤ `BGE_M3_BATCH_SIZE`（8），每批文本先截断到 `embed_max_chars=300`；超时/连接错/429/5xx 重试 2 次（退避 1→2s），其他 4xx 不重试；响应必须条数一致、每条 1024 维、数值有限，否则 `EmbeddingError`。**绝不写零向量或随机向量占位。**
+- **失败与恢复**：`embed_pending` 每批成功后 commit；嵌入不可用即停（`EmbedderError` → `status=degraded`、`task_run.error_message={"pending_embedding": N}`、CLI 退出码 1），剩余行保持 `embedding IS NULL`；恢复后重跑同一命令只补空向量行（GWT-4）。
+- **task_run**：`normalize_evidence`（source=`appstore_review`，`added_count`=新建证据数，`error_message={"scanned","created","merged_duplicates","skipped"}`）；`embed_pending`（source=`embedding`，`added_count`=本次补齐向量条数）。
+- **坏 payload**：缺时间/正文或时间非法的 `raw_review` 计 `skipped` 并写 warning 日志，不中断整批、不删除原始行（因此每次 normalize 都会被重扫，TD-021）。
+- **实测**（2026-12-24，容器内）：1000 条 `raw_review` → normalize 全量新建 1000 条（0 合并 / 0 跳过）；真实 bge-m3 嵌入 8 条约 12s（CPU 形态，1000 条约 20 分钟）；把 `BGE_M3_ENDPOINT` 指到不可用地址 → `degraded`、退出码 1、嵌入列仍为 NULL。
+
 ---
 
 ## 3. 数据模型
