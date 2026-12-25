@@ -6,12 +6,12 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：M2 第一个功能点 **DR-021 主题归类** 已完成（PR #17）；合并后进入 **DR-022 簇生成**（设计简报先行） |
+| 当前阶段 | 阶段三 层 1：M2 第一个功能点 **DR-021 主题归类** 已完成并合并（PR #17，squash `8288436`）；下一步 **DR-022 簇生成**（设计简报先行） |
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 12 行（已 seed）；`evidence` 已归类 10500 条（命中 4589 / 未命中 5911，`theme_id IS NULL` 5911）；`theme_candidate` 5911 条 `pending`；`task_run` 最新 #20 `classify_themes` success |
 | 技术债 | 30 条：TD-001~025 同 M1 收口；新增 TD-026（无试跑对比→DR-044）、TD-027（正则无超时→DR-044）、TD-028（无语义边界→M2 收口抽检）、TD-029（seed 与库漂移→DR-044）、**TD-030（主题未命中率 56.3% 高于 M2 门槛 30%，待负责人拍板口径/泛化主题，M2 收口前关闭）** |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / postcss 8.5.23；本地容器已按新依赖重建，7 容器 healthy |
-| 分支 | `feature/DR-021-theme-classification` → PR #17（合并后删除分支，main 回到干净） |
-| 最近 CI | PR #17 见 GitHub；main 最近推送 CI（run 51812441924）success |
+| 分支 | `main`（工作区干净；`feature/DR-021-theme-classification` 已合并并删除） |
+| 最近 CI | PR #17 全绿（变更范围识别 / 密钥扫描 / 后端门禁 pass，前端门禁 skipping 属预期）→ squash 合并 `8288436` → main 推送 CI（run 51815289764）success |
 | 一期交付 | **未上线**（层 3 未启动） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
