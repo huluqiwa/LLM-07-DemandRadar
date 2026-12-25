@@ -2,16 +2,16 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-26 · DR-021 主题归类完成）
+## 1. 当前状态（2026-12-26 · DR-021 + TD-030 已收口）
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：M2 第一个功能点 **DR-021 主题归类** 已完成并合并（PR #17，squash `8288436`）；下一步 **DR-022 簇生成**（设计简报先行） |
-| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 12 行（已 seed）；`evidence` 已归类 10500 条（命中 4589 / 未命中 5911，`theme_id IS NULL` 5911）；`theme_candidate` 5911 条 `pending`；`task_run` 最新 #20 `classify_themes` success |
-| 技术债 | 30 条：TD-001~025 同 M1 收口；新增 TD-026（无试跑对比→DR-044）、TD-027（正则无超时→DR-044）、TD-028（无语义边界→M2 收口抽检）、TD-029（seed 与库漂移→DR-044）、**TD-030（主题未命中率 56.3% 高于 M2 门槛 30%，待负责人拍板口径/泛化主题，M2 收口前关闭）** |
+| 当前阶段 | 阶段三 层 1：M2 第一个功能点 **DR-021 主题归类** 已完成并合并（PR #17，squash `8288436`）；**TD-030 已按 D11 关闭**（PR #19，新增 `generic_rant` + 门槛口径改为差评子集）。下一步 **DR-022 簇生成**（设计简报先行） |
+| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行（12 具体抱怨 + `generic_rant`）；`evidence` 已归类 10500 条（命中 5501 / 未命中 4999）；`theme_candidate` `pending` 4999 / `resolved` 912；`task_run` 最新 #21 `classify_themes` success |
+| 技术债 | 30 条：TD-001~029 同前；**TD-030 已完成**（D11：差评子集未命中率 28.4% ≤ 30%，全量命中 52.4%） |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / postcss 8.5.23；本地容器已按新依赖重建，7 容器 healthy |
-| 分支 | `main`（工作区干净；`feature/DR-021-theme-classification` 已合并并删除） |
-| 最近 CI | PR #17 全绿（变更范围识别 / 密钥扫描 / 后端门禁 pass，前端门禁 skipping 属预期）→ squash 合并 `8288436` → main 推送 CI（run 51815289764）success |
+| 分支 | `feature/20261226-td-030-theme-gate` → PR #19（合并后删除，main 回干净） |
+| 最近 CI | PR #19 见 GitHub；main 最近推送 CI（run 51815595909）success |
 | 一期交付 | **未上线**（层 3 未启动） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
@@ -23,14 +23,14 @@
 | 迁移 / 模型 | `backend/migrations/versions/0002_theme_classification.py`：`evidence` 加 `theme_classified_at`、`theme_audit JSONB` + 部分索引 `idx_evidence_unclassified`；新表 `theme_candidate`（`evidence_id` 唯一，status `pending/resolved/ignored`，`resolved_theme_id`，`snippet ≤60` 字）；`env.py` 的 `MANUAL_INDEXES` 加该部分索引；`alembic check` 无漂移 |
 | 匹配纯函数 | `backend/app/pipeline/theme_match.py`：`normalize_text`（NFKC+casefold）、`compile_rules`（跳过停用主题/空词/非法正则并 warning）、`classify_text`、`build_audit`；仲裁 `priority DESC → 命中条数 DESC → theme_id ASC`；未命中 `theme_id=NULL` 进候选池，不建"其他"兜底 |
 | 服务 | `backend/app/services/themes.py`：`seed_themes`（按 code 只插不覆盖）、`list_themes`、`classify_pending(limit=None, reclassify=False)`（每次现查 `theme` 表；命中时只把 `pending` 候选转 `resolved`，`ignored` 保持；未命中 upsert 候选；整批单事务，失败回滚并标 `task_run=failed`） |
-| 配置 | `config/themes.seed.yaml`：12 主题 / 187 关键词 / 19 正则（2026-12-26 按真实数据调优）；运行期只读 DB；`theme_config.py` 只供 seed 读取 |
+| 配置 | `config/themes.seed.yaml`：**13 主题 / 255 关键词 / 21 正则**（12 个具体抱怨主题 + `generic_rant` 泛化差评与情绪宣泄，priority 20 低于全部具体主题；2026-12-26 D11 定稿）；运行期只读 DB；`theme_config.py` 只供 seed 读取 |
 | CLI | `python -m app.cli themes seed\|list [--json]\|classify [--limit N] [--all]` |
 | task_run | `classify_themes` / source=`theme_rules` / `added_count`=命中数 / `error_message` 记 scanned/matched/unmatched/candidates_added/candidates_resolved/reclassify |
-| 测试 | `pytest` 106 passed（原 74 + 新增 32：`test_theme_match_units.py` 17 + `test_themes.py` 15；`test_migration.py` 补表/索引断言）；ruff / format / mypy 全绿 |
-| 真实冒烟 | dev 库 `themes seed` → 12 主题；`themes classify --all`（task_run #20，62.4s）：10500 条 `matched=4589 (43.7%)`、`unmatched=5911 (56.3%)`、`candidates_added=5911`；分布 `pricing_vip 1247 / ads_wall 1011 / feature_gap 677 / crash_perf 403 / ui_ux 338 / customer_service 248 / login_account 174 / data_loss 144 / privacy_security 132 / notification 113 / update_bug 88 / search_content 14` |
+| 测试 | `pytest` 106 passed（原 74 + 新增 32：`test_theme_match_units.py` 17 + `test_themes.py` 15；`test_migration.py` 补表/索引断言；种子测试断言 13 主题 + `generic_rant` 优先级低于所有具体主题）；ruff / format / mypy 全绿 |
+| 真实冒烟 | 定稿 13 主题 `themes classify --all`（task_run #21，45.5s）：10500 条 `matched=5501 (52.4%)`、`unmatched=4999 (47.6%)`、`candidates_added=0`、`candidates_resolved=912`；分布 `pricing_vip 1247 / ads_wall 1011 / generic_rant 912 / feature_gap 677 / crash_perf 403 / ui_ux 338 / customer_service 248 / login_account 174 / data_loss 144 / privacy_security 132 / notification 113 / update_bug 88 / search_content 14`；**差评子集（`rating ≤ 3`，5847 条）命中 4188、未命中 1659 = 28.4% ≤ 30% ✅**；全量未命中 4999 条中 4–5 星/无评分 3340 条 |
 | 关键坑 | ① 扩词后 `themes seed` 不覆盖已有 code：dev 库需先 `UPDATE evidence SET theme_id=NULL,...; DELETE FROM theme_candidate; DELETE FROM theme;` 再 `themes seed` + `themes classify --all`（或 DR-044 后台改词）；② 种子关键词不得与 `backend/app/**/*.py` 任何子串撞字（GWT-5 静态断言），改词后先跑 `pytest tests/test_theme_match_units.py`；③ 仓库内 `cli.py` / `test_migration.py` 索引里是 CRLF、其余文件 LF，编辑后按 `git ls-files --eol` 保持原行尾避免整文件 diff |
-| 新登记 TD | TD-026（`--all` 无试跑对比→DR-044）、TD-027（正则无回溯超时→DR-044）、TD-028（关键词无语义边界→M2 收口抽检）、TD-029（seed 与 DB 漂移→DR-044）、TD-030（未命中率 56.3% > 30%，待负责人拍板，M2 收口前关闭） |
-| 下一步 | 负责人拍板 TD-030 口径（全量 vs 差评子集 / 是否加"泛化差评"主题 / 继续补词）；随后 **DR-022 簇生成** 设计简报 |
+| 新登记 TD | TD-026（`--all` 无试跑对比→DR-044）、TD-027（正则无回溯超时→DR-044）、TD-028（关键词无语义边界→M2 收口抽检）、TD-029（seed 与 DB 漂移→DR-044）；**TD-030 已关闭**（D11 + task_run #21 实测差评子集未命中 28.4%） |
+| 下一步 | **DR-022 簇生成**：先出 `docs/design-briefs/DR-022.md` 设计简报经负责人确认后再编码（M2 口径见 `docs/spec.md` D11） |
 
 ### 1.4 DR-013 做到哪了（2026-12-24）
 
@@ -180,11 +180,10 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 
 ## 6. 未处置技术债
 
-见 `docs/tech-debt.md`，当前 30 条。M1 收口后的 DR-021 新增 TD-026~029（去向 DR-044 或 M2 收口），以及 **TD-030**（主题未命中率 56.3% 高于 M2 门槛 30%，待负责人拍板，M2 收口前必须关闭）。
+见 `docs/tech-debt.md`，共 30 条（TD-001~030）。DR-021 新增 TD-026~029（去向 DR-044 或 M2 收口）；**TD-030 已于 2026-12-26 按 D11 关闭**（新增 `generic_rant` + M2 门槛口径改为差评子集未命中率 ≤30%，实测 28.4%）。仍待关闭的 M2 收口项：TD-003/017/021/022/024/025/028 与 B3。
 
 ## 7. 下一步
 
-1. **先拍板 TD-030**：主题未命中率口径（全量 10500 条 vs 差评子集 rating ≤3）、是否新增"泛化差评/情绪宣泄"主题、是否继续补词；拍板后更新词表并 `themes classify --all`。
-2. **M2 第二个功能点：DR-022 簇生成**——先出 `docs/design-briefs/DR-022.md` 设计简报，经负责人确认后再编码。
-3. 顺序：DR-022 簇生成 → DR-023 指标与快照；M2 收口前需关 TD-003/017/021/022/024/025/028/030 与外部输入 B3（告警渠道）。
-4. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M2，层 3 前必须关闭。
+1. **M2 第二个功能点：DR-022 簇生成**——先出 `docs/design-briefs/DR-022.md` 设计简报（≥2 候选方案、TDD 清单、测试策略；A7 归簇阈值 0.85 + 同品类同主题必须首版落地），经负责人确认后再编码。
+2. 顺序：DR-022 簇生成 → DR-023 指标与快照；M2 收口前需关 TD-003/017/021/022/024/025/028 与外部输入 B3（告警渠道）。
+3. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M2，层 3 前必须关闭。

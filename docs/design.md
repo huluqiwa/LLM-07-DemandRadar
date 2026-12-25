@@ -181,9 +181,10 @@ CLI：
 
 **实测**（2026-12-26，dev 库 10500 条，容器内）：
 
-- `themes seed` → 12 主题；`themes classify --all`（task_run #20）耗时 62.4s，`scanned=10500, matched=4589 (43.7%), unmatched=5911 (56.3%), candidates_added=5911`。
-- 主题分布：`pricing_vip 1247 / ads_wall 1011 / feature_gap 677 / crash_perf 403 / ui_ux 338 / customer_service 248 / login_account 174 / data_loss 144 / privacy_security 132 / notification 113 / update_bug 88 / search_content 14 / 未命中 5911`。
-- 未命中按星级：5 星 3149（以好评为主，如"好用""不错""方便"）、1 星 2148（泛化情绪宣泄，如"垃圾""滚"）、2 星 165、3 星 208、4 星 241。差评子集（`rating ≤ 3`，共 5847 条）中命中 3326 条 = 56.9%，未命中率 43.1%。**未命中率仍高于 M2 收口门槛 30%**（初版词表 29.3% 命中，扩词后 43.7% 命中；扩 12 主题关键词仍无法靠关键词把全量未命中压到 30%，因未命中 53% 是好评），登记 TD-030 待负责人拍板口径/泛化主题/继续补词，M2 收口前关闭。
+- 初版 12 主题词表：`themes seed` → 12 主题；`themes classify --all`（task_run #20）62.4s，`matched=4589 (43.7%), unmatched=5911 (56.3%)`。未命中 5911 条中 5 星 3149、1 星 2148；差评子集未命中率 43.1%，未达 M2 门槛 → 负责人拍板 D11：新增 `generic_rant` 泛化差评主题，门槛口径定为差评子集（`rating ≤ 3`）未命中率（`docs/spec.md` §3.4）。
+- 定稿 13 主题词表（255 关键词 / 21 正则）：`themes classify --all`（task_run #21）45.5s，`scanned=10500, matched=5501 (52.4%), unmatched=4999 (47.6%), candidates_added=0, candidates_resolved=912`。
+- 主题分布：`pricing_vip 1247 / ads_wall 1011 / generic_rant 912 / feature_gap 677 / crash_perf 403 / ui_ux 338 / customer_service 248 / login_account 174 / data_loss 144 / privacy_security 132 / notification 113 / update_bug 88 / search_content 14 / 未命中 4999`。
+- 未命中按星级：5 星 3106、1 星 1332、2 星 133、3 星 194、4 星 234。**差评子集（`rating ≤ 3`，共 5847 条）命中 4188 条（71.6%）、未命中 1659 条 = 28.4% ≤ 30%** ✅（M2 门槛口径）；全量未命中率 47.6% 中 3340 条为 4–5 星/无评分的好评或中性，按 D11 不设硬门槛。候选池现状：`pending 4999 / resolved 912`。TD-030 已关闭。
 
 ---
 

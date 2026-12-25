@@ -25,6 +25,7 @@
 | PR #7（已合并 `71cf0e9`） | DR-012 App Store 采集器 | 自审 1 轮 | 1（已修） | 1（已修） | 3 | 通过（**未做独立审查**，见 TD-015） | 2026-12-24 |
 | PR #9（已合并 `32ce41d`） | DR-013 清洗去重与证据入库（含嵌入） | 自审 1 轮 | 0 | 1（已修） | 4 | 通过（**未做独立审查**，见 TD-015） | 2026-12-24 |
 | PR #17（已合并 `8288436`） | DR-021 主题归类 | 自审 1 轮 | 0 | 1（已修） | 3 | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
+| PR #19（待合并） | TD-030 主题未命中率口径与泛化差评主题（D11） | 自审 1 轮 | 0 | 0 | 0 | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
 
 **合并后核对（2026-12-23）**：PR #1 四项 check 全绿 → squash 合并 → 删除 `feature/DR-001-scaffold` → main 推送 CI（run 51368283182）四个 job 全部 success。
 
@@ -76,6 +77,14 @@
 - **Minor 3：扩词后 `themes seed` 不覆盖已有 code** → dev 库需重置（`UPDATE evidence SET theme_id=NULL, theme_classified_at=NULL, theme_audit=NULL; DELETE FROM theme_candidate; DELETE FROM theme;`）再 `themes seed` + `themes classify --all`；已写进 handoff 已知坑，运营改词的正式入口归 DR-044。
 - 对照检查：6.2 编码规范 ✅（词表只在 DB/seed yaml，`backend/app` 无关键词字面量；docstring 中文齐全；配置分层不硬编码）/ 3.2 安全红线 ✅（候选 snippet 取 `summary_60` ≤60 字，不存全文；无凭证入库）/ 6.1 提交与 Git 红线 ✅（`feature/DR-021-theme-classification` 分支，禁直推 main，PR 合并）/ 3.1 性能隐患：10500 条 `--all` 62.4s（单事务逐条 UPDATE + upsert），批处理非在线接口，可接受；无新增 HTTP 路由 / 测试覆盖 ✅（106 passed：代码正确性——归一、关键词/正则、非法正则跳过、优先级/命中数/id 仲裁、审计结构、空文本、停用主题；业务结果——GWT-1~5、改库即生效、候选 pending/resolved/ignored 状态流转、重复跑幂等、limit、失败 task_run、迁移表与索引断言、CLI JSON 与退出码）/ spec 与 design 一致性 ✅（design §2.5、§3.1 已回填；种子词表实际 12 主题 / 187 关键词 / 19 正则与初稿偏差已在简报 §11 说明）
 - **未达标项（不隐瞒）**：真实数据未命中率 56.3%（4589/10500 命中），高于 M2 收口门槛 30%；差评子集（rating ≤3）未命中率 43.1%。已登记 **TD-030** 待负责人拍板（口径/泛化主题/继续补词），M2 收口前关闭。
+
+### TD-030 关闭 / 主题未命中率口径调整（D11，2026-12-26）
+
+- 变更范围：`config/themes.seed.yaml`（新增第 13 主题 `generic_rant` 泛化差评与情绪宣泄，priority 20，68 关键词 + 2 正则；全表 13 主题 / 255 关键词 / 21 正则）、`backend/tests/test_theme_match_units.py`（种子测试断言 13 主题 + `generic_rant` 优先级低于所有具体主题）、`backend/tests/test_themes.py`（CLI seed/list 断言更新为 13 主题）、`docs/spec.md` D11、`docs/milestone.md` M2 门槛口径、`docs/tech-debt.md` TD-030 关闭、design/handoff/README/DR-021 简报同步。
+- 依据：负责人 2026-12-26 明确"按你推荐的来"（方案 1：新增泛化差评主题 + M2 门槛口径改为差评子集 `rating ≤ 3` 未命中率 ≤ 30%，全量未命中率仍报告）。
+- 验证：GWT-5 静态扫描通过（新 68 关键词与 `backend/app/**/*.py` 无撞字）；`uv run pytest -q` **106 passed**；容器重建后 `themes seed` → `inserted=1, existing=12`，`themes classify --all`（task_run #21，45.5s）→ `scanned=10500, matched=5501 (52.4%), unmatched=4999 (47.6%), candidates_added=0, candidates_resolved=912`；`generic_rant` 912 条；**差评子集（`rating ≤ 3`，共 5847 条）命中 4188、未命中 1659 = 28.4% ≤ 30% ✅**；全量未命中 4999 条中 4–5 星/无评分 3340 条；候选池 `pending 4999 / resolved 912`。
+- 审查：实现者自审 1 轮（非独立审查，见 TD-015），Blocker 0 / Major 0 / Minor 0；对照检查：配置分层 ✅（只改种子词表 + 同步 DB，无代码硬编码）、GWT-5 ✅、3.2 安全红线 ✅（未新增字段/未存全文）、文档一致性 ✅（spec D11 / milestone / design / tech-debt / handoff / README 同步）。
+- 未关闭（如实）：TD-028 语义边界仍存在（好评仍可能命中 `feature_gap` 等具体主题；全量命中中 1313 条为 4–5 星/无评分），留 M2 收口抽检；独立审查未做（TD-015）。
 
 ---
 
