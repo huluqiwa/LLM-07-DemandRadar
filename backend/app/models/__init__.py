@@ -4,7 +4,7 @@ from app.models.base import Base
 from app.models.catalog import Category, Evidence, Product, RawReview, SuggestTerm
 from app.models.metrics import Snapshot
 from app.models.tasks import TaskRun, TaskState
-from app.models.theme import Cluster, ClusterEvidence, ClusterVersion, Theme
+from app.models.theme import Cluster, ClusterEvidence, ClusterVersion, Theme, ThemeCandidate
 from app.models.users import (
     AppUser,
     ExportLog,
@@ -34,6 +34,7 @@ __all__ = [
     "TaskRun",
     "TaskState",
     "Theme",
+    "ThemeCandidate",
     "UserSession",
     "Watch",
 ]

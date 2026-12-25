@@ -113,6 +113,12 @@ class Evidence(Base):
         Index("idx_evidence_date", text("review_date DESC")),
         Index("idx_evidence_product", text("product_id, review_date DESC")),
         Index("idx_evidence_theme", text("theme_id, review_date DESC")),
+        # 部分索引（只覆盖待归类行），由迁移用原生 SQL 建，列在 migrations/env.py 的 MANUAL_INDEXES
+        Index(
+            "idx_evidence_unclassified",
+            "id",
+            postgresql_where=text("theme_classified_at IS NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -130,6 +136,8 @@ class Evidence(Base):
     published_raw: Mapped[str | None] = mapped_column(Text)
     app_version: Mapped[str | None] = mapped_column(Text)
     theme_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("theme.id"))
+    theme_classified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    theme_audit: Mapped[dict | None] = mapped_column(JSONB)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
     env: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'live'"))
     dedup_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)

@@ -40,6 +40,7 @@ EXPECTED_TABLES = {
     "task_run",
     "task_state",
     "theme",
+    "theme_candidate",
     "user_session",
     "watch",
 }
@@ -83,6 +84,8 @@ def test_evidence_special_indexes(migrated_db: str) -> None:
     assert "idx_evidence_body_trgm" in defs
     assert "USING gin" in defs["idx_evidence_body_trgm"]
     assert "gin_trgm_ops" in defs["idx_evidence_body_trgm"]
+    assert "idx_evidence_unclassified" in defs
+    assert "WHERE" in defs["idx_evidence_unclassified"]
 
 
 def test_alembic_check_no_drift(migrated_db: str) -> None:
