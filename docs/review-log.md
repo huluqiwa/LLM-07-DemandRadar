@@ -28,6 +28,8 @@
 | PR #19（已合并 `23c4746`） | TD-030 主题未命中率口径与泛化差评主题（D11） | 自审 1 轮 | 0 | 0 | 0 | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
 | PR #23（已合并 `1b1f072`） | DR-022 需求簇生成、合并拆分与一句话候选 | 自审 1 轮 | 0 | 1（已修） | 2（已修） | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
 | PR #26（已合并 `1503344`） | DR-023 指标计算与每日快照 | 自审 1 轮 | 0 | 0 | 0 | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
+| PR #29（已合并 `6b5ecfb`） | M2 收口审核工具设计简报（纯文档，待负责人确认 K1–K6） | 自审（TD-015）：与 milestone M2 收口条件 / spec D11 / design 发布门禁对齐 | 密钥扫描 / 变更范围 pass，其余 skipping 属预期 | 2026-12-26 |
+| PR #30（已合并 `fd41662`） | M2 收口审核工具：最小发布 + 反证填写 CLI | 自审 1 轮 | 0 | 0 | 0 | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
 | PR #21（已合并 `c94203a`） | DR-022 需求簇生成设计简报（纯文档，待负责人确认 K1–K7） | 自审（TD-015）：与 spec DR-022 GWT-1~5 / A7 / design §3 §7 §9 §10 对齐；真实数据 152 组、Σn²=606,429 可行；无代码改动 | 密钥扫描 / 变更范围 pass，其余 skipping 属预期 | 2026-12-26 |
 
 **合并后核对（2026-12-23）**：PR #1 四项 check 全绿 → squash 合并 → 删除 `feature/DR-001-scaffold` → main 推送 CI（run 51368283182）四个 job 全部 success。
@@ -109,6 +111,21 @@
 - 发现的偏差（均不阻塞）：① 简报中 `log10(21)/3=0.440686` 为笔误，实际 0.440740，8.81 结果不变；② `fetch_snapshots` 未使用未实现；③ 服务额外同步 cluster 成员统计列但不改 `updated_at`；④ `grade_counts` 只统计活跃簇；⑤ 测试新增 38，真实低档 325 与预演 326 差 1 条（预演脚本未覆盖细节）。已回填设计简报 §12 与 design §2.7。
 - 审查中修复：移除 `_build_product_snapshot` 未使用的 `product_id` 参数（修改后重跑 ruff/format/mypy 与全量 199 passed）；修正纯函数 docstring 中触发主题关键词静态扫描的“差评”字样；CLI 测试结束清理共享测试库数据避免污染历史测试。
 - 结论：自审 1 轮 0 Blocker / 0 Major / 0 Minor，通过；独立审查仍未做（TD-015）。本地 199 passed；PR #26 CI 全绿并 squash 合并 `1503344`；main 推送 CI run 51826500120 success。
+
+## M2 收口审核工具自审明细（PR #30，2026-12-26，非独立审查）
+
+- 变更范围：新增 `backend/app/services/cluster_review.py`、`backend/tests/test_cluster_review_units.py`、`backend/tests/test_cluster_review.py`；修改 `backend/app/cli.py`（新增 `clusters set-counter-evidence` / `clusters publish [--dry-run] [--json]` 与退出码）、`config/cluster.yaml` + `backend/app/pipeline/cluster_config.py`（4 个配置键）、`backend/pyproject.toml` + `backend/uv.lock`（`bcrypt==4.2.1`）、`backend/tests/test_clustering_units.py`（配置夹具）；无迁移、无 prompts 改动、无 `.env` 改动。
+- 对照检查：6.2 编码规范（配置化、无硬编码、中文 docstring、异步 + bcrypt 放线程）✅；3.2 安全红线（管理员引导来自 `.env`、密码不落库不落日志、异常不含连接串/密码、反证审计不存全文）✅；6.1 Git 红线（分支 + PR，未直推 main，提交前检查 status / diff）✅；3.1 性能（批量发布单事务、无新增 HTTP 路由、不调用 LLM）✅；测试覆盖（GWT / AC-1~AC-7、发布门禁真实计数、整批回滚、dry-run 零写入、管理员引导、反证幂等/长度/控制字符/已发布拒绝、CLI JSON 与退出码、无模型调用）✅；spec / design 一致性（K1–K6）✅。
+- 实现修复（提交前）：blocked/dry-run 路径原用 `rollback()` 导致同会话对象过期 → 改 `commit()` 释放锁并保持对象可用；mypy 分支变量重名；ruff import 排序；测试中合并后产品数期望改为 4。
+- 结论：自审 1 轮 0 Blocker / 0 Major / 0 Minor，通过；独立审查仍未做（TD-015）。本地 226 passed（新增 27：单元 18 + 真库集成/业务场景/CLI 9）；ruff / format / mypy 全绿；PR #30 CI 全绿并 squash 合并 `fd41662`；main 推送 CI run 51831753813 success。
+
+## M2 里程碑收口记录（层 2，2026-12-26）
+
+- 收口验收记录：`docs/milestone-M2-closure.md`。
+- 收口条件：5 项全部达标——已发布簇 30（11 组合并后 19→30，dry-run 30/30 ready，发布 30/30）、差评子集主题未命中率 28.4%≤30%、极高档 0≤10、反证簇 12≥10、SQL 复算 5000 行 0 不一致。
+- 里程碑级验证：后端 226 passed；完整真实 LLM 评估通过（格式 100%、语义 90.48%、对抗 100%）；7 容器 healthy；`alembic current=0002 (head)`；PR #30 安全扫描/变更范围/后端门禁绿；前端与全栈 E2E 不涉及（M2 无页面）。
+- 技术债：47 条（TD-001~047）逐条评审并处置（含新增 TD-044~047、TD-004 B3 产品化口径、TD-025 夜跑预算、TD-038 不回填历史快照）；无未处置条目。B3 口径记入 `docs/spec.md` D12。
+- 结论：M2 收口条件全部达标，验收记录提交负责人确认；未确认前不进入 M3；一期未上线（层 3 未启动）。
 
 ## 特别约定
 

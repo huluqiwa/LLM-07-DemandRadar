@@ -2,17 +2,17 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-26 · DR-023 已完成并合并）
+## 1. 当前状态（2026-12-26 · M2 收口验收记录已完成，待负责人确认）
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：M2 三个功能点 DR-021 / DR-022 / **DR-023 指标与每日快照** 全部完成并合并（PR #26，squash `1503344`）。下一步 **M2 里程碑收口（层 2）**，不直接进入 M3 |
-| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类命中 5501 / 未命中 4999（候选池 pending 4999 / resolved 912）；`cluster` 草稿簇 4711 个（0 published，单条簇 4362，达标 19 个）；**`snapshot` 4762 行（global 1 / product 50 / cluster 4711，snapshot_date=2026-12-22）**；`task_run` 最新 #27 `metrics_snapshot` success（#26 为同日首跑，幂等） |
-| 技术债 | 43 条：TD-001~037 同前；新增 TD-038~043（快照不补历史、产品×主题存 JSONB、簇级加权二次舍入、草稿也写快照且不清理、样本不足只打标、复算 SQL 参数写死）；TD-030 已完成 |
-| 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / postcss 8.5.23；本地容器已按新依赖重建，7 容器 healthy |
-| 分支 | `main`（工作区干净；DR-023 功能分支与文档收口分支已 squash 合并并删除：PR #26 `1503344`、PR #27 `4612131`） |
-| 最近 CI | PR #26 全绿（变更范围识别 / 密钥扫描 / 后端门禁 pass，前端门禁 skipping 属预期）→ squash 合并 `1503344` → main 推送 CI（run 51826500120）success；本地 199 passed + ruff/format/mypy 全绿 |
-| 一期交付 | **未上线**（层 3 未启动） |
+| 当前阶段 | 阶段三 层 2：**M2 语义与指标收口条件全部达标**（DR-021 / DR-022 / DR-023 + 收口审核工具 PR #30）。验收记录 `docs/milestone-M2-closure.md` 已产出并提交负责人确认；**确认前不进入 M3**（首个功能点 DR-031 榜单首页） |
+| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行（global 1 / product 50 / cluster 4711；其中活跃 4700 + 已归档旧快照 11，TD-041）**；`task_run` 最新 #40（反证 #29–#40，metrics #28） |
+| 技术债 | **47 条**（TD-001~TD-047）：M2 收口逐条评审并处置；新增 TD-044~047；TD-004 按 B3 产品化口径更新；TD-025/038/041/043 等 M2 复查项已写明决策与去向；无未处置条目 |
+| 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1；前端 next 16.5.3 / eslint-config-next 16.5.3 / postcss 8.5.23；本地容器 7 个 healthy |
+| 分支 | `main` 最新代码 `fd41662`（PR #30 squash）；本 M2 收口文档随收口 PR 合入 main |
+| 最近 CI | PR #30 全绿（变更范围识别 / 密钥扫描 / 后端门禁 pass，前端 skipping 属预期）→ squash 合并 `fd41662` → main 推送 CI（run 51831753813）success；本地 226 passed + ruff/format/mypy 全绿 |
+| 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
 
@@ -28,6 +28,19 @@
 | 关键坑 / 偏差 | ① 简报中 `log10(21)/3=0.440686` 是笔误，实际 `0.440740`（GWT-1 最终仍 8.81）；② `_build_product_snapshot` 实现时未使用 `product_id` 参数已移除，简报列的 `fetch_snapshots` 未被服务使用因此未实现（无死代码）；③ 服务额外同步 cluster 的 `evidence_count/product_count/coverage_start/coverage_end` 但不改 `updated_at`；④ `grade_counts` 只统计活跃簇；⑤ 测试新增 38（简报预估约 55 为上限估算）；⑥ 真实低档 325（预演 326，因预演脚本未覆盖无分/零分细节） |
 | 新登记 TD | TD-038 快照不补历史 / TD-039 产品×主题存 JSONB / TD-040 簇级加权二次舍入 / TD-041 草稿也写快照且不清理 / TD-042 样本不足只打标待前台消费 / TD-043 复算 SQL 参数写死默认值 |
 | 下一步 | **M2 里程碑收口（层 2）**：见 §7；不要把本点合并当成上线（一期仍未上线） |
+
+### 1.8 M2 收口做完什么（2026-12-26，待负责人确认）
+
+| 项 | 结果 |
+| --- | --- |
+| 收口工具 | PR #30（`fd41662`）：`backend/app/services/cluster_review.py` 最小发布 + 反证填写服务；CLI 新增 `clusters set-counter-evidence` 和 `clusters publish [--dry-run] [--json]`；`config/cluster.yaml` 新增 4 键；新增 `bcrypt==4.2.1`；无新增迁移 |
+| 测试 / 门禁 | 新增 27 项（单元 18 + 真库集成/业务场景/CLI 9），全量 **226 passed**；ruff / format / mypy 全绿；PR #30 CI 全绿；main CI run 51831753813 success |
+| 真实收口写库 | 合并 11 组（source 全归档、去重 0）→ `metrics compute` task #28（活跃簇 4700 快照 upserted 4751、skipped_archived 11）→ 12 条反证（task #29–#40，簇 1/9/17/18/32/639/1946/2502/2518/2760/3299/3867）→ dry-run 30/30 ready → 发布 30/30；`cluster_version` 30；`list_published_clusters` 返回 30 |
+| 评估 / 复算 | 完整真实 LLM 评估 `logs/eval_m2_closure.json`：格式 100%（21/21）、语义 90.48%（19/21 ≥85%）、对抗 100%（4/4）、`passed=true`；`scripts/recheck_metrics.sql` 复算 5000 行（product×theme 300 + 活跃簇 4700）与快照 **0 不一致** |
+| 收口条件 | ≥30 发布簇 ✅30；差评子集（rating≤3）主题未命中率 ✅28.4%（≤30%，全量命中 52.4% 一并报告）；极高档 ✅0（≤10）；反证簇 ✅12（≥10）；SQL 复算 ✅0 不一致 |
+| 技术债 / B3 | 47 条全部处置；B3 口径写入 `spec.md` D12：告警渠道做成用户自定义接入的产品能力，M2 先用日志+看板兜底，接入实现列后续独立功能点；收口验收记录见 `docs/milestone-M2-closure.md` |
+| 已知差距 | 30 个已发布簇仅 2 个有 `one_liner`（TD-034）；4362 个单条簇仍碎片化（TD-031）；归档簇 11 条旧快照残留（TD-041）；最小 CLI 无 HTTP/鉴权（TD-044~047）；未上线 |
+| 下一步 | **等负责人确认 M2 收口**；确认后才进入 M3 的 DR-031 榜单首页（先出设计简报）。确认前不要写 M3 代码 |
 
 ### 1.6 DR-022 做到哪了（2026-12-26）
 
@@ -209,18 +222,16 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 21. **归簇增量与重建**：`clusters generate` 只处理未出现在 `cluster_evidence` 的证据；改完主题词重新 `themes classify --all` 后，旧草稿簇不会自动改主题/重建。需要重建时按顺序清 `cluster_evidence`/`cluster`（及其 `cluster_version`，当前未发布为空）再跑 `clusters generate`，并重跑 `clusters one-liners`。
 22. **LLM 冒烟/测试会写 `logs/llm_calls.jsonl`**：容器内自动挂到 `/app/logs`（宿主 `./logs`）；主机 pytest 或脚本可用环境变量 `APP_RUNTIME_DIR` 指向临时目录，避免把测试假调用混进真实观测日志。
 
+23. **M2 收口写库顺序**：合并簇 11 组 → `metrics compute` 刷新指标 → 写反证（仅 draft 可写）→ `publish --dry-run` 核对 → 正式发布。合并会清空 `one_liner`（TD-034），发布后不能再写反证（K3）；`metrics compute` 只 upsert 活跃簇，归档簇旧快照会留在 `snapshot` 表（TD-041）。
+24. **宿主机跑 M2 CLI**：`.env` 的 `DATABASE_URL` 使用容器名 `postgres:5432`，宿主直接 `uv run python -m app.cli ...` 需在进程内派生 `@127.0.0.1:15432` 覆盖；不要在日志/回复打印连接串或密码。`docker compose` 的 api/worker/scheduler 是旧镜像构建，未 rebuild 前容器内没有 PR #30 新子命令。
+
 ## 6. 未处置技术债
 
-见 `docs/tech-debt.md`，共 37 条（TD-001~037）。DR-022 新增 TD-031~037：TD-031 碎片化（已延后，DR-043 人工合并 + M2 收口复核分布）、TD-032 无语义核验（已延后，M2 收口抽检）、TD-033 增量不重建（已采纳，DR-044/DR-023 前处理）、TD-034 one_liner 需重跑（已采纳，DR-043/DR-023）、TD-035 仅 OpenAI 兼容（已延后，二期）、TD-036 JSONL 无轮转（已延后，层 3/DR-045）、TD-037 input_tokens 未采集（已延后，DR-045/M2 收口）。仍待关闭的 M2 收口项：TD-003/017/021/022/024/025/028/031/032/037 与 B3。
+见 `docs/tech-debt.md`，共 47 条（TD-001~TD-047）。M2 收口逐条评审并处置，无未处置条目；M2 相关决策：TD-003 已完成、TD-004 B3 产品化口径已确认（M2 用日志+后台看板兜底）、TD-017/021/022/024/025/028/031/032/034/037/038/041/043 已更新处置与去向、TD-044~047 为新登记（最小 CLI / 前台版本快照消费 / 审计表 / 重新发布）。详细验收与差距见 `docs/milestone-M2-closure.md`。
 
 ## 7. 下一步
 
-1. **M2 里程碑收口（层 2，不部署、不上线）**：DR-021 / DR-022 / DR-023 三个功能点代码与文档已完成；按 AGENTS 8.5 逐项核对里程碑条件并产出 `docs/milestone-M2-closure.md`。当前已知差距：
-   - 至少 30 个已发布簇（当前 cluster 4711 全为 draft、published=0；达标 ≥5 证据且 ≥3 产品仅 19 个）——需负责人拍板：是否用现有 CLI 合并/人工审核发布，还是放宽/调整 M2 收口口径；后台审核发布（DR-043）排在 M4；
-   - “反证”字段至少 10 个簇有内容：当前无字段/能力，需负责人拍板如何补齐；
-   - 缺口分分布直方图：已实测 极高 0 / 高 63 / 中 41 / 低 325 / 观察 4282（极高档 ≤ 10 ✅），收口时形成报告留档；
-   - `evals/run_cluster_one_liner.py` 完整真实评估（非 dry-run，A4：格式引用 100%、语义 ≥85%）；
-   - 逐条评审并处置技术债（含 TD-003/017/021/022/024/025/028/031/032/037/038/040/043）与外部输入 B3（告警渠道，M2 收口前必须关闭）；
-   - 文档一致性核对（requirements/spec/design/milestone/handoff/README）。
-2. **M2 收口经负责人确认后**再进入 M3 首项 DR-031 榜单首页；M3 顺序 DR-031 → DR-032 → DR-033 → DR-034。
-3. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M2，层 3 前必须关闭；B3（告警接收渠道）阻塞 M2 收口。
+1. **等待负责人确认 M2 收口**（`docs/milestone-M2-closure.md`）：M2 五项收口条件全部达标、47 条技术债全部处置、完整评估通过、后端 226 passed；确认前不进入 M3。
+2. 负责人确认后进入 **M3 前台**，顺序：**DR-031 榜单首页 → DR-032 竞品档案页 → DR-033 需求卡页 → DR-034 搜索三分支**；每个功能点先出设计简报确认，再按层 1 循环开发；M3 收口前补 k6 压测（TD-005）。
+3. 已知不阻塞 M2 的差距：28 个已发布簇缺 `one_liner`（TD-034）、4362 个单条簇碎片化（TD-031）、归档快照 11 条残留（TD-041）、发布仅最小 CLI（TD-044~047）、B3 通知接入尚未实现（TD-004）。
+4. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M3，层 3 前必须关闭；B3 已关闭（口径见 `docs/spec.md` D12）。

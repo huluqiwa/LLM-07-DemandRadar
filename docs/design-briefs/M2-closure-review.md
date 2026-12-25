@@ -228,6 +228,30 @@ python -m app.cli clusters publish <id> [<id> ...] [--dry-run] [--json]
 | K5 | 审计方式 | 发布写 `cluster_version`（发布人/时间）；反证写 `task_run`（操作人、哈希），不新增表/迁移 | 当前够追溯，不扩大迁移风险；后续再补独立审计表（TD-046） |
 | K6 | 收口执行顺序 | 合并 11 组 → `metrics compute` → 写 12 条反证 → dry-run → 发布 30 个 | 保证发布门槛用合并后的真实统计；需你确认简报后我才执行这些写库操作 |
 
-## 9. 实现结果回填（待确认简报并编码后填写）
+## 9. 实现结果回填（2026-12-26 完成）
 
-（编码、测试、真实收口执行后回填：新增/修改文件、测试数、dry-run/发布结果、30 个已发布簇与 12 条反证验证、与简报偏差、最终 TD 编号。）
+### 9.1 代码与测试
+
+- 新增：`backend/app/services/cluster_review.py`（审核服务，含反证清洗、发布门禁、`cluster_version` 快照、管理员引导、整批发布）、`backend/tests/test_cluster_review_units.py`（18 个单元用例）、`backend/tests/test_cluster_review.py`（9 个真实测试库 / 业务场景 / CLI 用例）。
+- 修改：`backend/app/cli.py`（新增 `clusters set-counter-evidence` 与 `clusters publish [--dry-run] [--json]`）、`config/cluster.yaml` 与 `backend/app/pipeline/cluster_config.py`（4 个配置键：发布门禁 5/3、批次上限 100、反证长度上限 200）、`backend/pyproject.toml` + `backend/uv.lock`（新增 `bcrypt==4.2.1`）、`backend/tests/test_clustering_units.py`（配置夹具补 4 键）。
+- 测试：本地门禁 `ruff check`、`ruff format --check`、`mypy app` 全绿；`uv run pytest -q` **226 passed**（新增 27：单元 18 + 真库集成 / 业务场景 / CLI 9，覆盖 AC-1~AC-7、管理员引导、无 LLM 调用、不泄密）。提交拆为两个原子 commit：`7f54af9 build(deps): add bcrypt for admin bootstrap`、`572c8e8 feat(cluster): add minimal publish and counter-evidence review CLI`。
+- 审查与 CI：实现者自审（TD-015，负责人已批准自审代替独立子 agent）1 轮，0 Blocker / 0 Major / 0 Minor；PR #30 checks 全绿（变更范围识别 / 密钥扫描 / 后端门禁 pass，前端 skipping 属预期），squash 合并 `fd41662`；main 推送 CI run `51831753813` success。
+
+### 9.2 真实收口执行（dev 库）
+
+1. 合并 11 组全部 exit=0、`deduplicated_evidence=0`，11 个 source 归档，达标簇 19 → 30：`53→18（8/3）`、`12→94（7/3）`、`41→88（6/3）`、`2009→1947（16/3）`、`1895→2022（15/3）`、`1917→2045（7/3）`、`1978→2073（7/4）`、`3471→3332（7/4）`、`3316→3357（10/3）`、`3880→4081（18/4）`、`3971→4213（6/3）`。
+2. `metrics compute --json`（task_run #28，success）：`data_cutoff=2026-12-22`、`snapshots_upserted=4751`（global 1 / product 50 / cluster 4700）、`skipped_archived=11`、`max_gap_score=57.73`、`grade_counts={极高:0, 高:62, 中:39, 低:321, 观察:4278}`；`snapshot` 表总 4762 行（另含 11 条归档簇旧快照，见偏差 2）。
+3. 12 条反证全部 exit=0（task_run #29–#40，簇 32、9、17、1、1946、2502、2518、3299、2760、3867、639、18）；首次按 `.env` 引导创建 1 个启用 admin。
+4. `clusters publish` dry-run：requested=30 / ready=30 / blocked=0；正式发布：published=30 / blocked=0，`cluster_version` 30 行（11 个合并目标 version=2、其余 19 个 v1）。
+5. 复核：`cluster` 4711 = draft 4670 + published 30 + archived 11；已发布簇非空反证 12、发布人/时间缺失 0；版本快照与 cluster 状态/version/published_* 不一致 0；`list_published_clusters` 返回 30 且 ID 与确认清单完全一致。
+
+### 9.3 与简报的偏差 / 教训
+
+1. **实现修复**：服务在 blocked / dry-run 路径原用 `rollback()` 导致同会话对象过期，改为 `commit()` 释放锁且保持对象可用；mypy 分支变量重名、ruff import 排序、测试中合并后产品数期望改为 4 已一并修正。
+2. **快照旧行残留**：`metrics compute` 只 upsert 活跃簇 4700 行并跳过归档 11 个，但表内保留归档簇旧快照 11 条（总 4762）；已按 TD-041 记录，不在本批清理。
+3. **一句话候选**：合并会清空旧 `one_liner`，30 个已发布簇中仅 2 个已有候选；按 TD-034 留 DR-043 / 批处理补跑，不阻塞 M2 收口条件。
+4. **范围**：按 K1 只做最小 CLI，无 HTTP / 页面 / 角色鉴权；已登记 TD-044~TD-047，正式后台审核发布仍归 DR-043 / DR-041。
+
+### 9.4 最终登记技术债
+
+TD-044（最小 CLI 无 HTTP/鉴权→DR-043/DR-041）、TD-045（前台读 `cluster` 表不读 `cluster_version`→DR-043/DR-031~033）、TD-046（反证审计写 `task_run` 非独立审计表→DR-045/二期）、TD-047（不实现 `published→draft`、归档、重新发布→DR-043）。完整处置表见 `docs/tech-debt.md`（47 条）。
