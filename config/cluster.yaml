@@ -20,3 +20,12 @@ llm_http_backoff_base_seconds: 1.0
 llm_http_backoff_max_seconds: 8.0
 # 模型调用观测日志（JSON Lines，仅追加；相对项目根目录，容器内挂到 /app/logs）
 llm_trace_path: logs/llm_calls.jsonl
+
+# M2 收口最小审核工具（配置化，禁止写死在服务/CLI 代码里）
+# 发布门禁：簇内真实证据条数、覆盖的真实产品数下限
+publish_min_evidence: 5
+publish_min_products: 3
+# 单次显式 ID 批量发布上限（防止误传超长列表）
+publish_batch_max: 100
+# 单条反证文本长度上限（按字符计）
+counter_evidence_max_chars: 200

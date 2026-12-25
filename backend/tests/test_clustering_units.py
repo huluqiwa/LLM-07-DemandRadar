@@ -150,6 +150,10 @@ def _config_dict() -> dict:
         "llm_http_backoff_base_seconds": 1.0,
         "llm_http_backoff_max_seconds": 8.0,
         "llm_trace_path": "logs/llm_calls.jsonl",
+        "publish_min_evidence": 5,
+        "publish_min_products": 3,
+        "publish_batch_max": 100,
+        "counter_evidence_max_chars": 200,
     }
 
 
