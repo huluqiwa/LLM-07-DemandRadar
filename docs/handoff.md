@@ -6,12 +6,12 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：M2 第一个功能点 **DR-021 主题归类** 已完成并合并（PR #17，squash `8288436`）；**TD-030 已按 D11 关闭**（PR #19，squash `23c4746`，新增 `generic_rant` + 门槛口径改为差评子集）。下一步 **DR-022 簇生成**（设计简报先行） |
+| 当前阶段 | 阶段三 层 1：M2 第一个功能点 **DR-021 主题归类** 已完成并合并（PR #17，squash `8288436`）；**TD-030 已按 D11 关闭**（PR #19，squash `23c4746`，新增 `generic_rant` + 门槛口径改为差评子集）。下一步 **DR-022 簇生成**：设计简报已合并（PR #21，squash `c94203a`），待负责人确认 K1–K7 后编码 |
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行（12 具体抱怨 + `generic_rant`）；`evidence` 已归类 10500 条（命中 5501 / 未命中 4999）；`theme_candidate` `pending` 4999 / `resolved` 912；`task_run` 最新 #21 `classify_themes` success |
 | 技术债 | 30 条：TD-001~029 同前；**TD-030 已完成**（D11：差评子集未命中率 28.4% ≤ 30%，全量命中 52.4%） |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / postcss 8.5.23；本地容器已按新依赖重建，7 容器 healthy |
-| 分支 | `main`（工作区干净；`feature/DR-021-theme-classification`、`feature/20261226-td-030-theme-gate` 均已合并并删除） |
-| 最近 CI | PR #19 全绿（变更范围识别 / 密钥扫描 / 后端门禁 pass，前端门禁 skipping 属预期）→ squash 合并 `23c4746` → main 推送 CI（run 51817111916）success |
+| 分支 | `main`（工作区干净；`feature/DR-021-theme-classification`、`feature/20261226-td-030-theme-gate`、`docs/DR-022-design-brief` 均已合并并删除） |
+| 最近 CI | PR #21 纯文档全绿（密钥扫描 / 变更范围识别 pass，前后端 skipping 属预期）→ squash 合并 `c94203a` → main 推送 CI（run 51818143432）success |
 | 一期交付 | **未上线**（层 3 未启动） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
@@ -30,7 +30,7 @@
 | 真实冒烟 | 定稿 13 主题 `themes classify --all`（task_run #21，45.5s）：10500 条 `matched=5501 (52.4%)`、`unmatched=4999 (47.6%)`、`candidates_added=0`、`candidates_resolved=912`；分布 `pricing_vip 1247 / ads_wall 1011 / generic_rant 912 / feature_gap 677 / crash_perf 403 / ui_ux 338 / customer_service 248 / login_account 174 / data_loss 144 / privacy_security 132 / notification 113 / update_bug 88 / search_content 14`；**差评子集（`rating ≤ 3`，5847 条）命中 4188、未命中 1659 = 28.4% ≤ 30% ✅**；全量未命中 4999 条中 4–5 星/无评分 3340 条 |
 | 关键坑 | ① 扩词后 `themes seed` 不覆盖已有 code：dev 库需先 `UPDATE evidence SET theme_id=NULL,...; DELETE FROM theme_candidate; DELETE FROM theme;` 再 `themes seed` + `themes classify --all`（或 DR-044 后台改词）；② 种子关键词不得与 `backend/app/**/*.py` 任何子串撞字（GWT-5 静态断言），改词后先跑 `pytest tests/test_theme_match_units.py`；③ 仓库内 `cli.py` / `test_migration.py` 索引里是 CRLF、其余文件 LF，编辑后按 `git ls-files --eol` 保持原行尾避免整文件 diff |
 | 新登记 TD | TD-026（`--all` 无试跑对比→DR-044）、TD-027（正则无回溯超时→DR-044）、TD-028（关键词无语义边界→M2 收口抽检）、TD-029（seed 与 DB 漂移→DR-044）；**TD-030 已关闭**（D11 + task_run #21 实测差评子集未命中 28.4%） |
-| 下一步 | **DR-022 簇生成**：先出 `docs/design-briefs/DR-022.md` 设计简报经负责人确认后再编码（M2 口径见 `docs/spec.md` D11） |
+| 下一步 | **DR-022 簇生成**：设计简报 `docs/design-briefs/DR-022.md` 已合并（PR #21），待负责人确认 K1–K7 后编码（M2 口径见 `docs/spec.md` D11） |
 
 ### 1.4 DR-013 做到哪了（2026-12-24）
 
