@@ -42,6 +42,7 @@ tmp/
 data/
 snapshots/
 benchmarks/*.json
+logs/
 
 !.env.example
 # 前端增量构建信息
