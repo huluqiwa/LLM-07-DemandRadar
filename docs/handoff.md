@@ -10,7 +10,7 @@
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类命中 5501 / 未命中 4999（候选池 pending 4999 / resolved 912）；`cluster` 草稿簇 4711 个（0 published，单条簇 4362，达标 19 个）；**`snapshot` 4762 行（global 1 / product 50 / cluster 4711，snapshot_date=2026-12-22）**；`task_run` 最新 #27 `metrics_snapshot` success（#26 为同日首跑，幂等） |
 | 技术债 | 43 条：TD-001~037 同前；新增 TD-038~043（快照不补历史、产品×主题存 JSONB、簇级加权二次舍入、草稿也写快照且不清理、样本不足只打标、复算 SQL 参数写死）；TD-030 已完成 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / postcss 8.5.23；本地容器已按新依赖重建，7 容器 healthy |
-| 分支 | `main`（DR-023 功能分支 `feature/20261226-DR-023-metrics-snapshot` 已 squash 合并并删除；文档收口分支 `docs/DR-023-closeout` 待提纯文档 PR） |
+| 分支 | `main`（工作区干净；DR-023 功能分支与文档收口分支已 squash 合并并删除：PR #26 `1503344`、PR #27 `4612131`） |
 | 最近 CI | PR #26 全绿（变更范围识别 / 密钥扫描 / 后端门禁 pass，前端门禁 skipping 属预期）→ squash 合并 `1503344` → main 推送 CI（run 51826500120）success；本地 199 passed + ruff/format/mypy 全绿 |
 | 一期交付 | **未上线**（层 3 未启动） |
 
