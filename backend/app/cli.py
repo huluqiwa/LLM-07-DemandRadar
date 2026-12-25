@@ -10,6 +10,9 @@
     python -m app.cli evidence normalize [--limit N]
     python -m app.cli evidence embed [--limit N]
     python -m app.cli evidence run [--limit N]
+    python -m app.cli themes seed
+    python -m app.cli themes list [--json]
+    python -m app.cli themes classify [--limit N] [--all]
 """
 
 from __future__ import annotations
@@ -36,6 +39,8 @@ from app.services.products import (
     seed_products,
     set_collect_enabled,
 )
+from app.services.themes import classify_pending as classify_themes_pending
+from app.services.themes import list_themes, seed_themes
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -77,6 +82,17 @@ def build_parser() -> argparse.ArgumentParser:
     e_emb.add_argument("--limit", type=int, default=None, help="本次最多处理多少条待嵌入行")
     e_run = e_sub.add_parser("run", help="先 normalize 再 embed")
     e_run.add_argument("--limit", type=int, default=None, help="两段各自的最多条数上限")
+
+    themes = sub.add_parser("themes", help="主题词表与归类")
+    t_sub = themes.add_subparsers(dest="themes_command", required=True)
+    t_sub.add_parser("seed", help="从 config/themes.seed.yaml 幂等导入初始词表（不覆盖已存在）")
+    t_list = t_sub.add_parser("list", help="列出库里的主题词表")
+    t_list.add_argument("--json", action="store_true", dest="as_json")
+    t_cls = t_sub.add_parser("classify", help="给待归类证据打主题标签（未命中进候选池）")
+    t_cls.add_argument("--limit", type=int, default=None, help="本次最多处理多少条证据")
+    t_cls.add_argument(
+        "--all", action="store_true", dest="reclassify", help="无视已归类标记全量重算"
+    )
     return parser
 
 
@@ -198,6 +214,40 @@ async def _cmd_evidence(args: argparse.Namespace) -> int:
     return exit_code
 
 
+async def _cmd_themes(args: argparse.Namespace) -> int:
+    """执行 themes seed / list / classify，打印 JSON 摘要；classify 失败返回退出码 1。"""
+    factory = get_session_factory()
+    cmd = args.themes_command
+    if cmd == "seed":
+        async with factory() as session:
+            seed_summary = await seed_themes(session)
+        print(json.dumps(asdict(seed_summary), ensure_ascii=False))
+        return 0
+    if cmd == "list":
+        async with factory() as session:
+            views = await list_themes(session)
+        if args.as_json:
+            print(json.dumps([asdict(v) for v in views], ensure_ascii=False))
+        else:
+            for v in views:
+                flag = "ON " if v.is_active else "OFF"
+                print(
+                    f"{v.id:>3} {v.code:<18} {flag} p={v.priority:<3} "
+                    f"{v.name}  kw={len(v.keywords)} re={len(v.regex_patterns)}"
+                )
+        return 0
+    try:
+        async with factory() as session:
+            cls_summary = await classify_themes_pending(
+                session, limit=args.limit, reclassify=args.reclassify
+            )
+    except Exception as exc:  # noqa: BLE001 - CLI 统一兜底为非零退出码
+        print(f"错误: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(asdict(cls_summary), ensure_ascii=False))
+    return 0 if cls_summary.status == "success" else 1
+
+
 async def _dispatch(args: argparse.Namespace) -> int:
     """按子命令分发，结束时释放数据库引擎。"""
     try:
@@ -205,6 +255,8 @@ async def _dispatch(args: argparse.Namespace) -> int:
             return await _cmd_products(args)
         if args.command == "evidence":
             return await _cmd_evidence(args)
+        if args.command == "themes":
+            return await _cmd_themes(args)
         return await _cmd_collect(args)
     finally:
         await get_engine().dispose()
