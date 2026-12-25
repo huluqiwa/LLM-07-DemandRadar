@@ -1,0 +1,42 @@
+# 指标计算与每日快照（DR-023）配置：改后重启进程生效
+# 口径来源：docs/design.md §4；所有阈值在此调整，业务代码不硬编码
+
+schema_version: 1
+
+# 近 N 日窗口（含数据截止日当天，共 N 天）
+window_days: 30
+
+# 差评定义：rating <= 该值；rating 为空的评论不计入分子分母
+negative_max_rating: 3
+
+# 某产品近 30 日全部证据数 < 该值 -> 标记“样本区间不足”（不参与跨产品排序）
+min_sample_evidence: 30
+
+# 缺口分公式参数
+volume_divisor: 3.0
+freshness_half_life_days: 14.0
+unresolved: 1.0
+
+# 趋势：近 N 日对比前 N 日；任一侧少于 min_side_count 条置空；变化率阈值 ±threshold
+trend_window_days: 7
+trend_min_side_count: 3
+trend_threshold: 0.10
+
+# 缺口分分档，左闭右开：>=extreme 极高；>=high 高；>=mid 中；>=low 低；其余观察
+grade_thresholds:
+  extreme: 70
+  high: 50
+  mid: 30
+  low: 15
+
+# 信号强度（design.md §4.3）
+# A：证据数 >= a_min_evidence 且产品数 >= a_min_products
+# B：b_min_evidence <= 证据数 <= b_max_evidence 且 b_min_products <= 产品数 <= b_max_products
+# 其余：C
+signal:
+  a_min_evidence: 10
+  a_min_products: 3
+  b_min_evidence: 5
+  b_max_evidence: 9
+  b_min_products: 2
+  b_max_products: 3
