@@ -21,7 +21,8 @@ from app.models import Base
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # 进程内跑迁移（测试 / 脚本）时不要禁用已有 logger，否则会吞掉业务日志
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 
@@ -32,6 +33,7 @@ MANUAL_INDEXES = frozenset(
         "idx_evidence_date",
         "idx_evidence_product",
         "idx_evidence_theme",
+        "idx_evidence_unclassified",
         "idx_evidence_body_trgm",
         "idx_evidence_emb",
         "idx_cluster_status",

@@ -54,6 +54,39 @@ class Theme(Base):
     )
 
 
+class ThemeCandidate(Base):
+    """主题归类的未命中候选池：一条证据最多一条候选，供运营补词（DR-021 / DR-044）。
+
+    `snippet` 入库时取 evidence.summary_60（≤60 字）；`status` 流转：
+    pending → resolved（重算命中）/ ignored（运营显式忽略）。
+    """
+
+    __tablename__ = "theme_candidate"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending','resolved','ignored')", name="ck_theme_candidate_status"
+        ),
+        UniqueConstraint("evidence_id", name="uq_theme_candidate_evidence"),
+        Index("idx_theme_candidate_status", "status", "created_at"),
+        Index("idx_theme_candidate_product", "product_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    evidence_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("evidence.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("product.id"), nullable=False)
+    snippet: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'pending'"))
+    resolved_theme_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("theme.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
 class Cluster(Base):
     """需求簇（前台展示对象）。`status='draft'` 的簇不得出现在前台任何查询结果中。"""
 

@@ -24,6 +24,7 @@
 | PR #4（已合并 `a743c92`） | DR-011 数据表与迁移 | 自审 1 轮 | 1（已修） | 1（已修） | 2 | 通过（**未做独立审查**，见 TD-015） | 2026-12-23 |
 | PR #7（已合并 `71cf0e9`） | DR-012 App Store 采集器 | 自审 1 轮 | 1（已修） | 1（已修） | 3 | 通过（**未做独立审查**，见 TD-015） | 2026-12-24 |
 | PR #9（已合并 `32ce41d`） | DR-013 清洗去重与证据入库（含嵌入） | 自审 1 轮 | 0 | 1（已修） | 4 | 通过（**未做独立审查**，见 TD-015） | 2026-12-24 |
+| PR #17（DR-021，合并后回填 hash） | DR-021 主题归类 | 自审 1 轮 | 0 | 1（已修） | 3 | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
 
 **合并后核对（2026-12-23）**：PR #1 四项 check 全绿 → squash 合并 → 删除 `feature/DR-001-scaffold` → main 推送 CI（run 51368283182）四个 job 全部 success。
 
@@ -65,6 +66,16 @@
 - **Minor 3：pgvector 读回是数组类型**，测试直接 `==` 比较向量抛 `ValueError: truth value of an array ...` → 改 `list(row.embedding)` 比较。
 - **Minor 4：坏 payload 未入 evidence 因此每次重扫**（测试期望第二次 scanned=1 实为 2）→ 修正期望并登记 TD-021 说明取舍。
 - 对照检查：6.2 编码规范 ✅（阈值/截断/重试全在 `config/evidence.yaml` 与 `.env`，无硬编码；docstring 齐全；`Embedder` 协议便于替换）/ 3.2 安全红线 ✅（不存作者原文、`summary_60` 限长；无凭证入库）/ 3.4 预留 ✅（`channel` 字段与 `Embedder` 协议）/ 3.5 可靠性 ✅（超时 60s + 重试 2 次退避 + 嵌入失败降级不阻塞）/ 3.6 证据可溯源 ✅（`source_url` 必有，缺失回退应用页）/ 3.1 性能：实测 CPU 嵌入 8 条 ≈12s，1000 条 ≈20 分钟，写进 handoff 环境坑；批量每批 commit / 测试覆盖 ✅（33 个新用例：GWT-1~5 + 幂等 + limit + 批大小 + 重试/不重试/维度校验 + CLI 退出码）/ spec 与 design 一致性 ✅（design §2.4 已回写实测）。
+
+### DR-021 自审明细（实现者自审，非独立审查）
+
+- 审查范围：`backend/app/pipeline/{theme_match,theme_config}.py`、`backend/app/services/themes.py`、`backend/app/models/{theme,catalog,__init__}.py`、`backend/migrations/versions/0002_theme_classification.py`、`backend/migrations/env.py`、`backend/app/cli.py`（themes 子命令）、`config/themes.seed.yaml`、`backend/tests/{test_theme_match_units,test_themes,test_migration}.py`
+- **Major 1：命中主题时把运营标为 `ignored` 的候选也改成了 `resolved`** → `classify_pending` 原先用 `status != 'resolved'` 更新候选，违背设计"仅 `pending` 转 `resolved`、`ignored` 保持"，运营明确忽略过的证据会被系统悄悄改状态。修复：条件改为 `status == 'pending'`，新增 `test_ignored_candidate_stays_ignored_when_evidence_later_matches`。复审：`tests/test_themes.py` 15 passed。
+- **Minor 1：行尾噪声** → 编辑工具把 `env.py` / `models/__init__.py` 等从 LF 写成 CRLF、把 `cli.py` / `test_migration.py` 从 CRLF 写成 LF，diff 出现整文件改动。修复：按 `git ls-files --eol` 还原各自原始行尾，`git diff --stat` 只剩真实改动（101 行 + 2 行）。
+- **Minor 2：种子关键词与 `backend/app` 代码撞字导致 GWT-5 静态扫描失败** → 初版"密码/读取/更新/清空/设计/登录/订阅/注册/找不到"等词在 app 源码（docstring/日志/配置键）里出现；改为更具体短语（忘记密码/密码错误、读取通讯录、更新了/刚更新、被清空/全清空、设计不合理/设计太、登录不了/无法登录、订阅费、注册失败、位置信息、缺少功能），保留原意。复审：GWT-5 用例通过。
+- **Minor 3：扩词后 `themes seed` 不覆盖已有 code** → dev 库需重置（`UPDATE evidence SET theme_id=NULL, theme_classified_at=NULL, theme_audit=NULL; DELETE FROM theme_candidate; DELETE FROM theme;`）再 `themes seed` + `themes classify --all`；已写进 handoff 已知坑，运营改词的正式入口归 DR-044。
+- 对照检查：6.2 编码规范 ✅（词表只在 DB/seed yaml，`backend/app` 无关键词字面量；docstring 中文齐全；配置分层不硬编码）/ 3.2 安全红线 ✅（候选 snippet 取 `summary_60` ≤60 字，不存全文；无凭证入库）/ 6.1 提交与 Git 红线 ✅（`feature/DR-021-theme-classification` 分支，禁直推 main，PR 合并）/ 3.1 性能隐患：10500 条 `--all` 62.4s（单事务逐条 UPDATE + upsert），批处理非在线接口，可接受；无新增 HTTP 路由 / 测试覆盖 ✅（106 passed：代码正确性——归一、关键词/正则、非法正则跳过、优先级/命中数/id 仲裁、审计结构、空文本、停用主题；业务结果——GWT-1~5、改库即生效、候选 pending/resolved/ignored 状态流转、重复跑幂等、limit、失败 task_run、迁移表与索引断言、CLI JSON 与退出码）/ spec 与 design 一致性 ✅（design §2.5、§3.1 已回填；种子词表实际 12 主题 / 187 关键词 / 19 正则与初稿偏差已在简报 §11 说明）
+- **未达标项（不隐瞒）**：真实数据未命中率 56.3%（4589/10500 命中），高于 M2 收口门槛 30%；差评子集（rating ≤3）未命中率 43.1%。已登记 **TD-030** 待负责人拍板（口径/泛化主题/继续补词），M2 收口前关闭。
 
 ---
 
