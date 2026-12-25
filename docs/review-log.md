@@ -27,6 +27,7 @@
 | PR #17（已合并 `8288436`） | DR-021 主题归类 | 自审 1 轮 | 0 | 1（已修） | 3 | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
 | PR #19（已合并 `23c4746`） | TD-030 主题未命中率口径与泛化差评主题（D11） | 自审 1 轮 | 0 | 0 | 0 | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
 | PR #23（已合并 `1b1f072`） | DR-022 需求簇生成、合并拆分与一句话候选 | 自审 1 轮 | 0 | 1（已修） | 2（已修） | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
+| PR #26（已合并 `1503344`） | DR-023 指标计算与每日快照 | 自审 1 轮 | 0 | 0 | 0 | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
 | PR #21（已合并 `c94203a`） | DR-022 需求簇生成设计简报（纯文档，待负责人确认 K1–K7） | 自审（TD-015）：与 spec DR-022 GWT-1~5 / A7 / design §3 §7 §9 §10 对齐；真实数据 152 组、Σn²=606,429 可行；无代码改动 | 密钥扫描 / 变更范围 pass，其余 skipping 属预期 | 2026-12-26 |
 
 **合并后核对（2026-12-23）**：PR #1 四项 check 全绿 → squash 合并 → 删除 `feature/DR-001-scaffold` → main 推送 CI（run 51368283182）四个 job 全部 success。
@@ -100,6 +101,14 @@
 
 - TD-015：负责人 2026-12-24 拍板接受自审并记录在案。
 - TD-016：升级后 Dependabot open 告警 0；本地容器已重建为 7 容器 healthy。
+
+## DR-023 自审明细（2026-12-26，非独立审查）
+
+- 变更范围：`config/metrics.yaml`、`backend/app/pipeline/metrics_config.py`、`pipeline/metrics.py`、`repositories/metrics.py`、`services/metrics.py`、`cli.py`（新增 `metrics compute`）、`repositories/clusters.py`（`list_published_clusters` 排序）、`scripts/recheck_metrics.sql`、`tests/test_metrics_units.py`（29）、`tests/test_metrics.py`（9）；无迁移、无 prompts 改动、无 `.env` 改动。
+- 对照检查：6.2 编码规范（配置化、无硬编码、中文 docstring、异步）✅；3.2 安全红线（无密钥入库、无 LLM 调用、前台只读 published）✅；6.1 Git 红线（未直推 main、提交前查 status/diff --staged）✅；3.1 性能（全量 10500 条 9.2s，聚合走 SQL 窗口过滤）✅；测试覆盖（GWT-1~5、空库 noop、异常回滚、CLI、SQL 复算逐项、排序/草稿归档排除）✅；spec/design 一致性 ✅（K1–K8 全按确认口径）。
+- 发现的偏差（均不阻塞）：① 简报中 `log10(21)/3=0.440686` 为笔误，实际 0.440740，8.81 结果不变；② `fetch_snapshots` 未使用未实现；③ 服务额外同步 cluster 成员统计列但不改 `updated_at`；④ `grade_counts` 只统计活跃簇；⑤ 测试新增 38，真实低档 325 与预演 326 差 1 条（预演脚本未覆盖细节）。已回填设计简报 §12 与 design §2.7。
+- 审查中修复：移除 `_build_product_snapshot` 未使用的 `product_id` 参数（修改后重跑 ruff/format/mypy 与全量 199 passed）；修正纯函数 docstring 中触发主题关键词静态扫描的“差评”字样；CLI 测试结束清理共享测试库数据避免污染历史测试。
+- 结论：自审 1 轮 0 Blocker / 0 Major / 0 Minor，通过；独立审查仍未做（TD-015）。本地 199 passed；PR #26 CI 全绿并 squash 合并 `1503344`；main 推送 CI run 51826500120 success。
 
 ## 特别约定
 

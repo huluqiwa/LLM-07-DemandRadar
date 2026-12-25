@@ -197,6 +197,20 @@ CLI：
 - **前台隔离（GWT-3）**：`list_published_clusters` 强制 `WHERE status='published'`；本点无任何前台接口，草稿与归档不会返回；DR-031~033 直接复用该入口，禁止另写查询。
 - **真实数据实测**（2026-12-26，dev 库 10500 条，容器内）：`clusters generate` 14.93s（task_run #22）：eligible 5501、groups 152、edges 4407、草稿簇 4711、assigned 5501（跳过未归类 4999、无向量 0、无品类 0）；簇规模：单条 4362、2 条 209、3 条 64、4 条 25、≥5 条 51，最大 38、均值 1.17；达标（≥5 证据且≥3 产品）19 个。`clusters one-liners --cluster-id 9` 7.75s（task_run #23）：generated=1、attempts=1，引用 8 个真实成员，`one_liner` 写入草稿簇。评估集 `evals/cluster_one_liner.jsonl`（21 黄金 + 4 对抗）与脚本 `evals/run_cluster_one_liner.py` 已就绪，`--dry-run` 通过，完整真实评估留 M2 收口（A4：格式引用 100%、语义 ≥85%）。
 
+
+### 2.7 指标计算与每日快照（DR-023 落盘）
+
+🟡 模块：`backend/app/pipeline/metrics_config.py`（读取并校验 `config/metrics.yaml`）、`pipeline/metrics.py`（纯函数）、`repositories/metrics.py`（窗口聚合 + 幂等 upsert）、`services/metrics.py`（`compute_metrics`）、`cli.py`（`metrics compute [--json]`）、`scripts/recheck_metrics.sql`（独立 SQL 复算）。
+
+- **业务日锚定（K1）**：`data_cutoff = max(evidence.review_date)`（不是系统当天）；近 30 日窗口 `[D-29, D]`。快照主键 `(scope, scope_id, snapshot_date)`，写入 `snapshot.metrics` JSONB（不改表、无新增迁移，K5）。
+- **产品×主题缺口分（K2）**：只统计窗口内 `rating <= 3` 的负面评论；`theme_share = 该主题负面条数 / 该产品近 30 日全部负面评论（含未归类）`；`volume = min(1, log10(1 + cnt_30d) / 3)`（1000 条封顶）；`freshness = 0.5 ^ (days_since_last / 14)`；`unresolved = 1.0`；`gap_raw = theme_share * volume * freshness * unresolved`；`gap_score = round_half_up(100 * gap_raw, 2)`。产品近 30 日全部证据（不限星级）< 30 条 → `sample_sufficient=false`（K3）。
+- **簇级（K6）**：只处理 `status IN ('draft','published')`；归档簇不更新、不写快照。`gap_score` = 簇内各产品同主题 gap_score（已保留两位）按该产品在簇内证据条数加权平均，再 ROUND_HALF_UP 两位；无 `theme_id` 或成员为空则 NULL。回写 `cluster.gap_score/signal_level/trend` 并同步 `evidence_count/product_count/coverage_start/coverage_end`，**不更新 `updated_at`**。
+- **信号与趋势（K4）**：A：证据 ≥10 且产品 ≥3；B：5–9 条且 2–3 个产品；其余 C（按 design §4.3 字面口径，10 条/2 产品落 C）。趋势只数簇内成员：近 7 日 `[D-6, D]` 对比前 7 日 `[D-13, D-7]`；任一侧 <3 条 → NULL；变化率 >+10% 为 `up`、<-10% 为 `down`，其余 `flat`（Decimal 精确比较）。
+- **快照与幂等**：每业务日写 global 1 行、product 全部 50 款各 1 行、cluster 每个活跃簇 1 行；`INSERT ... ON CONFLICT (scope, scope_id, snapshot_date) DO UPDATE SET metrics=EXCLUDED.metrics`，同日重跑行数不增；`task_run` 记 `metrics_snapshot`，异常回滚并标 `failed`。不调用任何 LLM、不写 `logs/llm_calls.jsonl`（K8）。
+- **首页排序（K7）**：`list_published_clusters` 仍强制 `status='published'`，排序改为 `gap_score DESC NULLS LAST, evidence_count DESC NULLS LAST, updated_at DESC, id ASC`。
+- **真实数据实测（2026-12-26，dev 库 10500 条）**：`metrics compute --json` 9.2s（task_run #26）：`data_cutoff=2026-12-22`，快照 4762 行（global 1 / product 50 / cluster 4711，全为草稿，归档 0），最高 gap 57.73，分档 极高 0 / 高 63 / 中 41 / 低 325 / 观察 4282；同日重跑 9.57s（task_run #27），仍 4762 行。global：近 30 日证据 4717、负面 2332、产品 50、样本不足产品 10；产品快照 40 款样本充足、10 款不足。纯 SQL `scripts/recheck_metrics.sql` 与快照逐项比对 5011 行、0 不一致。
+- **口径参数**：`config/metrics.yaml`（window_days=30、negative_max_rating=3、min_sample_evidence=30、volume_divisor=3.0、freshness_half_life_days=14.0、unresolved=1.0、trend_window_days=7、trend_min_side_count=3、trend_threshold=0.10、分档阈值 70/50/30/15、信号 A 10/3、B 5~9/2~3）。
+
 ---
 
 ## 3. 数据模型
@@ -401,7 +415,7 @@ gap_score   = round(100 * gap_raw, 2)
 
 ### 4.5 首页排序
 
-`ORDER BY gap_score DESC, evidence_count DESC, updated_at DESC`，仅取 `status='published'`。榜单缓存 300s。
+`ORDER BY gap_score DESC NULLS LAST, evidence_count DESC NULLS LAST, updated_at DESC, id ASC`，仅取 `status='published'`。榜单缓存 300s。
 
 ---
 
