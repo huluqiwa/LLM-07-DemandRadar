@@ -448,7 +448,7 @@ async def test_task_run_marked_failed_when_classify_raises(session, monkeypatch)
 def test_cli_themes_seed_list_classify(
     migrated_db: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """CLI：`themes seed` 灌 12 个初始主题；`list --json` 可读；`classify` 归类并可重跑。"""
+    """CLI：`themes seed` 灌 13 个初始主题；`list --json` 可读；`classify` 归类并可重跑。"""
     from app import cli
     from app.config import get_settings
     from app.db import get_session_factory, reset_engine
@@ -459,11 +459,11 @@ def test_cli_themes_seed_list_classify(
 
     assert cli.main(["themes", "seed"]) == 0
     seeded = json.loads(capsys.readouterr().out)
-    assert seeded == {"inserted": 12, "existing": 0}
+    assert seeded == {"inserted": 13, "existing": 0}
 
     assert cli.main(["themes", "list", "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)
-    assert len(listed) == 12 and listed[0]["priority"] == 90
+    assert len(listed) == 13 and listed[0]["priority"] == 90
 
     async def _prepare_evidence() -> None:
         async with get_session_factory()() as s:
@@ -496,6 +496,6 @@ def test_cli_themes_seed_list_classify(
 
     reset_engine()
     themes_n, theme_id, run_count = asyncio.run(_check())
-    assert themes_n == 12 and theme_id > 0 and run_count == 2
+    assert themes_n == 13 and theme_id > 0 and run_count == 2
     reset_engine()
     asyncio.run(_truncate(migrated_db))

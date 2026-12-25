@@ -231,14 +231,17 @@ def test_compiled_regex_has_ignorecase_flag() -> None:
 
 
 def test_seed_file_has_expected_themes() -> None:
-    """种子词表 12 个主题、code 唯一、priority 为整数；含 GWT-1 的 4 个关键词。"""
+    """种子词表 13 个主题（12 个具体抱怨 + 泛化差评兜底）、code 唯一；含 GWT-1 的 4 个关键词。"""
     cfg = load_theme_seed()
     codes = [t.code for t in cfg.themes]
-    assert len(codes) == 12 and len(set(codes)) == 12
+    assert len(codes) == 13 and len(set(codes)) == 13
     by_code = {t.code: t for t in cfg.themes}
     ads = by_code["ads_wall"]
     assert ads.name == "开屏广告与会员墙"
     assert {"开屏", "广告", "弹窗", "会员墙"} <= set(ads.keywords)
+    # 泛化差评主题优先级必须低于所有具体抱怨主题，避免抢走具体主题
+    rant = by_code["generic_rant"]
+    assert rant.priority < min(t.priority for t in cfg.themes if t.code != "generic_rant")
     for theme in cfg.themes:
         assert theme.keywords or theme.regex_patterns
     # 父级引用必须指向种子里的主题
