@@ -2,19 +2,35 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-26 · DR-021 + TD-030 已收口）
+## 1. 当前状态（2026-12-26 · DR-022 已完成并合并）
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：M2 第一个功能点 **DR-021 主题归类** 已完成并合并（PR #17，squash `8288436`）；**TD-030 已按 D11 关闭**（PR #19，squash `23c4746`，新增 `generic_rant` + 门槛口径改为差评子集）。下一步 **DR-022 簇生成**：设计简报已合并（PR #21，squash `c94203a`），待负责人确认 K1–K7 后编码 |
-| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行（12 具体抱怨 + `generic_rant`）；`evidence` 已归类 10500 条（命中 5501 / 未命中 4999）；`theme_candidate` `pending` 4999 / `resolved` 912；`task_run` 最新 #21 `classify_themes` success |
-| 技术债 | 30 条：TD-001~029 同前；**TD-030 已完成**（D11：差评子集未命中率 28.4% ≤ 30%，全量命中 52.4%） |
+| 当前阶段 | 阶段三 层 1：M2 第一点 DR-021 主题归类与 TD-030 已收口；**M2 第二点 DR-022 需求簇生成已完成并合并**（PR #23，squash `1b1f072`，含归簇/合并拆分/一句话候选/CLI/评估集）。下一步 **DR-023 指标与快照** |
+| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类命中 5501 / 未命中 4999（候选池 pending 4999 / resolved 912）；**`cluster` 草稿簇 4711 个（覆盖 5501 条证据，单条簇 4362，达标 19 个）**；`task_run` 最新 #25 `cluster_one_liners` success（第 2 个真实簇 3299 生成成功） |
+| 技术债 | 37 条：TD-001~030 同前；新增 TD-031~037（归簇保守碎片化、无语义核验、增量不重建、one_liner 需重跑、仅 OpenAI 兼容、日志无轮转、input_tokens 未采集）；TD-030 已完成 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / postcss 8.5.23；本地容器已按新依赖重建，7 容器 healthy |
-| 分支 | `main`（工作区干净；`feature/DR-021-theme-classification`、`feature/20261226-td-030-theme-gate`、`docs/DR-022-design-brief` 均已合并并删除） |
-| 最近 CI | PR #21 纯文档全绿（密钥扫描 / 变更范围识别 pass，前后端 skipping 属预期）→ squash 合并 `c94203a` → main 推送 CI（run 51818143432）success |
+| 分支 | `main`（工作区干净；`feature/20261226-DR-022-cluster-generation` 已合并并删除；下一步从最新 main 拉新分支） |
+| 最近 CI | PR #23 全绿（变更范围识别 / 密钥扫描 / 后端门禁 pass，前端门禁 skipping 属预期）→ squash 合并 `1b1f072` → main 推送 CI（run 51821841597）success；本地 161 passed + ruff/format/mypy 全绿 |
 | 一期交付 | **未上线**（层 3 未启动） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
+
+### 1.6 DR-022 做到哪了（2026-12-26）
+
+| 项 | 结果 |
+| --- | --- |
+| 归簇纯函数 | `backend/app/pipeline/clustering.py`：种子锚定贪心（只与簇锚点比、并列取早建簇、0.85 容差、不链式）；`is_threshold_met`；`build_rule_title` |
+| 配置 | `config/cluster.yaml`：`similarity_threshold=0.85`、`one_liner_min_evidence=5`、`one_liner_min_products=3`、`one_liner_max_evidence=8`、`one_liner_max_input_chars=800`、`one_liner_max_chars=60`、`llm_max_retries=1`、HTTP 重试 2 次退避、`llm_trace_path=logs/llm_calls.jsonl`；读取器 `pipeline/cluster_config.py` |
+| LLM / 护栏 | `backend/app/llm.py` OpenAI 兼容客户端（`.env` 的 `LLM_*`、超时 30s、退避重试、不泄露 key）；`pipeline/one_liner.py` 摘要截断（只送 `summary_60` ≤8 条/≤800 字）、单次占位替换、JSON/长度/HTML/`javascript:`/引用成员校验；`prompts/cluster_one_liner.md` |
+| 服务 / 仓储 | `services/clusters.py`：`generate_clusters`（增量、草稿态、统计、`task_run=cluster_generate`）、`merge_clusters`（草稿+同品类同主题，source archived，target version+1）、`split_cluster`（真子集新草稿，原簇 version+1，拆空归档）、`list_clusters`、`generate_one_liners`（达标簇、失败重试 1 次、留空降级、`task_run=cluster_one_liners`）；合并/拆分清空旧 `one_liner`。`repositories/clusters.py`：`MATERIALIZED` CTE 库内配对边 + `list_published_clusters` 仅 published |
+| CLI | `python -m app.cli clusters generate\|list [--status ...] [--json]\|merge <source> <target>\|split <id> --evidence 1,2\|one-liners [--limit N] [--cluster-id ID]`；合并/拆分业务校验失败退出码 2，一句话失败/降级退出码 1 |
+| 测试 | 161 passed（新增 55：纯函数 16 + LLM/解析 22 + 真库集成/业务场景/CLI 16 + compose 挂载 1）；ruff / format / mypy 全绿 |
+| 真实冒烟 | dev 库 `clusters generate` 14.93s（task_run #22）：scanned 10500、eligible 5501、groups 152、edges 4407、created_clusters 4711、assigned 5501；单条簇 4362、2 条 209、3 条 64、4 条 25、≥5 条 51（最大 38），达标 19 个；`clusters one-liners --cluster-id 9` 7.75s（task_run #23）generated=1、attempts=1、引用 8 个真实成员，`one_liner` = “用户普遍抱怨广告过多，且需付费去广告，体验差。”；第二簇 `--cluster-id 3299`（21 证据/4 产品）17.89s（task_run #25）generated=1、attempts=1，`one_liner` = “用户以“垃圾”等泛化情绪词宣泄不满，缺乏具体问题描述，难以定位改进点。”，`logs/llm_calls.jsonl` 保留真实记录（citation_ok=true） |
+| 评估集 | `evals/cluster_one_liner.jsonl`（21 黄金 + 4 对抗：提示词注入/伪造引用/无关要求/HTML）与 `evals/run_cluster_one_liner.py`（A4：格式引用 100%、语义 ≥85%，含 `--dry-run`）；本次仅 dry-run 通过，完整真实评估留 M2 收口 |
+| 关键坑 | ① 增量归簇只处理未入簇证据，改主题词重分类后旧草稿簇不会自动迁簇（TD-033），重建顺序：先清 `cluster_evidence`/`cluster` 再 `clusters generate`；② 合并/拆分后要重跑 `clusters one-liners`（旧候选被清空，TD-034）；③ 本地跑 CLI/测试时 `logs/llm_calls.jsonl` 可通过 `APP_RUNTIME_DIR` 指到临时目录避免污染仓库；④ 容器内 prompts 挂 `/prompts:ro`、logs 挂 `/app/logs` |
+| 新登记 TD | TD-031（碎片化：4362/4711 单条簇）、TD-032（0.85 无语义核验）、TD-033（增量不自动重建）、TD-034（one_liner 需重跑）、TD-035（仅 OpenAI 兼容）、TD-036（JSONL 无轮转）、TD-037（input_tokens 暂为 null） |
+| 下一步 | **DR-023 指标与快照**（先出设计简报） |
 
 ### 1.5 DR-021 做到哪了（2026-12-26）
 
@@ -177,13 +193,15 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 18. **CPU 嵌入慢**：bge-m3 在本机 CPU 形态实测 **8 条约 12s**（批量 ≤8 限制下 1000 条约 20 分钟，长文本更慢）。日批量上来后按 design §2.1 观察是否切 GPU profile；手工冒烟建议用 `evidence embed --limit 8/16`。
 19. **主题归类 10500 条约 62s**（单事务逐条 UPDATE/upsert，2026-12-26 实测）：`themes classify --limit 50` 可用于小批量冒烟；改词后需 `themes classify --all` 全量重算才能刷新已归类证据。
 20. **改 `config/themes.seed.yaml` 不会自动更新已 seed 的库**：`themes seed` 只插不改；dev 库需要手动清 `evidence.theme_id` + `theme_candidate` + `theme` 后重新 seed/classify（或等 DR-044 后台改词）。改词先跑 `pytest tests/test_theme_match_units.py` 过 GWT-5 撞字检查。
+21. **归簇增量与重建**：`clusters generate` 只处理未出现在 `cluster_evidence` 的证据；改完主题词重新 `themes classify --all` 后，旧草稿簇不会自动改主题/重建。需要重建时按顺序清 `cluster_evidence`/`cluster`（及其 `cluster_version`，当前未发布为空）再跑 `clusters generate`，并重跑 `clusters one-liners`。
+22. **LLM 冒烟/测试会写 `logs/llm_calls.jsonl`**：容器内自动挂到 `/app/logs`（宿主 `./logs`）；主机 pytest 或脚本可用环境变量 `APP_RUNTIME_DIR` 指向临时目录，避免把测试假调用混进真实观测日志。
 
 ## 6. 未处置技术债
 
-见 `docs/tech-debt.md`，共 30 条（TD-001~030）。DR-021 新增 TD-026~029（去向 DR-044 或 M2 收口）；**TD-030 已于 2026-12-26 按 D11 关闭**（新增 `generic_rant` + M2 门槛口径改为差评子集未命中率 ≤30%，实测 28.4%）。仍待关闭的 M2 收口项：TD-003/017/021/022/024/025/028 与 B3。
+见 `docs/tech-debt.md`，共 37 条（TD-001~037）。DR-022 新增 TD-031~037：TD-031 碎片化（已延后，DR-043 人工合并 + M2 收口复核分布）、TD-032 无语义核验（已延后，M2 收口抽检）、TD-033 增量不重建（已采纳，DR-044/DR-023 前处理）、TD-034 one_liner 需重跑（已采纳，DR-043/DR-023）、TD-035 仅 OpenAI 兼容（已延后，二期）、TD-036 JSONL 无轮转（已延后，层 3/DR-045）、TD-037 input_tokens 未采集（已延后，DR-045/M2 收口）。仍待关闭的 M2 收口项：TD-003/017/021/022/024/025/028/031/032/037 与 B3。
 
 ## 7. 下一步
 
-1. **M2 第二个功能点：DR-022 簇生成**——先出 `docs/design-briefs/DR-022.md` 设计简报（≥2 候选方案、TDD 清单、测试策略；A7 归簇阈值 0.85 + 同品类同主题必须首版落地），经负责人确认后再编码。
-2. 顺序：DR-022 簇生成 → DR-023 指标与快照；M2 收口前需关 TD-003/017/021/022/024/025/028 与外部输入 B3（告警渠道）。
+1. **M2 第三个功能点：DR-023 指标与快照**——先出 `docs/design-briefs/DR-023.md` 设计简报（缺口分/信号强度/趋势/日快照，数据→接口顺序），经负责人确认后再编码。
+2. 顺序：DR-023 指标与快照 → DR-024 竞品档案页 / DR-025 需求卡页 / …；M2 收口前需关 TD-003/017/021/022/024/025/028/031/032/037 与外部输入 B3（告警渠道），并跑 `evals/run_cluster_one_liner.py` 完整评估（A4）。
 3. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M2，层 3 前必须关闭。

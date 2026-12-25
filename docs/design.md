@@ -186,6 +186,17 @@ CLI：
 - 主题分布：`pricing_vip 1247 / ads_wall 1011 / generic_rant 912 / feature_gap 677 / crash_perf 403 / ui_ux 338 / customer_service 248 / login_account 174 / data_loss 144 / privacy_security 132 / notification 113 / update_bug 88 / search_content 14 / 未命中 4999`。
 - 未命中按星级：5 星 3106、1 星 1332、2 星 133、3 星 194、4 星 234。**差评子集（`rating ≤ 3`，共 5847 条）命中 4188 条（71.6%）、未命中 1659 条 = 28.4% ≤ 30%** ✅（M2 门槛口径）；全量未命中率 47.6% 中 3340 条为 4–5 星/无评分的好评或中性，按 D11 不设硬门槛。候选池现状：`pending 4999 / resolved 912`。TD-030 已关闭。
 
+### 2.6 需求簇生成：种子锚定贪心、合并拆分与一句话候选（DR-022 落盘）
+
+🟡 模块：`backend/app/pipeline/clustering.py`（纯函数：`assign_clusters` 种子锚定贪心、`is_threshold_met` 0.85 容差、`build_rule_title`）、`backend/app/pipeline/one_liner.py`（摘要拼装、单次占位替换、JSON/长度/HTML/引用成员校验）、`backend/app/llm.py`（`LLMClient` 协议 + OpenAI 兼容客户端 + JSONL trace）、`backend/app/repositories/clusters.py`（库内配对边、只读 `list_published_clusters`）、`backend/app/services/clusters.py`（`generate_clusters` / `merge_clusters` / `split_cluster` / `list_clusters` / `generate_one_liners`）、`backend/app/cli.py`（`clusters` 子命令）；配置 `config/cluster.yaml`（`similarity_threshold=0.85`、一句话门槛 5 证据/3 产品、送模型 ≤8 条/≤800 字、输出 ≤60 字、引用失败重试 1 次、HTTP 重试 2 次退避）；提示词 `prompts/cluster_one_liner.md`。
+
+- **归簇算法（K1，A7）**：只处理「已归类 `theme_id` 非空 + 有向量 + 产品有品类 + 未出现在任何 `cluster_evidence`」的证据；库内用 `MATERIALIZED` CTE 对同品类同主题、`a.id < b.id` 算余弦相似度（`1 - (a.embedding <=> b.embedding) <= 1 - 0.85 + 1e-9`），不在近似 HNSW 索引上做范围截断；Python 按证据 ID 升序，只与既有草稿簇的**锚点**（簇内最小证据 ID）比较，取相似度最高（并列取更早创建簇），没有达标边则新建簇。A~B、B~C 但 A!~C 时 C 不并入 A 簇，防单链桥接误合并。
+- **新建簇字段**：`status='draft'`、`version=0`、`one_liner=NULL`；`title` 用规则占位 `主题名｜品类名｜锚点摘要[:20]`；`evidence_count / product_count / coverage_start / coverage_end` 由成员证据 SQL 统计（`min/max(review_date)`）；`cluster_version` 不写（发布快照归 DR-043）。整批单事务，写 `task_run(cluster_generate, source=cluster_engine)`，失败回滚并标 `failed`。
+- **合并 / 拆分（K2/K7）**：仅 `draft` 且同品类同主题的合并；`source` 证据改挂 `target`（冲突去重）、`source` 归档并重算为 0、`target.version += 1` 并重算统计；拆分要求证据 ID 为非空真子集，新建同组 `draft` 簇（`version=0`），原簇 `version += 1` 并重算统计（拆空则归档）。**合并/拆分都会清空涉及簇的 `one_liner`**，避免成员变化后旧候选引用过时证据，需重跑 `clusters one-liners`（TD-034）。不提供 HTTP 写接口，路由与鉴权归 DR-041/DR-043。
+- **一句话候选（K3–K5）**：只对 `status='draft' AND one_liner IS NULL AND evidence_count>=5 AND product_count>=3` 的簇调用模型；只取成员 `summary_60` 前 ≤8 条、总长 ≤800 字送入模板（不送 `body`）；模型/温度/超时取 `.env` 的 `LLM_*`，输出必须是 `{"one_liner": "≤60字", "evidence_ids": [真实成员整数ID...]}`；服务端校验 JSON、长度、HTML/`javascript:`、引用 ID 必须为本簇真实成员，失败重试 1 次（`llm_max_retries`），仍失败保持 `NULL`，不阻塞任务；每次尝试追加一行 `logs/llm_calls.jsonl`（trace_id/model/prompt_version/cluster_id/input_tokens/output 截断/latency_ms/citation_ok/attempt/error，不含密钥）。
+- **前台隔离（GWT-3）**：`list_published_clusters` 强制 `WHERE status='published'`；本点无任何前台接口，草稿与归档不会返回；DR-031~033 直接复用该入口，禁止另写查询。
+- **真实数据实测**（2026-12-26，dev 库 10500 条，容器内）：`clusters generate` 14.93s（task_run #22）：eligible 5501、groups 152、edges 4407、草稿簇 4711、assigned 5501（跳过未归类 4999、无向量 0、无品类 0）；簇规模：单条 4362、2 条 209、3 条 64、4 条 25、≥5 条 51，最大 38、均值 1.17；达标（≥5 证据且≥3 产品）19 个。`clusters one-liners --cluster-id 9` 7.75s（task_run #23）：generated=1、attempts=1，引用 8 个真实成员，`one_liner` 写入草稿簇。评估集 `evals/cluster_one_liner.jsonl`（21 黄金 + 4 对抗）与脚本 `evals/run_cluster_one_liner.py` 已就绪，`--dry-run` 通过，完整真实评估留 M2 收口（A4：格式引用 100%、语义 ≥85%）。
+
 ---
 
 ## 3. 数据模型
