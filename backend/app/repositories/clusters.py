@@ -168,10 +168,18 @@ async def fetch_pair_edges(session: AsyncSession, threshold: float) -> list[Pair
 
 
 async def list_published_clusters(session: AsyncSession) -> list[Cluster]:
-    """前台只读入口：只返回 `status='published'` 的簇（草稿/归档永不出现）。"""
+    """前台只读入口：只返回 `status='published'` 的簇（草稿/归档永不出现）。
+
+    排序口径（design.md §4.5）：gap_score DESC → evidence_count DESC → updated_at DESC → id ASC。
+    """
     stmt = (
         select(Cluster)
         .where(Cluster.status == "published")
-        .order_by(Cluster.gap_score.desc().nulls_last(), Cluster.id.asc())
+        .order_by(
+            Cluster.gap_score.desc().nulls_last(),
+            Cluster.evidence_count.desc().nulls_last(),
+            Cluster.updated_at.desc(),
+            Cluster.id.asc(),
+        )
     )
     return list((await session.execute(stmt)).scalars().all())
