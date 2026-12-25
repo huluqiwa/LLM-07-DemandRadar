@@ -6,12 +6,12 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：M2 第一个功能点 **DR-021 主题归类** 已完成并合并（PR #17，squash `8288436`）；**TD-030 已按 D11 关闭**（PR #19，新增 `generic_rant` + 门槛口径改为差评子集）。下一步 **DR-022 簇生成**（设计简报先行） |
+| 当前阶段 | 阶段三 层 1：M2 第一个功能点 **DR-021 主题归类** 已完成并合并（PR #17，squash `8288436`）；**TD-030 已按 D11 关闭**（PR #19，squash `23c4746`，新增 `generic_rant` + 门槛口径改为差评子集）。下一步 **DR-022 簇生成**（设计简报先行） |
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行（12 具体抱怨 + `generic_rant`）；`evidence` 已归类 10500 条（命中 5501 / 未命中 4999）；`theme_candidate` `pending` 4999 / `resolved` 912；`task_run` 最新 #21 `classify_themes` success |
 | 技术债 | 30 条：TD-001~029 同前；**TD-030 已完成**（D11：差评子集未命中率 28.4% ≤ 30%，全量命中 52.4%） |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / postcss 8.5.23；本地容器已按新依赖重建，7 容器 healthy |
-| 分支 | `feature/20261226-td-030-theme-gate` → PR #19（合并后删除，main 回干净） |
-| 最近 CI | PR #19 见 GitHub；main 最近推送 CI（run 51815595909）success |
+| 分支 | `main`（工作区干净；`feature/DR-021-theme-classification`、`feature/20261226-td-030-theme-gate` 均已合并并删除） |
+| 最近 CI | PR #19 全绿（变更范围识别 / 密钥扫描 / 后端门禁 pass，前端门禁 skipping 属预期）→ squash 合并 `23c4746` → main 推送 CI（run 51817111916）success |
 | 一期交付 | **未上线**（层 3 未启动） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
