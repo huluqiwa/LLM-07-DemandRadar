@@ -2,19 +2,32 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-26 · DR-022 已完成并合并）
+## 1. 当前状态（2026-12-26 · DR-023 已完成并合并）
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：M2 第一点 DR-021 主题归类与 TD-030 已收口；**M2 第二点 DR-022 需求簇生成已完成并合并**（PR #23，squash `1b1f072`，含归簇/合并拆分/一句话候选/CLI/评估集）。下一步 **DR-023 指标与快照** |
-| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类命中 5501 / 未命中 4999（候选池 pending 4999 / resolved 912）；**`cluster` 草稿簇 4711 个（覆盖 5501 条证据，单条簇 4362，达标 19 个）**；`task_run` 最新 #25 `cluster_one_liners` success（第 2 个真实簇 3299 生成成功） |
-| 技术债 | 37 条：TD-001~030 同前；新增 TD-031~037（归簇保守碎片化、无语义核验、增量不重建、one_liner 需重跑、仅 OpenAI 兼容、日志无轮转、input_tokens 未采集）；TD-030 已完成 |
+| 当前阶段 | 阶段三 层 1：M2 三个功能点 DR-021 / DR-022 / **DR-023 指标与每日快照** 全部完成并合并（PR #26，squash `1503344`）。下一步 **M2 里程碑收口（层 2）**，不直接进入 M3 |
+| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类命中 5501 / 未命中 4999（候选池 pending 4999 / resolved 912）；`cluster` 草稿簇 4711 个（0 published，单条簇 4362，达标 19 个）；**`snapshot` 4762 行（global 1 / product 50 / cluster 4711，snapshot_date=2026-12-22）**；`task_run` 最新 #27 `metrics_snapshot` success（#26 为同日首跑，幂等） |
+| 技术债 | 43 条：TD-001~037 同前；新增 TD-038~043（快照不补历史、产品×主题存 JSONB、簇级加权二次舍入、草稿也写快照且不清理、样本不足只打标、复算 SQL 参数写死）；TD-030 已完成 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / postcss 8.5.23；本地容器已按新依赖重建，7 容器 healthy |
-| 分支 | `main`（工作区干净；`feature/20261226-DR-022-cluster-generation` 已合并并删除；下一步从最新 main 拉新分支） |
-| 最近 CI | PR #23 全绿（变更范围识别 / 密钥扫描 / 后端门禁 pass，前端门禁 skipping 属预期）→ squash 合并 `1b1f072` → main 推送 CI（run 51821841597）success；本地 161 passed + ruff/format/mypy 全绿 |
+| 分支 | `main`（DR-023 功能分支 `feature/20261226-DR-023-metrics-snapshot` 已 squash 合并并删除；文档收口分支 `docs/DR-023-closeout` 待提纯文档 PR） |
+| 最近 CI | PR #26 全绿（变更范围识别 / 密钥扫描 / 后端门禁 pass，前端门禁 skipping 属预期）→ squash 合并 `1503344` → main 推送 CI（run 51826500120）success；本地 199 passed + ruff/format/mypy 全绿 |
 | 一期交付 | **未上线**（层 3 未启动） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
+
+### 1.7 DR-023 做到哪了（2026-12-26）
+
+| 项 | 结果 |
+| --- | --- |
+| 配置 / 纯函数 | `config/metrics.yaml` + `pipeline/metrics_config.py`（强类型校验）；`pipeline/metrics.py`：`round_half_up`、`compute_gap_components`、`assign_gap_grade`、`compute_signal_level`、`compute_trend`、`compute_cluster_gap` |
+| 仓储 / 服务 | `repositories/metrics.py`（窗口聚合 + `ON CONFLICT (scope, scope_id, snapshot_date)` upsert）；`services/metrics.py::compute_metrics`（业务日 `data_cutoff=max(evidence.review_date)`，只算活跃簇，写 product/global/cluster 快照并回写 cluster 指标，归档跳过，不更新 `updated_at`，task_run `metrics_snapshot`） |
+| CLI / 排序 / 复算 | `python -m app.cli metrics compute [--json]`；`list_published_clusters` 排序改为 `gap_score DESC NULLS LAST, evidence_count DESC NULLS LAST, updated_at DESC, id ASC`；`scripts/recheck_metrics.sql` 纯 SQL 独立复算（当前参数写死默认值，TD-043） |
+| 测试 | 全量 199 passed（新增 38：纯函数 29 + 真库集成/业务场景/CLI 9）；ruff / format / mypy 全绿；GWT-1~5 + 空库 noop + 异常回滚 + 排序/草稿归档排除 |
+| 真实冒烟 | dev 库 10500 条：`metrics compute --json` 9.2s（task_run #26）→ `data_cutoff=2026-12-22`、快照 4762 行（global 1 / product 50 / cluster 4711 全草稿 / 归档 0）、最高 57.73、分档 极高 0 / 高 63 / 中 41 / 低 325 / 观察 4282；同日重跑 9.57s（#27）仍 4762 行；global 近 30 日证据 4717、负面 2332、样本不足产品 10；SQL 复算与快照比对 5011 行 0 不一致 |
+| 关键坑 / 偏差 | ① 简报中 `log10(21)/3=0.440686` 是笔误，实际 `0.440740`（GWT-1 最终仍 8.81）；② `_build_product_snapshot` 实现时未使用 `product_id` 参数已移除，简报列的 `fetch_snapshots` 未被服务使用因此未实现（无死代码）；③ 服务额外同步 cluster 的 `evidence_count/product_count/coverage_start/coverage_end` 但不改 `updated_at`；④ `grade_counts` 只统计活跃簇；⑤ 测试新增 38（简报预估约 55 为上限估算）；⑥ 真实低档 325（预演 326，因预演脚本未覆盖无分/零分细节） |
+| 新登记 TD | TD-038 快照不补历史 / TD-039 产品×主题存 JSONB / TD-040 簇级加权二次舍入 / TD-041 草稿也写快照且不清理 / TD-042 样本不足只打标待前台消费 / TD-043 复算 SQL 参数写死默认值 |
+| 下一步 | **M2 里程碑收口（层 2）**：见 §7；不要把本点合并当成上线（一期仍未上线） |
 
 ### 1.6 DR-022 做到哪了（2026-12-26）
 
@@ -202,6 +215,12 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 
 ## 7. 下一步
 
-1. **M2 第三个功能点：DR-023 指标与快照**——先出 `docs/design-briefs/DR-023.md` 设计简报（缺口分/信号强度/趋势/日快照，数据→接口顺序），经负责人确认后再编码。
-2. 顺序：DR-023 指标与快照 → DR-024 竞品档案页 / DR-025 需求卡页 / …；M2 收口前需关 TD-003/017/021/022/024/025/028/031/032/037 与外部输入 B3（告警渠道），并跑 `evals/run_cluster_one_liner.py` 完整评估（A4）。
-3. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M2，层 3 前必须关闭。
+1. **M2 里程碑收口（层 2，不部署、不上线）**：DR-021 / DR-022 / DR-023 三个功能点代码与文档已完成；按 AGENTS 8.5 逐项核对里程碑条件并产出 `docs/milestone-M2-closure.md`。当前已知差距：
+   - 至少 30 个已发布簇（当前 cluster 4711 全为 draft、published=0；达标 ≥5 证据且 ≥3 产品仅 19 个）——需负责人拍板：是否用现有 CLI 合并/人工审核发布，还是放宽/调整 M2 收口口径；后台审核发布（DR-043）排在 M4；
+   - “反证”字段至少 10 个簇有内容：当前无字段/能力，需负责人拍板如何补齐；
+   - 缺口分分布直方图：已实测 极高 0 / 高 63 / 中 41 / 低 325 / 观察 4282（极高档 ≤ 10 ✅），收口时形成报告留档；
+   - `evals/run_cluster_one_liner.py` 完整真实评估（非 dry-run，A4：格式引用 100%、语义 ≥85%）；
+   - 逐条评审并处置技术债（含 TD-003/017/021/022/024/025/028/031/032/037/038/040/043）与外部输入 B3（告警渠道，M2 收口前必须关闭）；
+   - 文档一致性核对（requirements/spec/design/milestone/handoff/README）。
+2. **M2 收口经负责人确认后**再进入 M3 首项 DR-031 榜单首页；M3 顺序 DR-031 → DR-032 → DR-033 → DR-034。
+3. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M2，层 3 前必须关闭；B3（告警接收渠道）阻塞 M2 收口。
