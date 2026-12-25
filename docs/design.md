@@ -157,6 +157,34 @@ CLI：
 - **坏 payload**：缺时间/正文或时间非法的 `raw_review` 计 `skipped` 并写 warning 日志，不中断整批、不删除原始行（因此每次 normalize 都会被重扫，TD-021）。
 - **实测**（2026-12-24，容器内）：1000 条 `raw_review` → normalize 全量新建 1000 条（0 合并 / 0 跳过）；真实 bge-m3 嵌入 8 条约 12s（CPU 形态，1000 条约 20 分钟）；把 `BGE_M3_ENDPOINT` 指到不可用地址 → `degraded`、退出码 1、嵌入列仍为 NULL。
 
+### 2.5 主题归类：规则匹配与候选池（DR-021 落盘）
+
+🟡 模块：`backend/app/pipeline/theme_match.py`（纯函数：NFKC+casefold 归一、关键词子串、正则 `search(IGNORECASE)`、仲裁、审计结构）、`backend/app/pipeline/theme_config.py`（读 `config/themes.seed.yaml`，只供 `themes seed`）、`backend/app/services/themes.py`（`seed_themes` / `list_themes` / `classify_pending`）、`backend/app/cli.py`（`themes` 子命令）。不调模型、不调外部服务。
+
+- **词表唯一真相**：运行期只读数据库 `theme` 表（`is_active=true`），每次 `classify_pending` 现查，无进程级缓存，改库后下一次归类立即生效（GWT-3）。`config/themes.seed.yaml` 只用于首次灌库（`themes seed` 按 `code` 只插不覆盖，GWT-5 静态测试扫描 `backend/app/**/*.py` 断言无任何种子关键词字面量）。词族改动/试跑/审计归 DR-044。
+- **归一**：`unicodedata.normalize("NFKC", text).casefold()`，对 `evidence.body` 全文（≤1000 字）匹配；关键词同样归一后做子串判断；正则按原模式 `re.IGNORECASE` 编译（非法正则跳过并写 warning，不中断整批）。
+- **仲裁（GWT-2）**：先按 `priority` 降序 → 命中条数（关键词+正则条数）降序 → `theme_id` 升序。所有命中的主题都写进 `evidence.theme_audit`：`{"winner": code|null, "matched": [{"code","priority","hits":["keyword:…","regex:…"]}]}`，落选者即 `matched[1:]`。
+- **未命中（GWT-4）**：`theme_id=NULL`、`theme_audit={"winner": null, "matched": []}`，写 `theme_candidate`（`status='pending'`，`snippet` 取 `summary_60` 截 ≤60 字，不存全文）；**不建"其他"兜底主题**。空正文直接判未命中。树形 `parent_id` 不做上卷（留给 DR-023/前台聚合）。
+- **数据变更（迁移 0002）**：`evidence` 加 `theme_classified_at TIMESTAMPTZ`（NULL = 待归类）与 `theme_audit JSONB`，加部分索引 `idx_evidence_unclassified (id) WHERE theme_classified_at IS NULL`；新表 `theme_candidate`（`evidence_id` 唯一、`product_id`、`snippet`、`status ∈ pending/resolved/ignored`、`resolved_theme_id`、`created_at/updated_at`）及索引 `(status, created_at DESC)`、`(product_id)`。
+- **候选池状态**：同一证据重复未命中用 `ON CONFLICT (evidence_id)` 刷新 snippet、`updated_at`，不重复插入（`candidates_added` 只计首次新增）；已 `pending` 的证据之后命中主题 → 改 `resolved` + `resolved_theme_id`；运营标 `ignored` 的保持 `ignored` 不被改写；`--all` 重算时原先 `resolved` 又不再命中的候选回到 `pending` 并清 `resolved_theme_id`。
+- **幂等**：待归类集合 = `theme_classified_at IS NULL`（按 id 升序，可 `--limit`）；`--all`（`reclassify=True`）无视标记全量重算，结果覆盖 `theme_id/theme_audit/theme_classified_at`。整批在一个事务内，异常回滚改动并把 `task_run` 标 `failed` 后上抛。
+
+CLI：
+
+| 命令 | 作用 | 退出码 |
+| --- | --- | --- |
+| `python -m app.cli themes seed` | `config/themes.seed.yaml` 初始词表幂等灌库（只插不改，未知 `parent_code` 报错） | 0 |
+| `python -m app.cli themes list [--json]` | 列出库里主题（priority 降序、id 升序） | 0 |
+| `python -m app.cli themes classify [--limit N] [--all]` | 归类待归类证据；`--all` 全量重算（改词后用） | 0 / 1 |
+
+`task_run`：`task_name='classify_themes'`、`source='theme_rules'`、`added_count`=本次命中数、`error_message` 存 `{"scanned","matched","unmatched","candidates_added","candidates_resolved","reclassify"}`（成功）或 `interrupted: …`（失败）。
+
+**实测**（2026-12-26，dev 库 10500 条，容器内）：
+
+- `themes seed` → 12 主题；`themes classify --all`（task_run #20）耗时 62.4s，`scanned=10500, matched=4589 (43.7%), unmatched=5911 (56.3%), candidates_added=5911`。
+- 主题分布：`pricing_vip 1247 / ads_wall 1011 / feature_gap 677 / crash_perf 403 / ui_ux 338 / customer_service 248 / login_account 174 / data_loss 144 / privacy_security 132 / notification 113 / update_bug 88 / search_content 14 / 未命中 5911`。
+- 未命中按星级：5 星 3149（以好评为主，如"好用""不错""方便"）、1 星 2148（泛化情绪宣泄，如"垃圾""滚"）、2 星 165、3 星 208、4 星 241。差评子集（`rating ≤ 3`，共 5847 条）中命中 3326 条 = 56.9%，未命中率 43.1%。**未命中率仍高于 M2 收口门槛 30%**（初版词表 29.3% 命中，扩词后 43.7% 命中；扩 12 主题关键词仍无法靠关键词把全量未命中压到 30%，因未命中 53% 是好评），登记 TD-030 待负责人拍板口径/泛化主题/继续补词，M2 收口前关闭。
+
 ---
 
 ## 3. 数据模型
@@ -173,6 +201,7 @@ CLI：
 | `evidence` | 清洗后的可引用证据 | `dedup_hash` 唯一 |
 | `suggest_term` | 搜索联想词原始记录 | `(source, term, seed, fetched_date)` 唯一 |
 | `theme` | 抱怨主题（树形） | `code` 唯一 |
+| `theme_candidate` | 未命中主题的证据候选池（DR-021） | `evidence_id` 唯一；`status ∈ pending/resolved/ignored` |
 | `cluster` | 需求簇（前台展示对象） | `status` + `version` |
 | `cluster_evidence` | 簇与证据多对多 | 复合主键 |
 | `cluster_version` | 已发布簇的历史快照 | `(cluster_id, version)` 唯一 |
