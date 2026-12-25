@@ -18,6 +18,7 @@
     python -m app.cli clusters merge <source_id> <target_id>
     python -m app.cli clusters split <cluster_id> --evidence 1,2
     python -m app.cli clusters one-liners [--limit N] [--cluster-id ID]
+    python -m app.cli metrics compute [--json]
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ from app.services.clusters import (
 )
 from app.services.collection import collect_appstore_reviews
 from app.services.evidence import embed_pending, normalize_pending
+from app.services.metrics import compute_metrics
 from app.services.products import (
     add_product,
     list_products,
@@ -131,6 +133,13 @@ def build_parser() -> argparse.ArgumentParser:
     cl_one = cl_sub.add_parser("one-liners", help="为达标草稿簇生成一句话定义候选")
     cl_one.add_argument("--limit", type=int, default=None, help="本次最多处理多少个达标簇")
     cl_one.add_argument("--cluster-id", type=int, default=None, help="只处理指定簇 ID")
+
+    metrics = sub.add_parser("metrics", help="指标与每日快照（DR-023）")
+    m_sub = metrics.add_subparsers(dest="metrics_command", required=True)
+    m_compute = m_sub.add_parser("compute", help="计算产品/簇指标并 upsert 每日快照（不调用模型）")
+    m_compute.add_argument(
+        "--json", action="store_true", dest="as_json", help="输出 JSON 摘要（默认即为 JSON）"
+    )
     return parser
 
 
@@ -361,6 +370,21 @@ async def _cmd_clusters(args: argparse.Namespace) -> int:
     return 0 if one_summary.status == "success" else 1
 
 
+async def _cmd_metrics(args: argparse.Namespace) -> int:
+    """执行 metrics compute：成功打印 JSON 摘要并退出 0，失败退出 1。"""
+    factory = get_session_factory()
+    if args.metrics_command == "compute":
+        try:
+            async with factory() as session:
+                summary = await compute_metrics(session)
+        except Exception as exc:  # noqa: BLE001 - CLI 统一兜底为非零退出码
+            print(f"错误: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps(asdict(summary), ensure_ascii=False, default=str))
+        return 0 if summary.status == "success" else 1
+    return 1
+
+
 async def _dispatch(args: argparse.Namespace) -> int:
     """按子命令分发，结束时释放数据库引擎。"""
     try:
@@ -372,6 +396,8 @@ async def _dispatch(args: argparse.Namespace) -> int:
             return await _cmd_themes(args)
         if args.command == "clusters":
             return await _cmd_clusters(args)
+        if args.command == "metrics":
+            return await _cmd_metrics(args)
         return await _cmd_collect(args)
     finally:
         await get_engine().dispose()
