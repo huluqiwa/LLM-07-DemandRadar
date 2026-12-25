@@ -195,7 +195,7 @@ CLI：
 - **合并 / 拆分（K2/K7）**：仅 `draft` 且同品类同主题的合并；`source` 证据改挂 `target`（冲突去重）、`source` 归档并重算为 0、`target.version += 1` 并重算统计；拆分要求证据 ID 为非空真子集，新建同组 `draft` 簇（`version=0`），原簇 `version += 1` 并重算统计（拆空则归档）。**合并/拆分都会清空涉及簇的 `one_liner`**，避免成员变化后旧候选引用过时证据，需重跑 `clusters one-liners`（TD-034）。不提供 HTTP 写接口，路由与鉴权归 DR-041/DR-043。
 - **一句话候选（K3–K5）**：只对 `status='draft' AND one_liner IS NULL AND evidence_count>=5 AND product_count>=3` 的簇调用模型；只取成员 `summary_60` 前 ≤8 条、总长 ≤800 字送入模板（不送 `body`）；模型/温度/超时取 `.env` 的 `LLM_*`，输出必须是 `{"one_liner": "≤60字", "evidence_ids": [真实成员整数ID...]}`；服务端校验 JSON、长度、HTML/`javascript:`、引用 ID 必须为本簇真实成员，失败重试 1 次（`llm_max_retries`），仍失败保持 `NULL`，不阻塞任务；每次尝试追加一行 `logs/llm_calls.jsonl`（trace_id/model/prompt_version/cluster_id/input_tokens/output 截断/latency_ms/citation_ok/attempt/error，不含密钥）。
 - **前台隔离（GWT-3）**：`list_published_clusters` 强制 `WHERE status='published'`；本点无任何前台接口，草稿与归档不会返回；DR-031~033 直接复用该入口，禁止另写查询。
-- **真实数据实测**（2026-12-26，dev 库 10500 条，容器内）：`clusters generate` 14.93s（task_run #22）：eligible 5501、groups 152、edges 4407、草稿簇 4711、assigned 5501（跳过未归类 4999、无向量 0、无品类 0）；簇规模：单条 4362、2 条 209、3 条 64、4 条 25、≥5 条 51，最大 38、均值 1.17；达标（≥5 证据且≥3 产品）19 个。`clusters one-liners --cluster-id 9` 7.75s（task_run #23）：generated=1、attempts=1，引用 8 个真实成员，`one_liner` 写入草稿簇。评估集 `evals/cluster_one_liner.jsonl`（21 黄金 + 4 对抗）与脚本 `evals/run_cluster_one_liner.py` 已就绪，`--dry-run` 通过，完整真实评估留 M2 收口（A4：格式引用 100%、语义 ≥85%）。
+- **真实数据实测**（2026-12-26，dev 库 10500 条，容器内）：`clusters generate` 14.93s（task_run #22）：eligible 5501、groups 152、edges 4407、草稿簇 4711、assigned 5501（跳过未归类 4999、无向量 0、无品类 0）；簇规模：单条 4362、2 条 209、3 条 64、4 条 25、≥5 条 51，最大 38、均值 1.17；达标（≥5 证据且≥3 产品）19 个。`clusters one-liners --cluster-id 9` 7.75s（task_run #23）：generated=1、attempts=1，引用 8 个真实成员，`one_liner` 写入草稿簇。评估集 `evals/cluster_one_liner.jsonl`（21 黄金 + 4 对抗）与脚本 `evals/run_cluster_one_liner.py` 已就绪，`--dry-run` 通过；完整真实评估已在 M2 收口完成（格式 100%、语义 90.48%、对抗 100%，见 `docs/milestone-M2-closure.md` §4）。
 
 
 ### 2.7 指标计算与每日快照（DR-023 落盘）
@@ -208,8 +208,20 @@ CLI：
 - **信号与趋势（K4）**：A：证据 ≥10 且产品 ≥3；B：5–9 条且 2–3 个产品；其余 C（按 design §4.3 字面口径，10 条/2 产品落 C）。趋势只数簇内成员：近 7 日 `[D-6, D]` 对比前 7 日 `[D-13, D-7]`；任一侧 <3 条 → NULL；变化率 >+10% 为 `up`、<-10% 为 `down`，其余 `flat`（Decimal 精确比较）。
 - **快照与幂等**：每业务日写 global 1 行、product 全部 50 款各 1 行、cluster 每个活跃簇 1 行；`INSERT ... ON CONFLICT (scope, scope_id, snapshot_date) DO UPDATE SET metrics=EXCLUDED.metrics`，同日重跑行数不增；`task_run` 记 `metrics_snapshot`，异常回滚并标 `failed`。不调用任何 LLM、不写 `logs/llm_calls.jsonl`（K8）。
 - **首页排序（K7）**：`list_published_clusters` 仍强制 `status='published'`，排序改为 `gap_score DESC NULLS LAST, evidence_count DESC NULLS LAST, updated_at DESC, id ASC`。
-- **真实数据实测（2026-12-26，dev 库 10500 条）**：`metrics compute --json` 9.2s（task_run #26）：`data_cutoff=2026-12-22`，快照 4762 行（global 1 / product 50 / cluster 4711，全为草稿，归档 0），最高 gap 57.73，分档 极高 0 / 高 63 / 中 41 / 低 325 / 观察 4282；同日重跑 9.57s（task_run #27），仍 4762 行。global：近 30 日证据 4717、负面 2332、产品 50、样本不足产品 10；产品快照 40 款样本充足、10 款不足。纯 SQL `scripts/recheck_metrics.sql` 与快照逐项比对 5011 行、0 不一致。
+- **真实数据实测（2026-12-26，dev 库 10500 条）**：`metrics compute --json` 9.2s（task_run #26）：`data_cutoff=2026-12-22`，快照 4762 行（global 1 / product 50 / cluster 4711，全为草稿，归档 0），最高 gap 57.73，分档 极高 0 / 高 63 / 中 41 / 低 325 / 观察 4282；同日重跑 9.57s（task_run #27），仍 4762 行。global：近 30 日证据 4717、负面 2332、产品 50、样本不足产品 10；产品快照 40 款样本充足、10 款不足。纯 SQL `scripts/recheck_metrics.sql` 与快照逐项比对 5011 行、0 不一致（M2 收口合并归档 + 发布后重跑：SQL 5000 行 = product×theme 300 + 活跃簇 4700，0 不一致，见 `docs/milestone-M2-closure.md` §2）。
 - **口径参数**：`config/metrics.yaml`（window_days=30、negative_max_rating=3、min_sample_evidence=30、volume_divisor=3.0、freshness_half_life_days=14.0、unresolved=1.0、trend_window_days=7、trend_min_side_count=3、trend_threshold=0.10、分档阈值 70/50/30/15、信号 A 10/3、B 5~9/2~3）。
+
+### 2.8 M2 收口审核工具：最小发布与反证填写（PR #30 落盘）
+
+🟡 模块：`backend/app/services/cluster_review.py`（`clean_counter_evidence`、`collect_publish_blockers`、`build_cluster_snapshot`、`resolve_operator_admin`、`publish_clusters`、`set_counter_evidence`；异常 `ClusterReviewError` 退出码 2、`OperatorConfigError` 退出码 1）、`cli.py`（`clusters set-counter-evidence` / `clusters publish [--dry-run]`）、`config/cluster.yaml`（`publish_min_evidence=5`、`publish_min_products=3`、`publish_batch_max=100`、`counter_evidence_max_chars=200`）、`backend/pyproject.toml` + `uv.lock`（`bcrypt==4.2.1`）。
+
+- **定位（K1）**：按负责人确认只做 M2 收口最小 CLI，不冒充 DR-043；后台审核页面、HTTP 接口、角色鉴权、重新发布/归档归 DR-043 / DR-041（TD-044 / TD-047）。
+- **发布门禁**：服务端以 `cluster_evidence JOIN evidence` 实时统计证据数与产品数，不信任缓存列；必须 `status='draft'`、证据 ≥5、产品 ≥3、显式 ID 列表、整批单事务；任一失败整批不写，退出码 2；`--dry-run` 不写库、不建管理员，仍逐 ID 返回通过/失败原因。
+- **发布写入（K5）**：同事务更新 `cluster.status='published'`、`version += 1`（合并后首次发布为 v2 或草稿首次发布为 v1）、`published_by/published_at`，写一条 `cluster_version` 整行 JSON 快照（含 `counter_evidence`、真实计数、日期/Decimal 字符串化）；`task_run` 记 `cluster_publish`。不新增表、不新增迁移。
+- **反证编辑（K3/K5）**：仅 `draft` 可写；清洗首尾空白后非空且 ≤200 字、拒绝控制字符；已发布/归档簇拒绝；同值幂等不新增审计；不修改 `updated_at`；每次实际写入一条 `task_run`（`cluster_counter_evidence`，source=`manual_cli`），详情只存 `cluster_id/operator_email/text_sha256/text_length`，不存全文。
+- **操作人引导（K2）**：从 `.env` 的 `ADMIN_EMAIL` 解析；缺失同邮箱用户时用 `.env` 的 `ADMIN_INIT_PASSWORD` 以 bcrypt cost 12 创建一次启用 admin；已停用或非 admin 账号拒绝；不自动启用/提权已有用户；密码/连接串不落日志与异常。
+- **真实收口结果（2026-12-26，dev 库）**：11 组合并 → `metrics compute`（task_run #28，活跃簇 4700 快照 upserted 4751，归档跳过 11）→ 12 条反证（task_run #29–#40）→ `--dry-run` 30/30 ready → 正式发布 30/30（`cluster_version` 30，11 个 v2 / 19 个 v1）；`cluster` = draft 4670 + published 30 + archived 11；前台只读入口 `list_published_clusters` 返回 30。测试新增 27（全量 226 passed）；完整证据见 `docs/milestone-M2-closure.md`。
+- **已知边界**：前台暂未消费 `cluster_version`（TD-045），反证审计写 `task_run`（TD-046）；归档簇旧快照仍留在 `snapshot` 表（TD-041）。
 
 ---
 
@@ -349,7 +361,7 @@ CREATE INDEX idx_cluster_title_trgm ON cluster USING gin (title gin_trgm_ops);
 
 🔴 **采集目录的真相在库，不在文件**：`category` 与 `product` 表是唯一运行时数据源；`config/products.seed.yaml` 只是首次初始化（`uv run python -m app.cli products seed`）与灾后重建用的种子，运行期任何代码路径都不得回读该文件。增删与停用走 DR-047 后台或 CLI，二者共用同一个 service；每次变更写审计。这一条同时是 §10 配置分层与 §5.4 配置化的落点——"今天要采哪 47 款"属于业务数据，不属于代码。
 
-🟡 `cluster_version` 存发布瞬间的整行 JSON 快照，用于"前台读已发布版本、后台改草稿"的双态隔离；前台查询只读 `status='published'` 且 `version` 最新的快照。
+🟡 `cluster_version` 存发布瞬间的整行 JSON 快照，用于"前台读已发布版本、后台改草稿"的双态隔离；前台查询只读 `status='published'` 且 `version` 最新的快照。M2 收口最小 CLI 只写入快照，前台尚未切换到读版本快照，消费切换归 DR-043 / DR-031~033（TD-045）。
 
 🟡 `evidence.body` 与 `summary_60` 分离：原文入库供检索与重算，展示层只允许渲染 `summary_60`，这是 3.6 红线在数据层的落点，不允许前端绕过。
 
@@ -538,7 +550,9 @@ gap_score   = round(100 * gap_raw, 2)
   8. write_daily_log      更新日志（数据截止日、各源新增、新建/发布簇数）
 ```
 
-🟡 五任务串行（2、3 可并行但串行更省内存），预计 40 分钟内跑完；每步写 `task_run`，失败按源熔断（连续 3 次告警），断点续跑依赖 `task_state.cursor`。
+🟡 五任务串行（2、3 可并行但串行更省内存），原经验预算 40 分钟；每步写 `task_run`，失败按源熔断（连续 3 次告警），断点续跑依赖 `task_state.cursor`。
+
+🟡 **实际预算（M2 收口 TD-025 决策）**：CPU 形态 bge-m3 实测 1.5–3.0 条/秒，1.05 万条约 58 分钟，比 40 分钟经验预算慢；接受 **1–2 小时夜跑窗口**，03:00 起跑仍可在天亮前完成；GPU / TEI 参数调优留二期，不阻塞本期。
 
 🔴 回填（A6）：`env='backfill'`，**按每款产品 RSS 的实际覆盖区间**执行，不写死 30 天；回填数据不计入"本次新增"，前台统计照常计入（它是真实历史评论）。回填与 live 在 `evidence.env` 上可区分，报表可分离查看。
 
