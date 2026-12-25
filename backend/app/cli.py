@@ -18,6 +18,8 @@
     python -m app.cli clusters merge <source_id> <target_id>
     python -m app.cli clusters split <cluster_id> --evidence 1,2
     python -m app.cli clusters one-liners [--limit N] [--cluster-id ID]
+    python -m app.cli clusters set-counter-evidence <cluster_id> --text "..."
+    python -m app.cli clusters publish <id> [<id> ...] [--dry-run] [--json]
     python -m app.cli metrics compute [--json]
 """
 
@@ -37,6 +39,11 @@ from app.collector.config import get_collector_config
 from app.db import get_engine, get_session_factory, reset_engine
 from app.embedding import EmbeddingClient, create_embedding_client
 from app.llm import LLMClient, create_llm_client
+from app.services.cluster_review import (
+    ClusterReviewError,
+    publish_clusters,
+    set_counter_evidence,
+)
 from app.services.clusters import (
     generate_clusters,
     generate_one_liners,
@@ -133,6 +140,24 @@ def build_parser() -> argparse.ArgumentParser:
     cl_one = cl_sub.add_parser("one-liners", help="为达标草稿簇生成一句话定义候选")
     cl_one.add_argument("--limit", type=int, default=None, help="本次最多处理多少个达标簇")
     cl_one.add_argument("--cluster-id", type=int, default=None, help="只处理指定簇 ID")
+    cl_ce = cl_sub.add_parser("set-counter-evidence", help="为草稿簇填写/修改反证")
+    cl_ce.add_argument("cluster_id", type=int)
+    cl_ce.add_argument("--text", required=True, help="反证正文（去首尾空白后 ≤200 字）")
+    cl_pub = cl_sub.add_parser("publish", help="按显式簇 ID 批量发布达标草稿簇")
+    cl_pub.add_argument(
+        "cluster_ids",
+        nargs="+",
+        type=int,
+        metavar="CLUSTER_ID",
+        help="要发布的簇 ID 列表（只发布显式列出的簇）",
+    )
+    cl_pub.add_argument(
+        "--dry-run",
+        action="store_true",
+        dest="dry_run",
+        help="只做门禁与状态校验，不写库、不创建管理员",
+    )
+    cl_pub.add_argument("--json", action="store_true", dest="as_json")
 
     metrics = sub.add_parser("metrics", help="指标与每日快照（DR-023）")
     m_sub = metrics.add_subparsers(dest="metrics_command", required=True)
@@ -347,6 +372,51 @@ async def _cmd_clusters(args: argparse.Namespace) -> int:
         async with factory() as session:
             split_summary = await split_cluster(session, args.cluster_id, evidence_ids)
         print(json.dumps(asdict(split_summary), ensure_ascii=False))
+        return 0
+    if cmd == "set-counter-evidence":
+        try:
+            async with factory() as session:
+                counter_summary = await set_counter_evidence(session, args.cluster_id, args.text)
+        except ClusterReviewError as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            return 2
+        except Exception as exc:  # noqa: BLE001 - CLI 统一兜底为非零退出码
+            print(f"错误: {exc}", file=sys.stderr)
+            return 1
+        if counter_summary.changed:
+            print(
+                f"反证已写入簇 {counter_summary.cluster_id}"
+                f"（{counter_summary.chars} 字，任务记录 #{counter_summary.task_run_id}）"
+            )
+        else:
+            print(f"反证内容未变化（簇 {counter_summary.cluster_id}，{counter_summary.chars} 字）")
+        return 0
+    if cmd == "publish":
+        try:
+            async with factory() as session:
+                publish_summary = await publish_clusters(
+                    session, args.cluster_ids, dry_run=args.dry_run
+                )
+        except ClusterReviewError as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            return 2
+        except Exception as exc:  # noqa: BLE001 - CLI 统一兜底为非零退出码
+            print(f"错误: {exc}", file=sys.stderr)
+            return 1
+        if args.as_json:
+            print(json.dumps(asdict(publish_summary), ensure_ascii=False, default=str))
+        elif publish_summary.published:
+            verb = "可发布" if publish_summary.dry_run else "已发布"
+            listing = ", ".join(f"{item.id}(v{item.version})" for item in publish_summary.published)
+            print(f"{verb} {len(publish_summary.published)} 个簇：{listing}")
+        if publish_summary.blocked:
+            for blocked_item in publish_summary.blocked:
+                reasons = "；".join(blocked_item.reasons)
+                print(
+                    f"簇 {blocked_item.cluster_id} 校验未通过：{reasons}",
+                    file=sys.stderr,
+                )
+            return 2
         return 0
     try:
         llm = create_cluster_llm()

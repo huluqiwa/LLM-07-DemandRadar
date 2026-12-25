@@ -29,6 +29,10 @@ class ClusterConfig(BaseModel):
     llm_http_backoff_base_seconds: float = Field(ge=0.0, le=60.0)
     llm_http_backoff_max_seconds: float = Field(gt=0.0, le=300.0)
     llm_trace_path: str = Field(min_length=1)
+    publish_min_evidence: int = Field(ge=1, le=10000)
+    publish_min_products: int = Field(ge=1, le=10000)
+    publish_batch_max: int = Field(ge=1, le=1000)
+    counter_evidence_max_chars: int = Field(ge=1, le=2000)
 
 
 def load_cluster_config(path: Path | None = None) -> ClusterConfig:
