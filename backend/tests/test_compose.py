@@ -63,3 +63,12 @@ def test_api_depends_on_healthy_dependencies() -> None:
     depends = _load()["services"]["api"].get("depends_on", {})
     for dep in ("postgres", "redis", "embeddings"):
         assert depends.get(dep, {}).get("condition") == "service_healthy", f"api 未等待 {dep} 健康"
+
+
+def test_llm_services_mount_prompts_readonly_and_logs() -> None:
+    """api/worker/scheduler 必须挂载提示词（只读）与观测日志目录（DR-022）。"""
+    services = _load()["services"]
+    for name in ("api", "worker", "scheduler"):
+        volumes = [str(v) for v in services[name].get("volumes", [])]
+        assert "./prompts:/prompts:ro" in volumes, f"{name} 未只读挂载 prompts"
+        assert "./logs:/app/logs" in volumes, f"{name} 未挂载 logs 目录"

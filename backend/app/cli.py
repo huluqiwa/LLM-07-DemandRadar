@@ -13,6 +13,11 @@
     python -m app.cli themes seed
     python -m app.cli themes list [--json]
     python -m app.cli themes classify [--limit N] [--all]
+    python -m app.cli clusters generate
+    python -m app.cli clusters list [--status draft] [--json]
+    python -m app.cli clusters merge <source_id> <target_id>
+    python -m app.cli clusters split <cluster_id> --evidence 1,2
+    python -m app.cli clusters one-liners [--limit N] [--cluster-id ID]
 """
 
 from __future__ import annotations
@@ -30,6 +35,14 @@ from app.collector.base import FetchError
 from app.collector.config import get_collector_config
 from app.db import get_engine, get_session_factory, reset_engine
 from app.embedding import EmbeddingClient, create_embedding_client
+from app.llm import LLMClient, create_llm_client
+from app.services.clusters import (
+    generate_clusters,
+    generate_one_liners,
+    list_clusters,
+    merge_clusters,
+    split_cluster,
+)
 from app.services.collection import collect_appstore_reviews
 from app.services.evidence import embed_pending, normalize_pending
 from app.services.products import (
@@ -93,6 +106,31 @@ def build_parser() -> argparse.ArgumentParser:
     t_cls.add_argument(
         "--all", action="store_true", dest="reclassify", help="无视已归类标记全量重算"
     )
+
+    clusters = sub.add_parser("clusters", help="需求簇：归簇、合并、拆分与一句话定义候选")
+    cl_sub = clusters.add_subparsers(dest="clusters_command", required=True)
+    cl_sub.add_parser("generate", help="增量归簇：把未入簇的已归类证据聚成草稿簇")
+    cl_list = cl_sub.add_parser("list", help="列出簇（默认全部状态）")
+    cl_list.add_argument(
+        "--status",
+        choices=("draft", "published", "archived"),
+        default=None,
+        help="只列出指定状态",
+    )
+    cl_list.add_argument("--json", action="store_true", dest="as_json")
+    cl_merge = cl_sub.add_parser("merge", help="合并两个草稿簇（source 归档，target 版本 +1）")
+    cl_merge.add_argument("source_id", type=int)
+    cl_merge.add_argument("target_id", type=int)
+    cl_split = cl_sub.add_parser("split", help="从草稿簇拆出真子集为新草稿簇")
+    cl_split.add_argument("cluster_id", type=int)
+    cl_split.add_argument(
+        "--evidence",
+        required=True,
+        help="要拆出的证据 ID，逗号分隔，如 1,2,3",
+    )
+    cl_one = cl_sub.add_parser("one-liners", help="为达标草稿簇生成一句话定义候选")
+    cl_one.add_argument("--limit", type=int, default=None, help="本次最多处理多少个达标簇")
+    cl_one.add_argument("--cluster-id", type=int, default=None, help="只处理指定簇 ID")
     return parser
 
 
@@ -248,6 +286,81 @@ async def _cmd_themes(args: argparse.Namespace) -> int:
     return 0 if cls_summary.status == "success" else 1
 
 
+def create_cluster_llm() -> LLMClient:
+    """构造默认大模型客户端（测试用 monkeypatch 替换本函数）。"""
+    return create_llm_client()
+
+
+def _parse_evidence_ids(raw: str) -> list[int]:
+    """解析 `--evidence 1,2,3`；空段/非整数由 ValueError 统一报业务错误退出码 2。"""
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    if not parts:
+        raise ValueError("--evidence 不能为空")
+    try:
+        return [int(part) for part in parts]
+    except ValueError as exc:
+        raise ValueError(f"--evidence 必须是逗号分隔的整数: {raw!r}") from exc
+
+
+async def _cmd_clusters(args: argparse.Namespace) -> int:
+    """执行 clusters generate / list / merge / split / one-liners。"""
+    factory = get_session_factory()
+    cmd = args.clusters_command
+    if cmd == "generate":
+        try:
+            async with factory() as session:
+                summary = await generate_clusters(session)
+        except Exception as exc:  # noqa: BLE001 - CLI 统一兜底为非零退出码
+            print(f"错误: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps(asdict(summary), ensure_ascii=False))
+        return 0 if summary.status == "success" else 1
+    if cmd == "list":
+        async with factory() as session:
+            views = await list_clusters(session, status=args.status)
+        if args.as_json:
+            print(json.dumps([asdict(v) for v in views], ensure_ascii=False, default=str))
+        else:
+            for v in views:
+                print(
+                    f"{v.id:>4} {v.status:<9} v{v.version:<3} "
+                    f"{v.theme_name or '-':<10} {v.category_name or '-':<8} "
+                    f"ev={v.evidence_count:<4} prod={v.product_count:<3} {v.title}"
+                )
+        return 0
+    if cmd == "merge":
+        async with factory() as session:
+            merge_summary = await merge_clusters(session, args.source_id, args.target_id)
+        print(json.dumps(asdict(merge_summary), ensure_ascii=False))
+        return 0
+    if cmd == "split":
+        evidence_ids = _parse_evidence_ids(args.evidence)
+        async with factory() as session:
+            split_summary = await split_cluster(session, args.cluster_id, evidence_ids)
+        print(json.dumps(asdict(split_summary), ensure_ascii=False))
+        return 0
+    try:
+        llm = create_cluster_llm()
+    except ValueError as exc:
+        print(f"错误: {exc}", file=sys.stderr)
+        return 1
+    try:
+        async with factory() as session:
+            one_summary = await generate_one_liners(
+                session,
+                llm=llm,
+                limit=args.limit,
+                cluster_ids=[args.cluster_id] if args.cluster_id is not None else None,
+            )
+    except Exception as exc:  # noqa: BLE001 - CLI 统一兜底为非零退出码
+        print(f"错误: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        await llm.aclose()
+    print(json.dumps(asdict(one_summary), ensure_ascii=False))
+    return 0 if one_summary.status == "success" else 1
+
+
 async def _dispatch(args: argparse.Namespace) -> int:
     """按子命令分发，结束时释放数据库引擎。"""
     try:
@@ -257,6 +370,8 @@ async def _dispatch(args: argparse.Namespace) -> int:
             return await _cmd_evidence(args)
         if args.command == "themes":
             return await _cmd_themes(args)
+        if args.command == "clusters":
+            return await _cmd_clusters(args)
         return await _cmd_collect(args)
     finally:
         await get_engine().dispose()

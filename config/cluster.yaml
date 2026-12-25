@@ -1,0 +1,22 @@
+# 需求簇生成（DR-022）配置：改后重启进程生效
+# 归簇阈值与一句话定义触发门槛；不含任何模型名/端点/密钥（那些只在 .env 的 LLM_* 中）
+
+# 同品类同主题内，两条证据余弦相似度 >= 该值才允许合并（A7）
+similarity_threshold: 0.85
+
+# 一句话定义候选：只对达到发布门槛的草稿簇调用模型（与 DR-043 发布门禁一致）
+one_liner_min_evidence: 5
+one_liner_min_products: 3
+# 送模型的证据条数上限与摘要总长上限（AGENTS §5.0）
+one_liner_max_evidence: 8
+one_liner_max_input_chars: 800
+# 模型输出的一句话长度上限（按字符计）
+one_liner_max_chars: 60
+# 引用/格式校验失败后的重试次数（GWT-5 要求重试 1 次，即总尝试 2 次）
+llm_max_retries: 1
+# HTTP 层重试（超时/连接错误/429/5xx）：首次 + 重试 llm_http_max_retries 次
+llm_http_max_retries: 2
+llm_http_backoff_base_seconds: 1.0
+llm_http_backoff_max_seconds: 8.0
+# 模型调用观测日志（JSON Lines，仅追加；相对项目根目录，容器内挂到 /app/logs）
+llm_trace_path: logs/llm_calls.jsonl
