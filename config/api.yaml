@@ -15,3 +15,11 @@ profile_evidence_max_page_size: 50
 profile_top_evidence_count: 3
 profile_feature_gap_count: 3
 profile_substitute_count: 3
+
+# DR-033 需求卡页：详情单层 Redis 缓存、证据分页、参照候选与角度模板（改后重启生效）
+cluster_cache_ttl_seconds: 300
+cluster_cache_prefix: "demandradar:public:cluster"
+cluster_evidence_page_size: 20
+cluster_evidence_max_page_size: 50
+cluster_reference_count: 3
+cluster_angle_config_file: "cluster_angles.yaml"

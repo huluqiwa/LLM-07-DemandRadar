@@ -131,3 +131,77 @@ export type ProductProfileFetchResult =
   | { kind: "ok"; data: ProductProfileResponse }
   | { kind: "not_found" }
   | { kind: "error" };
+
+/** DR-033 需求卡页类型（与 backend/app/schemas/public.py 对齐）。 */
+
+export interface ClusterDetailHeader {
+  id: number;
+  title: string;
+  one_liner: string | null;
+  category_code: string | null;
+  category_name: string | null;
+  theme_code: string | null;
+  theme_name: string | null;
+  gap_score: number | null;
+  gap_grade: string | null;
+  signal_level: SignalLevel;
+  signal_label: string | null;
+  trend: Trend;
+  trend_label: string | null;
+  evidence_count: number;
+  product_count: number;
+  coverage_start: string | null;
+  coverage_end: string | null;
+  version: number;
+}
+
+export interface ClusterReferenceProduct {
+  product_id: number;
+  name: string;
+  theme_name: string;
+  gap_score: number | null;
+  theme_share: number | null;
+  gap_label: string | null;
+  coverage_start: string | null;
+  coverage_end: string | null;
+  coverage_days: number;
+}
+
+export interface ClusterDetailResponse {
+  cluster: ClusterDetailHeader;
+  counter_evidence: string | null;
+  angles: string[];
+  reference_products: ClusterReferenceProduct[];
+  data_cutoff: string | null;
+}
+
+export interface ClusterEvidenceItem {
+  id: number;
+  summary_60: string;
+  rating: number | null;
+  review_date: string;
+  source_url: string;
+}
+
+export interface ClusterEvidenceGroup {
+  product_id: number;
+  product_name: string;
+  total_count: number;
+  items: ClusterEvidenceItem[];
+}
+
+export interface ClusterEvidenceResponse {
+  cluster_id: number;
+  groups: ClusterEvidenceGroup[];
+  page: number;
+  size: number;
+  total: number;
+  total_pages: number;
+  rating_counts: Record<string, number>;
+  data_cutoff: string | null;
+}
+
+export type ClusterDetailFetchResult =
+  | { kind: "ok"; data: ClusterDetailResponse }
+  | { kind: "not_found" }
+  | { kind: "error" };

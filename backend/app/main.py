@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import health
+from app.cluster_angles import get_cluster_angles_config
 from app.config import get_settings
 from app.routers import public as public_router
 
@@ -96,6 +97,7 @@ async def healthz() -> JSONResponse:
 def _bootstrap() -> None:
     """启动前校验配置；缺键直接退出并点名（GWT-2）。"""
     settings = get_settings()
+    get_cluster_angles_config()
     logging.basicConfig(
         level=settings.log_level.upper(),
         format='{"ts":"%(asctime)s","level":"%(levelname)s","logger":"%(name)s","msg":"%(message)s"}',

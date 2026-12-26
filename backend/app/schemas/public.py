@@ -169,3 +169,82 @@ class ThemeEvidenceResponse(BaseModel):
     total_pages: int = 0
     theme: int | Literal["unclassified"]
     rating: int | None = None
+
+
+class ClusterDetailHeader(BaseModel):
+    """需求卡页顶部四块与归属信息（来自最新已发布版本快照）。"""
+
+    id: int
+    title: str
+    one_liner: str | None = None
+    category_code: str | None = None
+    category_name: str | None = None
+    theme_code: str | None = None
+    theme_name: str | None = None
+    gap_score: float | None = None
+    gap_grade: str | None = None
+    signal_level: Literal["A", "B", "C"] | None = None
+    signal_label: str | None = None
+    trend: Literal["up", "down", "flat"] | None = None
+    trend_label: str | None = None
+    evidence_count: int = 0
+    product_count: int = 0
+    coverage_start: date | None = None
+    coverage_end: date | None = None
+    version: int = 0
+
+
+class ClusterReferenceProduct(BaseModel):
+    """同赛道同主题的低缺口参照候选（推断结果，不代表对方已上线同类能力）。"""
+
+    product_id: int
+    name: str
+    theme_name: str
+    gap_score: float | None = None
+    theme_share: float | None = None
+    gap_label: str | None = None
+    coverage_start: date | None = None
+    coverage_end: date | None = None
+    coverage_days: int = 0
+
+
+class ClusterDetailResponse(BaseModel):
+    """`GET /api/clusters/{id}` 响应：需求卡页顶部、反证、角度与参照候选。"""
+
+    cluster: ClusterDetailHeader
+    counter_evidence: str | None = None
+    angles: list[str] = []
+    reference_products: list[ClusterReferenceProduct] = []
+    data_cutoff: date | None = None
+
+
+class ClusterEvidenceItem(BaseModel):
+    """需求卡证据链条目：仅摘要与溯源字段，不含评论正文。"""
+
+    id: int
+    summary_60: str
+    rating: int | None = None
+    review_date: date
+    source_url: str
+
+
+class ClusterEvidenceGroup(BaseModel):
+    """按产品分组的证据块；`total_count` 为该产品在当前星级过滤下的全量条数。"""
+
+    product_id: int
+    product_name: str
+    total_count: int
+    items: list[ClusterEvidenceItem] = []
+
+
+class ClusterEvidenceResponse(BaseModel):
+    """`GET /api/clusters/{id}/evidence` 响应：分组证据分页与星级计数。"""
+
+    cluster_id: int
+    groups: list[ClusterEvidenceGroup] = []
+    page: int = 1
+    size: int = 20
+    total: int = 0
+    total_pages: int = 0
+    rating_counts: dict[str, int] = {}
+    data_cutoff: date | None = None

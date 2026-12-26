@@ -47,6 +47,7 @@ class PeerProductRow:
     coverage_end: date | None
     snapshot_date: date | None
     metrics: dict[str, Any] | None
+    is_active: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +156,7 @@ async def list_category_peer_rows(session: AsyncSession, category_id: int) -> li
             coverage_end=product.coverage_end,
             snapshot_date=snapshot_date,
             metrics=metrics if isinstance(metrics, dict) else None,
+            is_active=bool(product.is_active),
         )
         for product, snapshot_date, metrics in rows
     ]
