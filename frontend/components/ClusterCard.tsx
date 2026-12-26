@@ -35,7 +35,15 @@ export function ClusterCard({
   const coverage = formatCoverage(cluster);
 
   return (
-    <Card className="flex h-full flex-col transition hover:shadow-md" data-testid="cluster-card">
+    <a
+      href={`/cluster/${cluster.id}`}
+      data-testid="cluster-card-link"
+      className="block h-full rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+    >
+      <Card
+        className="flex h-full cursor-pointer flex-col transition hover:shadow-md hover:ring-slate-300"
+        data-testid="cluster-card"
+      >
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-semibold tracking-wide text-slate-400">
           #{String(rank).padStart(2, "0")}
@@ -94,6 +102,9 @@ export function ClusterCard({
       {coverage ? (
         <p className="mt-3 text-xs leading-relaxed text-slate-500">评论覆盖 {coverage}</p>
       ) : null}
-    </Card>
+
+      <p className="mt-4 text-xs font-medium text-sky-700">查看需求卡 →</p>
+      </Card>
+    </a>
   );
 }

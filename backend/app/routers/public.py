@@ -17,10 +17,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api_config import ApiConfig, get_api_config
 from app.db import get_session
 from app.schemas.public import (
+    ClusterDetailResponse,
+    ClusterEvidenceResponse,
     ClusterListResponse,
     MetaResponse,
     ProductProfileResponse,
     ThemeEvidenceResponse,
+)
+from app.services.public_cluster_detail import (
+    ClusterNotFoundError,
+    get_public_cluster_detail,
+    get_public_cluster_evidence,
 )
 from app.services.public_clusters import (
     CacheClient,
@@ -155,3 +162,57 @@ async def public_product_evidence(
         )
     except ProductNotFoundError as exc:
         raise HTTPException(status_code=404, detail="产品不存在") from exc
+
+
+@router.get("/clusters/{cluster_id}", response_model=ClusterDetailResponse)
+async def public_cluster_detail(
+    cluster_id: Annotated[int, Path(ge=1, le=_BIGINT_MAX)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    cache: Annotated[Any, Depends(get_cache_client)],
+) -> ClusterDetailResponse:
+    """返回需求卡页公开数据：最新已发布快照头部、反证、角度提示与参照候选。
+
+    异常:
+        HTTPException 404: 草稿/归档/缺快照/不存在均返回统一 `not_found`。
+    """
+    cfg = get_public_config()
+    try:
+        return await get_public_cluster_detail(
+            session,
+            cluster_id=cluster_id,
+            redis_client=cache,
+            config=cfg,
+        )
+    except ClusterNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="需求簇不存在") from exc
+
+
+@router.get("/clusters/{cluster_id}/evidence", response_model=ClusterEvidenceResponse)
+async def public_cluster_evidence(
+    cluster_id: Annotated[int, Path(ge=1, le=_BIGINT_MAX)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    rating: Annotated[int | None, Query(ge=1, le=5, description="星级过滤，可空")] = None,
+    page: Annotated[int, Query(ge=1, description="页码，从 1 开始")] = 1,
+    size: Annotated[int | None, Query(ge=1, description="每页条数，缺省取配置")] = None,
+) -> ClusterEvidenceResponse:
+    """按产品分组返回需求卡证据链条目与星级计数（不缓存、不返回评论正文）。
+
+    异常:
+        HTTPException 404: 簇不公开可见。
+        HTTPException 422: rating/page/size 参数不合法或 size 超上限。
+    """
+    cfg = get_public_config()
+    effective_size = cfg.cluster_evidence_page_size if size is None else size
+    if effective_size > cfg.cluster_evidence_max_page_size:
+        raise HTTPException(status_code=422, detail="每页条数超过上限")
+    try:
+        return await get_public_cluster_evidence(
+            session,
+            cluster_id=cluster_id,
+            rating=rating,
+            page=page,
+            size=effective_size,
+            config=cfg,
+        )
+    except ClusterNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="需求簇不存在") from exc

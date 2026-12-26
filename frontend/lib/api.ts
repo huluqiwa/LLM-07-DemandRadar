@@ -1,6 +1,9 @@
 /** 服务端访问公开 API 的轻量封装；失败一律返回 null，由页面进入降级态。 */
 
 import type {
+  ClusterDetailFetchResult,
+  ClusterDetailResponse,
+  ClusterEvidenceResponse,
   ClusterListResponse,
   ProductProfileFetchResult,
   ProductProfileResponse,
@@ -161,6 +164,132 @@ export async function getProductThemeEvidence(
     return body;
   } catch (err) {
     console.error(`[profile] evidence api error=${err instanceof Error ? err.name : "unknown"}`);
+    return null;
+  }
+}
+function isNullableString(value: unknown): boolean {
+  return value === null || typeof value === "string";
+}
+
+function isClusterDetailResponse(value: unknown): value is ClusterDetailResponse {
+  if (!isRecord(value) || !isRecord(value.cluster)) {
+    return false;
+  }
+  const cluster = value.cluster;
+  return (
+    typeof cluster.id === "number" &&
+    typeof cluster.title === "string" &&
+    typeof cluster.version === "number" &&
+    isNullableString(cluster.one_liner) &&
+    (cluster.gap_score === null || typeof cluster.gap_score === "number") &&
+    isNullableString(cluster.signal_level) &&
+    isNullableString(cluster.trend) &&
+    Array.isArray(value.angles) &&
+    value.angles.every((item) => typeof item === "string") &&
+    Array.isArray(value.reference_products) &&
+    isNullableString(value.counter_evidence) &&
+    isNullableString(value.data_cutoff)
+  );
+}
+
+function isClusterEvidenceResponse(value: unknown): value is ClusterEvidenceResponse {
+  if (!isRecord(value) || !Array.isArray(value.groups) || !isRecord(value.rating_counts)) {
+    return false;
+  }
+  const groupsOk = value.groups.every(
+    (group) =>
+      isRecord(group) &&
+      typeof group.product_id === "number" &&
+      typeof group.product_name === "string" &&
+      typeof group.total_count === "number" &&
+      Array.isArray(group.items) &&
+      group.items.every(
+        (item) =>
+          isRecord(item) &&
+          typeof item.id === "number" &&
+          typeof item.summary_60 === "string" &&
+          (item.rating === null || typeof item.rating === "number") &&
+          typeof item.review_date === "string" &&
+          typeof item.source_url === "string",
+      ),
+  );
+  return (
+    groupsOk &&
+    typeof value.cluster_id === "number" &&
+    typeof value.page === "number" &&
+    typeof value.size === "number" &&
+    typeof value.total === "number" &&
+    typeof value.total_pages === "number" &&
+    isNullableString(value.data_cutoff)
+  );
+}
+
+/** 拉取需求卡详情；404 单独返回 not_found，失败/超时/结构异常返回 error 让页面降级。 */
+export async function getClusterDetail(
+  clusterId: number | string,
+): Promise<ClusterDetailFetchResult> {
+  try {
+    const resp = await fetch(
+      `${API_BASE}/api/clusters/${encodeURIComponent(String(clusterId))}`,
+      {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(requestTimeoutMs()),
+      },
+    );
+    if (resp.status === 404) {
+      return { kind: "not_found" };
+    }
+    if (!resp.ok) {
+      console.error(`[cluster] api status=${resp.status}`);
+      return { kind: "error" };
+    }
+    const body: unknown = await resp.json();
+    if (!isClusterDetailResponse(body)) {
+      console.error("[cluster] api returned unexpected shape");
+      return { kind: "error" };
+    }
+    return { kind: "ok", data: body };
+  } catch (err) {
+    console.error(`[cluster] api error=${err instanceof Error ? err.name : "unknown"}`);
+    return { kind: "error" };
+  }
+}
+
+/** 拉取需求卡证据链分页；失败返回 null 由证据区块降级。 */
+export async function getClusterEvidence(
+  clusterId: number | string,
+  params: { rating?: number | null; page?: number | null } = {},
+): Promise<ClusterEvidenceResponse | null> {
+  try {
+    const query = new URLSearchParams();
+    if (params.rating !== null && params.rating !== undefined) {
+      query.set("rating", String(params.rating));
+    }
+    if (params.page && params.page > 1) {
+      query.set("page", String(params.page));
+    }
+    const qs = query.toString();
+    const resp = await fetch(
+      `${API_BASE}/api/clusters/${encodeURIComponent(String(clusterId))}/evidence${qs ? `?${qs}` : ""}`,
+      {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(requestTimeoutMs()),
+      },
+    );
+    if (!resp.ok) {
+      console.error(`[cluster] evidence api status=${resp.status}`);
+      return null;
+    }
+    const body: unknown = await resp.json();
+    if (!isClusterEvidenceResponse(body)) {
+      console.error("[cluster] evidence api returned unexpected shape");
+      return null;
+    }
+    return body;
+  } catch (err) {
+    console.error(`[cluster] evidence api error=${err instanceof Error ? err.name : "unknown"}`);
     return null;
   }
 }
