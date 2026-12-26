@@ -57,3 +57,115 @@ class ErrorResponse(BaseModel):
     code: str
     message: str
     trace_id: str
+
+
+SampleReason = Literal["coverage_lt_30d", "evidence_lt_30"]
+
+
+class ProfileProduct(BaseModel):
+    """竞品档案头信息（不含卖家/内部备注等后台字段）。"""
+
+    id: int
+    name: str
+    category_code: str | None = None
+    category_name: str | None = None
+    avg_rating: float | None = None
+    rating_count: int | None = None
+    coverage_start: date | None = None
+    coverage_end: date | None = None
+    collect_enabled: bool = True
+    is_active: bool = True
+
+
+class ProfileTheme(BaseModel):
+    """主题堆叠条的一段；`is_unclassified=true` 为未归类残差。"""
+
+    theme_id: int | None = None
+    theme_code: str
+    theme_name: str
+    negative_count: int = 0
+    share: float = 0.0
+    gap_score: float | None = None
+    gap_grade: str | None = None
+    is_unclassified: bool = False
+
+
+class ProfileEvidence(BaseModel):
+    """档案原声与主题证据列表项：只含摘要，不含评论正文。"""
+
+    id: int
+    summary_60: str
+    rating: int | None = None
+    review_date: date
+    source_url: str
+
+
+class SubstituteItem(BaseModel):
+    """替代候选（同品类同主题缺口分更低的推断结果，不是真实迁移数据）。"""
+
+    product_id: int
+    name: str
+    avg_rating: float | None = None
+    theme_id: int
+    theme_name: str
+    gap_score: float
+    share: float = 0.0
+
+
+class FeatureGapItem(BaseModel):
+    """功能缺口清单：主题级缺口分（已排除泛化情绪主题）。"""
+
+    theme_id: int
+    theme_name: str
+    gap_score: float
+    gap_grade: str | None = None
+    negative_count: int = 0
+    share: float = 0.0
+
+
+class ComparisonRow(BaseModel):
+    """同品类横向对照表的一行。"""
+
+    product_id: int
+    name: str
+    is_current: bool = False
+    avg_rating: float | None = None
+    evidence_count_30d: int = 0
+    top_theme_name: str | None = None
+    top_theme_share: float | None = None
+    top_theme_gap_score: float | None = None
+    coverage_start: date | None = None
+    coverage_end: date | None = None
+    sample_sufficient: bool = False
+    sample_label: str | None = None
+
+
+class ProductProfileResponse(BaseModel):
+    """`GET /api/products/{id}/profile` 响应：竞品档案八块数据。"""
+
+    product: ProfileProduct
+    data_cutoff: date | None = None
+    snapshot_date: date | None = None
+    coverage_days: int = 0
+    sample_sufficient: bool = False
+    sample_insufficient_reasons: list[SampleReason] = []
+    evidence_count_30d: int = 0
+    negative_count_30d: int = 0
+    status_line: str
+    themes: list[ProfileTheme] = []
+    top_evidence: list[ProfileEvidence] = []
+    substitutes: list[SubstituteItem] = []
+    feature_gaps: list[FeatureGapItem] = []
+    comparison: list[ComparisonRow] = []
+
+
+class ThemeEvidenceResponse(BaseModel):
+    """`GET /api/products/{id}/evidence` 主题下钻证据列表响应。"""
+
+    items: list[ProfileEvidence] = []
+    total: int = 0
+    page: int = 1
+    size: int = 20
+    total_pages: int = 0
+    theme: int | Literal["unclassified"]
+    rating: int | None = None

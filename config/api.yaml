@@ -6,3 +6,12 @@ list_max_page_size: 50
 list_cache_ttl_seconds: 300
 redis_timeout_seconds: 0.5
 cache_key_prefix: "demandradar:public:clusters"
+
+# DR-032 竞品档案页：后端单层 Redis 缓存、下钻分页与区块条数（改后重启生效）
+profile_cache_ttl_seconds: 300
+profile_cache_prefix: "demandradar:public:profile"
+profile_evidence_page_size: 20
+profile_evidence_max_page_size: 50
+profile_top_evidence_count: 3
+profile_feature_gap_count: 3
+profile_substitute_count: 3

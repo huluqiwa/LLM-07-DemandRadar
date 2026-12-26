@@ -8,19 +8,30 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api_config import ApiConfig, get_api_config
 from app.db import get_session
-from app.schemas.public import ClusterListResponse, MetaResponse
+from app.schemas.public import (
+    ClusterListResponse,
+    MetaResponse,
+    ProductProfileResponse,
+    ThemeEvidenceResponse,
+)
 from app.services.public_clusters import (
     CacheClient,
     fetch_public_meta,
     get_public_clusters_page,
     get_redis_client,
+)
+from app.services.public_profile import (
+    ProductNotFoundError,
+    get_product_theme_evidence,
+    get_public_product_profile,
 )
 
 router = APIRouter(tags=["public"])
@@ -74,3 +85,73 @@ async def public_meta(
 ) -> MetaResponse:
     """返回数据截止日与已发布簇总数（最小口径，供页脚/后续页面复用）。"""
     return await fetch_public_meta(session)
+
+
+_BIGINT_MAX = 9223372036854775807
+_POSITIVE_ID_PATTERN = re.compile(r"[1-9]\d{0,18}")
+
+
+def _parse_theme_param(raw: str) -> int | Literal["unclassified"]:
+    """校验主题下钻参数：仅接受正整数 theme_id（bigint 范围内）或 unclassified。"""
+    if raw == "unclassified":
+        return "unclassified"
+    if _POSITIVE_ID_PATTERN.fullmatch(raw) and int(raw) <= _BIGINT_MAX:
+        return int(raw)
+    raise HTTPException(status_code=422, detail="theme 参数不合法")
+
+
+@router.get("/products/{product_id}/profile", response_model=ProductProfileResponse)
+async def public_product_profile(
+    product_id: Annotated[int, Path(ge=1, le=_BIGINT_MAX)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    cache: Annotated[Any, Depends(get_cache_client)],
+) -> ProductProfileResponse:
+    """返回竞品档案八块数据：快照 + SQL 明细，带单层 Redis 300s 缓存。
+
+    异常:
+        HTTPException 404: 产品不存在（统一错误体 `not_found`）。
+    """
+    cfg = get_public_config()
+    try:
+        return await get_public_product_profile(
+            session,
+            product_id=product_id,
+            redis_client=cache,
+            config=cfg,
+        )
+    except ProductNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="产品不存在") from exc
+
+
+@router.get("/products/{product_id}/evidence", response_model=ThemeEvidenceResponse)
+async def public_product_evidence(
+    product_id: Annotated[int, Path(ge=1, le=_BIGINT_MAX)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    theme: Annotated[str, Query(description="theme_id 或 unclassified")],
+    rating: Annotated[int | None, Query(ge=1, le=5, description="星级过滤，可空")] = None,
+    page: Annotated[int, Query(ge=1, description="页码，从 1 开始")] = 1,
+    size: Annotated[int | None, Query(ge=1, description="每页条数，缺省取配置")] = None,
+) -> ThemeEvidenceResponse:
+    """主题堆叠条下钻：按主题（或未归类）与星级返回证据摘要分页。
+
+    异常:
+        HTTPException 404: 产品不存在。
+        HTTPException 422: theme/rating/page/size 参数不合法或 size 超上限。
+    """
+    cfg = get_public_config()
+    parsed_theme = _parse_theme_param(theme)
+    effective_size = cfg.profile_evidence_page_size if size is None else size
+    if effective_size > cfg.profile_evidence_max_page_size:
+        raise HTTPException(status_code=422, detail="每页条数超过上限")
+    try:
+        return await get_product_theme_evidence(
+            session,
+            product_id=product_id,
+            theme=parsed_theme,
+            rating=rating,
+            page=page,
+            size=effective_size,
+            config=cfg,
+        )
+    except ProductNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="产品不存在") from exc

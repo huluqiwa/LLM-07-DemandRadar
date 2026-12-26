@@ -1,6 +1,11 @@
 /** 服务端访问公开 API 的轻量封装；失败一律返回 null，由页面进入降级态。 */
 
-import type { ClusterListResponse } from "@/lib/types";
+import type {
+  ClusterListResponse,
+  ProductProfileFetchResult,
+  ProductProfileResponse,
+  ThemeEvidenceResponse,
+} from "@/lib/types";
 
 const API_BASE =
   process.env.API_INTERNAL_BASE ??
@@ -49,6 +54,113 @@ export async function getHomeClusters(): Promise<ClusterListResponse | null> {
   } catch (err) {
     // 不把后端地址、堆栈等细节暴露给页面
     console.error(`[home] clusters api error=${err instanceof Error ? err.name : "unknown"}`);
+    return null;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isProfileResponse(value: unknown): value is ProductProfileResponse {
+  if (!isRecord(value) || !isRecord(value.product)) {
+    return false;
+  }
+  const product = value.product;
+  return (
+    typeof product.id === "number" &&
+    typeof product.name === "string" &&
+    typeof value.status_line === "string" &&
+    typeof value.coverage_days === "number" &&
+    typeof value.sample_sufficient === "boolean" &&
+    Array.isArray(value.sample_insufficient_reasons) &&
+    Array.isArray(value.themes) &&
+    Array.isArray(value.top_evidence) &&
+    Array.isArray(value.substitutes) &&
+    Array.isArray(value.feature_gaps) &&
+    Array.isArray(value.comparison)
+  );
+}
+
+function isThemeEvidenceResponse(value: unknown): value is ThemeEvidenceResponse {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const themeOk = typeof value.theme === "number" || value.theme === "unclassified";
+  return (
+    Array.isArray(value.items) &&
+    typeof value.total === "number" &&
+    typeof value.page === "number" &&
+    typeof value.size === "number" &&
+    typeof value.total_pages === "number" &&
+    themeOk &&
+    (value.rating === null || typeof value.rating === "number")
+  );
+}
+
+/** 拉取竞品档案；404 单独返回 not_found，失败/超时/结构异常返回 error 让页面降级。 */
+export async function getProductProfile(
+  productId: number | string,
+): Promise<ProductProfileFetchResult> {
+  try {
+    const resp = await fetch(`${API_BASE}/api/products/${encodeURIComponent(String(productId))}/profile`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(requestTimeoutMs()),
+    });
+    if (resp.status === 404) {
+      return { kind: "not_found" };
+    }
+    if (!resp.ok) {
+      console.error(`[profile] api status=${resp.status}`);
+      return { kind: "error" };
+    }
+    const body: unknown = await resp.json();
+    if (!isProfileResponse(body)) {
+      console.error("[profile] api returned unexpected shape");
+      return { kind: "error" };
+    }
+    return { kind: "ok", data: body };
+  } catch (err) {
+    console.error(`[profile] api error=${err instanceof Error ? err.name : "unknown"}`);
+    return { kind: "error" };
+  }
+}
+
+/** 拉取主题堆叠条下钻证据列表；失败返回 null 由面板降级。 */
+export async function getProductThemeEvidence(
+  productId: number | string,
+  params: { theme: string; rating?: string | null; page?: string | null },
+): Promise<ThemeEvidenceResponse | null> {
+  try {
+    const query = new URLSearchParams();
+    query.set("theme", params.theme);
+    if (params.rating) {
+      query.set("rating", params.rating);
+    }
+    if (params.page) {
+      query.set("page", params.page);
+    }
+    const resp = await fetch(
+      `${API_BASE}/api/products/${encodeURIComponent(String(productId))}/evidence?${query.toString()}`,
+      {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(requestTimeoutMs()),
+      },
+    );
+    if (!resp.ok) {
+      console.error(`[profile] evidence api status=${resp.status}`);
+      return null;
+    }
+    const body: unknown = await resp.json();
+    if (!isThemeEvidenceResponse(body)) {
+      console.error("[profile] evidence api returned unexpected shape");
+      return null;
+    }
+    return body;
+  } catch (err) {
+    console.error(`[profile] evidence api error=${err instanceof Error ? err.name : "unknown"}`);
     return null;
   }
 }

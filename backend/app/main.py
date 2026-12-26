@@ -58,7 +58,9 @@ async def validation_error_handler(request: Request, _exc: RequestValidationErro
 async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     """HTTP 异常统一错误体；保留 404/405/422 等状态码与可读中文提示。"""
     if exc.status_code == 404:
-        code, message = "not_found", "接口不存在"
+        detail = exc.detail if isinstance(exc.detail, str) and exc.detail else ""
+        message = detail if detail and detail != "Not Found" else "接口不存在"
+        code, message = "not_found", message
     elif exc.status_code == 405:
         code, message = "method_not_allowed", "请求方法不允许"
     elif exc.status_code == 422:
