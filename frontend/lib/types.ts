@@ -100,6 +100,22 @@ export interface ComparisonRow {
   sample_label: string | null;
 }
 
+export interface ThemeChangeItem {
+  theme_id: number;
+  theme_name: string;
+  recent_count: number;
+  previous_count: number;
+}
+
+export interface RecentThemeChanges7d {
+  window_start: string | null;
+  window_end: string | null;
+  previous_start: string | null;
+  previous_end: string | null;
+  items: ThemeChangeItem[];
+  text: string;
+}
+
 export interface ProductProfileResponse {
   product: ProfileProduct;
   data_cutoff: string | null;
@@ -115,6 +131,7 @@ export interface ProductProfileResponse {
   substitutes: SubstituteItem[];
   feature_gaps: FeatureGapItem[];
   comparison: ComparisonRow[];
+  recent_theme_changes_7d?: RecentThemeChanges7d;
 }
 
 export interface ThemeEvidenceResponse {
@@ -205,3 +222,91 @@ export type ClusterDetailFetchResult =
   | { kind: "ok"; data: ClusterDetailResponse }
   | { kind: "not_found" }
   | { kind: "error" };
+
+/** DR-034 搜索三分支类型（与 backend/app/schemas/public.py 对齐）。 */
+
+export type SearchIntent = "product" | "verify_hypothesis" | "explore";
+export type SearchIntentSource = "scored" | "fallback";
+
+export interface SearchBaseResponse {
+  query: string;
+  intent: SearchIntent;
+  intent_confidence: number;
+  intent_source: SearchIntentSource;
+  data_cutoff: string | null;
+}
+
+export interface SearchProductRef {
+  id: number;
+  name: string;
+}
+
+export interface SearchProductResponse extends SearchBaseResponse {
+  intent: "product";
+  product: SearchProductRef;
+  redirect_url: string;
+}
+
+export interface SearchConclusion {
+  text: string;
+  fallback: boolean;
+}
+
+export interface SearchLandscape {
+  text: string;
+}
+
+export interface SearchEvidenceItem {
+  id: number;
+  product_id: number;
+  product_name: string;
+  rating: number | null;
+  review_date: string;
+  summary_60: string;
+  source_url: string;
+}
+
+export interface SearchProductOption {
+  id: number;
+  name: string;
+}
+
+export interface SearchVerifyResponse extends SearchBaseResponse {
+  intent: "verify_hypothesis";
+  conclusion: SearchConclusion;
+  landscape: SearchLandscape | null;
+  evidence: SearchEvidenceItem[];
+  clusters: ClusterListItem[];
+  closest_clusters: ClusterListItem[];
+  correction_enabled: boolean;
+  product_options: SearchProductOption[];
+  watch_cta_enabled: boolean;
+}
+
+export interface SearchCategoryRef {
+  id: number;
+  code: string;
+  name: string;
+}
+
+export interface SearchExploreResponse extends SearchBaseResponse {
+  intent: "explore";
+  category: SearchCategoryRef | null;
+  track_judgment: SearchConclusion;
+  clusters: ClusterListItem[];
+  closest_clusters: ClusterListItem[];
+}
+
+export type SearchResponse =
+  | SearchProductResponse
+  | SearchVerifyResponse
+  | SearchExploreResponse;
+
+export type SearchFetchResult =
+  | { kind: "ok"; data: SearchResponse }
+  | { kind: "error" };
+
+export interface SearchCorrectionResponse {
+  feedback_id: number;
+  status: string;
+}

@@ -7,6 +7,12 @@ import type {
   ClusterListResponse,
   ProductProfileFetchResult,
   ProductProfileResponse,
+  SearchBaseResponse,
+  SearchConclusion,
+  SearchEvidenceItem,
+  SearchFetchResult,
+  SearchProductOption,
+  SearchResponse,
   ThemeEvidenceResponse,
 } from "@/lib/types";
 
@@ -70,6 +76,20 @@ function isProfileResponse(value: unknown): value is ProductProfileResponse {
     return false;
   }
   const product = value.product;
+  const recent = value.recent_theme_changes_7d;
+  const recentOk =
+    recent === undefined ||
+    (isRecord(recent) &&
+      typeof recent.text === "string" &&
+      Array.isArray(recent.items) &&
+      recent.items.every(
+        (item) =>
+          isRecord(item) &&
+          typeof item.theme_id === "number" &&
+          typeof item.theme_name === "string" &&
+          typeof item.recent_count === "number" &&
+          typeof item.previous_count === "number",
+      ));
   return (
     typeof product.id === "number" &&
     typeof product.name === "string" &&
@@ -81,7 +101,8 @@ function isProfileResponse(value: unknown): value is ProductProfileResponse {
     Array.isArray(value.top_evidence) &&
     Array.isArray(value.substitutes) &&
     Array.isArray(value.feature_gaps) &&
-    Array.isArray(value.comparison)
+    Array.isArray(value.comparison) &&
+    recentOk
   );
 }
 
@@ -291,5 +312,124 @@ export async function getClusterEvidence(
   } catch (err) {
     console.error(`[cluster] evidence api error=${err instanceof Error ? err.name : "unknown"}`);
     return null;
+  }
+}
+
+function isSearchBase(body: Record<string, unknown>): body is SearchBaseResponse & Record<string, unknown> {
+  return (
+    typeof body.query === "string" &&
+    (body.intent === "product" ||
+      body.intent === "verify_hypothesis" ||
+      body.intent === "explore") &&
+    typeof body.intent_confidence === "number" &&
+    (body.intent_source === "scored" || body.intent_source === "fallback") &&
+    isNullableString(body.data_cutoff)
+  );
+}
+
+function isClusterList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.id === "number" &&
+        typeof item.title === "string" &&
+        (item.gap_score === null || typeof item.gap_score === "number") &&
+        typeof item.evidence_count === "number" &&
+        typeof item.product_count === "number",
+    )
+  );
+}
+
+function isSearchConclusion(value: unknown): value is SearchConclusion {
+  return isRecord(value) && typeof value.text === "string" && typeof value.fallback === "boolean";
+}
+
+function isSearchEvidenceArray(value: unknown): value is SearchEvidenceItem[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.id === "number" &&
+        typeof item.product_id === "number" &&
+        typeof item.product_name === "string" &&
+        (item.rating === null || typeof item.rating === "number") &&
+        typeof item.review_date === "string" &&
+        typeof item.summary_60 === "string" &&
+        typeof item.source_url === "string",
+    )
+  );
+}
+
+function isSearchProductOptions(value: unknown): value is SearchProductOption[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) => isRecord(item) && typeof item.id === "number" && typeof item.name === "string",
+    )
+  );
+}
+
+function isSearchResponse(value: unknown): value is SearchResponse {
+  if (!isRecord(value) || !isSearchBase(value)) {
+    return false;
+  }
+  if (value.intent === "product") {
+    return (
+      isRecord(value.product) &&
+      typeof value.product.id === "number" &&
+      typeof value.product.name === "string" &&
+      typeof value.redirect_url === "string" &&
+      value.redirect_url.startsWith("/")
+    );
+  }
+  if (value.intent === "verify_hypothesis") {
+    return (
+      isSearchConclusion(value.conclusion) &&
+      (value.landscape === null ||
+        (isRecord(value.landscape) && typeof value.landscape.text === "string")) &&
+      isSearchEvidenceArray(value.evidence) &&
+      isClusterList(value.clusters) &&
+      isClusterList(value.closest_clusters) &&
+      typeof value.correction_enabled === "boolean" &&
+      isSearchProductOptions(value.product_options) &&
+      typeof value.watch_cta_enabled === "boolean"
+    );
+  }
+  return (
+    (value.category === null ||
+      (isRecord(value.category) &&
+        typeof value.category.id === "number" &&
+        typeof value.category.code === "string" &&
+        typeof value.category.name === "string")) &&
+    isSearchConclusion(value.track_judgment) &&
+    isClusterList(value.clusters) &&
+    isClusterList(value.closest_clusters)
+  );
+}
+
+/** 调用公开搜索接口；失败/超时/结构异常统一返回 error，由页面进入降级态。 */
+export async function getSearch(query: string): Promise<SearchFetchResult> {
+  try {
+    const resp = await fetch(`${API_BASE}/api/search?q=${encodeURIComponent(query)}`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(requestTimeoutMs()),
+    });
+    if (!resp.ok) {
+      console.error(`[search] api status=${resp.status}`);
+      return { kind: "error" };
+    }
+    const body: unknown = await resp.json();
+    if (!isSearchResponse(body)) {
+      console.error("[search] api returned unexpected shape");
+      return { kind: "error" };
+    }
+    return { kind: "ok", data: body };
+  } catch (err) {
+    console.error(`[search] api error=${err instanceof Error ? err.name : "unknown"}`);
+    return { kind: "error" };
   }
 }
