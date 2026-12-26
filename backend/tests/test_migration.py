@@ -32,6 +32,7 @@ EXPECTED_TABLES = {
     "export_log",
     "favorite",
     "feedback",
+    "intent_term",
     "product",
     "raw_review",
     "search_log",

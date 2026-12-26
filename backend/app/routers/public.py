@@ -11,17 +11,20 @@ from __future__ import annotations
 import re
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api_config import ApiConfig, get_api_config
 from app.db import get_session
+from app.embedding import Embedder
 from app.schemas.public import (
     ClusterDetailResponse,
     ClusterEvidenceResponse,
     ClusterListResponse,
     MetaResponse,
     ProductProfileResponse,
+    SearchCorrectionRequest,
+    SearchCorrectionResponse,
     ThemeEvidenceResponse,
 )
 from app.services.public_cluster_detail import (
@@ -40,6 +43,15 @@ from app.services.public_profile import (
     get_product_theme_evidence,
     get_public_product_profile,
 )
+from app.services.public_search import (
+    CorrectionProductInactiveError,
+    CorrectionProductNotFoundError,
+    CorrectionRateLimitedError,
+    InvalidSearchQueryError,
+    create_search_correction,
+    get_public_search,
+    get_search_embedder,
+)
 
 router = APIRouter(tags=["public"])
 
@@ -52,6 +64,17 @@ def get_cache_client() -> CacheClient:
 def get_public_config() -> ApiConfig:
     """FastAPI 依赖：读取公开接口配置。"""
     return get_api_config()
+
+
+def _client_ip(request: Request) -> str:
+    """取客户端 IP 原文（仅用于服务内计算哈希，不落库）。"""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded.strip():
+        return forwarded.split(",")[0].strip()
+    real_ip = request.headers.get("x-real-ip", "")
+    if real_ip.strip():
+        return real_ip.strip()
+    return request.client.host if request.client is not None else ""
 
 
 @router.get("/clusters", response_model=ClusterListResponse)
@@ -216,3 +239,58 @@ async def public_cluster_evidence(
         )
     except ClusterNotFoundError as exc:
         raise HTTPException(status_code=404, detail="需求簇不存在") from exc
+
+
+@router.get("/search", response_model=None)
+async def public_search(
+    q: Annotated[str, Query(min_length=1, max_length=100, description="查询词")],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    embedder: Annotated[Embedder | None, Depends(get_search_embedder)],
+) -> Any:
+    """搜索三分支入口：返回产品跳转、验证假设或宽泛探索结果。
+
+    参数:
+        q: 查询词，归一化后 1~100 字符。
+        session: 数据库会话。
+        embedder: 查询向量客户端（可降级跳过）。
+    异常:
+        HTTPException 422: 查询词为空、超长或参数不合法。
+    """
+    try:
+        return await get_public_search(session, raw_query=q, embedder=embedder)
+    except InvalidSearchQueryError as exc:
+        raise HTTPException(status_code=422, detail="查询词不能为空或超过长度上限") from exc
+
+
+@router.post("/search/corrections", response_model=SearchCorrectionResponse)
+async def public_search_correction(
+    payload: SearchCorrectionRequest,
+    request: Request,
+    response: Response,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    cache: Annotated[Any, Depends(get_cache_client)],
+) -> SearchCorrectionResponse:
+    """游客提交“这其实是某产品”纠错，写入候选池；同幂等键返回同一结果。
+
+    异常:
+        HTTPException 404: 产品不存在。
+        HTTPException 422: 产品停用或请求参数不合法。
+        HTTPException 429: 短时间提交次数过多。
+    """
+    try:
+        outcome = await create_search_correction(
+            session,
+            payload,
+            client_ip=_client_ip(request),
+            redis_client=cache,
+        )
+    except InvalidSearchQueryError as exc:
+        raise HTTPException(status_code=422, detail="请求参数不合法") from exc
+    except CorrectionProductNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="产品不存在") from exc
+    except CorrectionProductInactiveError as exc:
+        raise HTTPException(status_code=422, detail="产品不可用") from exc
+    except CorrectionRateLimitedError as exc:
+        raise HTTPException(status_code=429, detail="提交过于频繁，请稍后再试") from exc
+    response.status_code = 201 if outcome.created else 200
+    return SearchCorrectionResponse(feedback_id=outcome.feedback_id, status=outcome.status)

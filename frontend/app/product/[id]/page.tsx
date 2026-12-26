@@ -6,6 +6,7 @@ import {
 } from "@/components/ProductProfileView";
 import { getProductProfile, getProductThemeEvidence } from "@/lib/api";
 import { parseProfileQuery } from "@/lib/profile-url";
+import { isFromSearch } from "@/lib/search-url";
 
 // 档案页每次请求现做 SSR，仅由后端 Redis 做 300s 单层缓存（不加前端 HTML 缓存）。
 export const dynamic = "force-dynamic";
@@ -57,6 +58,7 @@ export default async function ProductProfilePage({
       activeTheme={query.theme}
       activeRating={query.rating}
       activePage={query.page}
+      fromSearch={isFromSearch(rawSearch.from)}
     />
   );
 }

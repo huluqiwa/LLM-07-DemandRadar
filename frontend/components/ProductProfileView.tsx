@@ -108,12 +108,14 @@ export function ProductProfileView({
   activeTheme,
   activeRating,
   activePage,
+  fromSearch = false,
 }: {
   profile: ProductProfileResponse;
   evidence: ThemeEvidenceResponse | null;
   activeTheme: string | null;
   activeRating: number | null;
   activePage: number;
+  fromSearch?: boolean;
 }) {
   const { product } = profile;
   const stopped = !product.collect_enabled || !product.is_active;
@@ -123,6 +125,8 @@ export function ProductProfileView({
       ? `评论覆盖 ${product.coverage_start} 至 ${product.coverage_end}（共 ${profile.coverage_days} 天）`
       : "评论覆盖区间待补充";
   const hasOtherProducts = profile.comparison.some((row) => !row.is_current);
+  const themeChangeText =
+    profile.recent_theme_changes_7d?.text?.trim() || "暂无新增主题变化";
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -138,6 +142,23 @@ export function ProductProfileView({
         </nav>
 
         <div className="mt-4 space-y-5">
+          {fromSearch ? (
+            <section
+              data-testid="search-theme-change-banner"
+              className="rounded-2xl border border-sky-200 bg-sky-50 px-5 py-4 shadow-sm sm:px-6"
+            >
+              <p className="text-sm font-semibold text-sky-950">
+                该产品最近 7 天新增主题变化
+              </p>
+              <p
+                data-testid="search-theme-change-banner-text"
+                className="mt-1 text-sm leading-relaxed text-sky-900"
+              >
+                {themeChangeText}
+              </p>
+            </section>
+          ) : null}
+
           {/* 1. 产品头信息 */}
           <section
             data-testid="profile-header"

@@ -15,6 +15,8 @@ from app import health
 from app.cluster_angles import get_cluster_angles_config
 from app.config import get_settings
 from app.routers import public as public_router
+from app.search_config import get_search_config
+from app.search_templates import get_conclusion_templates
 
 logger = logging.getLogger("demand_radar")
 
@@ -98,6 +100,8 @@ def _bootstrap() -> None:
     """启动前校验配置；缺键直接退出并点名（GWT-2）。"""
     settings = get_settings()
     get_cluster_angles_config()
+    get_search_config()
+    get_conclusion_templates()
     logging.basicConfig(
         level=settings.log_level.upper(),
         format='{"ts":"%(asctime)s","level":"%(levelname)s","logger":"%(name)s","msg":"%(message)s"}',

@@ -1,0 +1,1031 @@
+"""DR-034 搜索三分支真库集成与业务场景测试。
+
+覆盖 GWT-1 ~ GWT-7：意图分支、SQL 聚合与证据顺序、只取已发布簇、兜底与降级、
+产品档案窗口变化、搜索日志、游客纠错幂等与限流、可降级向量召回。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from contextlib import asynccontextmanager
+from datetime import date
+from typing import Any
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app import db as app_db
+from app.main import app
+from app.models.catalog import Category, Evidence, Product
+from app.models.search import IntentTerm
+from app.models.theme import Cluster, ClusterEvidence, Theme
+from app.repositories import public_search as search_repo
+from app.routers import public as public_router
+from app.schemas.public import SearchExploreResponse, SearchVerifyResponse
+from app.search_config import get_search_config
+from app.search_templates import get_conclusion_templates
+from app.search_terms import (
+    IntentTermsSeed,
+    SeedCategoryAlias,
+    SeedEvaluativeTerm,
+)
+from app.services.public_profile import get_public_product_profile
+from app.services.public_search import get_public_search
+from app.services.search_terms import seed_intent_terms
+
+SECRET_BODY = "这段评论正文绝对不允许出现在搜索或档案响应里，重复补充足够长度用于检测。"
+SECRET_MARK = "绝对不允许出现"
+FALLBACK_PHRASE = "无法理解"
+CUTOFF = date(2026, 12, 22)
+
+
+class FakeRedis:
+    """内存版 Redis：缓存读写与窗口计数限流。"""
+
+    def __init__(self) -> None:
+        self.store: dict[str, str] = {}
+        self.ttls: dict[str, int] = {}
+        self.counters: dict[str, int] = {}
+        self.fail_incr = False
+
+    async def get(self, key: str) -> str | None:
+        return self.store.get(key)
+
+    async def setex(self, key: str, ttl: int, value: str) -> bool:
+        self.store[key] = value
+        self.ttls[key] = ttl
+        return True
+
+    async def incr(self, key: str) -> int:
+        if self.fail_incr:
+            raise ConnectionError("redis down")
+        self.counters[key] = self.counters.get(key, 0) + 1
+        return self.counters[key]
+
+    async def expire(self, key: str, ttl: int) -> bool:
+        self.ttls[key] = ttl
+        return True
+
+
+class BrokenRateRedis(FakeRedis):
+    """限流读写都抛错的缓存，用于验证降级放行。"""
+
+    async def incr(self, key: str) -> int:
+        raise ConnectionError("redis down")
+
+
+async def _truncate(dsn: str) -> None:
+    engine = create_async_engine(dsn)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "TRUNCATE cluster_version, cluster_evidence, cluster, theme_candidate, "
+                    "raw_review, evidence, intent_term, feedback, search_log, favorite, watch, "
+                    "export_log, user_session, product, category, theme, task_state, task_run, "
+                    "snapshot, app_user RESTART IDENTITY CASCADE"
+                )
+            )
+    finally:
+        await engine.dispose()
+
+
+class _FakeEmbedder:
+    """可控查询嵌入器：记录调用次数并按需返回或抛错。"""
+
+    def __init__(self, *, vector: list[float] | None = None, fail: bool = False) -> None:
+        self.calls = 0
+        self.vector = vector
+        self.fail = fail
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        self.calls += 1
+        if self.fail:
+            raise TimeoutError("embed timeout")
+        assert self.vector is not None
+        return [self.vector]
+
+
+class _Ref:
+    """冻结主键引用，避免服务提交后 ORM 属性过期触发隐式加载。"""
+
+    def __init__(self, obj_id: int, name: str | None = None) -> None:
+        self.id = obj_id
+        self.name = name
+
+
+def _vector_text() -> str:
+    return "[" + ",".join("1.0" if i == 0 else "0.0" for i in range(1024)) + "]"
+
+
+async def _seed(session: AsyncSession) -> dict[str, Any]:
+    """构造一套可验证所有分支的最小真库语料。"""
+    accounting = Category(code="accounting", name="记账理财")
+    notes = Category(code="notes", name="笔记与知识库")
+    ads = Theme(
+        code="ads_wall", name="开屏与会员墙", keywords=["开屏", "广告", "弹窗"], priority=90
+    )
+    pricing = Theme(
+        code="pricing_vip", name="收费与会员订阅", keywords=["会员", "收费"], priority=80
+    )
+    crash = Theme(code="crash_perf", name="闪退卡顿与耗电", keywords=["闪退", "卡顿"], priority=85)
+    privacy = Theme(code="privacy_security", name="隐私与权限", keywords=["隐私"], priority=78)
+    service = Theme(code="customer_service", name="客服与售后", keywords=["客服"], priority=70)
+    rant = Theme(code="generic_rant", name="泛化情绪", keywords=["垃圾"], priority=20)
+    session.add_all([accounting, notes, ads, pricing, crash, privacy, service, rant])
+    await session.flush()
+
+    p1 = Product(
+        itunes_track_id=20001,
+        name="喵喵记账",
+        category_id=accounting.id,
+        coverage_start=date(2026, 11, 1),
+        coverage_end=CUTOFF,
+    )
+    p2 = Product(
+        itunes_track_id=20002,
+        name="团团记账",
+        category_id=accounting.id,
+        coverage_start=date(2026, 11, 1),
+        coverage_end=CUTOFF,
+    )
+    p3 = Product(
+        itunes_track_id=20003,
+        name="鲨鱼记账",
+        category_id=accounting.id,
+        coverage_start=date(2026, 11, 1),
+        coverage_end=CUTOFF,
+    )
+    p4 = Product(
+        itunes_track_id=20004,
+        name="随手记",
+        category_id=accounting.id,
+        coverage_start=date(2026, 11, 1),
+        coverage_end=CUTOFF,
+    )
+    p5 = Product(
+        itunes_track_id=20005,
+        name="笔记助手",
+        category_id=notes.id,
+        coverage_start=date(2026, 11, 1),
+        coverage_end=CUTOFF,
+    )
+    p6 = Product(
+        itunes_track_id=20006,
+        name="已停用记账",
+        category_id=accounting.id,
+        coverage_start=date(2026, 11, 1),
+        coverage_end=CUTOFF,
+        is_active=False,
+    )
+    session.add_all([p1, p2, p3, p4, p5, p6])
+    await session.flush()
+
+    session.add_all(
+        [
+            IntentTerm(term="广告", term_type="evaluative", weight=1.0, is_active=True),
+            IntentTerm(term="闪退", term_type="evaluative", weight=1.0, is_active=True),
+            IntentTerm(term="隐私", term_type="evaluative", weight=1.0, is_active=True),
+            IntentTerm(term="客服", term_type="evaluative", weight=1.0, is_active=True),
+            IntentTerm(
+                term="记账",
+                term_type="category",
+                category_id=accounting.id,
+                weight=1.0,
+                is_active=True,
+            ),
+        ]
+    )
+    await session.flush()
+
+    seq = {"n": 0}
+
+    async def evidence(
+        product: Product,
+        theme: Theme | None,
+        *,
+        rating: int | None,
+        review_date: date,
+        summary: str,
+        embedding: bool = False,
+    ) -> Evidence:
+        seq["n"] += 1
+        tag = f"ev-{seq['n']}"
+        row = Evidence(
+            product_id=product.id,
+            source="appstore_review",
+            channel="appstore",
+            source_ref=tag,
+            source_url=f"https://example.com/reviews/{tag}",
+            rating=rating,
+            body=SECRET_BODY,
+            summary_60=summary,
+            review_date=review_date,
+            theme_id=theme.id if theme is not None else None,
+            dedup_hash=f"hash-{tag}",
+        )
+        session.add(row)
+        await session.flush()
+        if embedding:
+            await session.execute(
+                text("UPDATE evidence SET embedding = CAST(:vec AS vector) WHERE id = :id"),
+                {"vec": _vector_text(), "id": row.id},
+            )
+        return row
+
+    ev_p1_1 = await evidence(p1, ads, rating=1, review_date=date(2026, 12, 20), summary="甲摘要一")
+    ev_p1_2 = await evidence(p1, ads, rating=1, review_date=date(2026, 12, 21), summary="甲摘要二")
+    ev_p1_3 = await evidence(p1, ads, rating=2, review_date=date(2026, 12, 22), summary="甲摘要三")
+    ev_p1_blank = await evidence(p1, ads, rating=1, review_date=date(2026, 12, 22), summary="   ")
+    await evidence(p1, ads, rating=2, review_date=date(2026, 12, 10), summary="甲摘要旧")
+    await evidence(p1, ads, rating=1, review_date=date(2026, 11, 1), summary="窗口外摘要")
+    await evidence(p1, pricing, rating=2, review_date=date(2026, 12, 20), summary="收费摘要一")
+    await evidence(p1, pricing, rating=1, review_date=date(2026, 12, 22), summary="收费摘要二")
+    await evidence(p1, crash, rating=3, review_date=date(2026, 12, 21), summary="闪退摘要")
+    await evidence(p1, rant, rating=1, review_date=date(2026, 12, 22), summary="泛化摘要")
+    await evidence(p1, ads, rating=5, review_date=date(2026, 12, 22), summary="好评摘要")
+
+    ev_p2_1 = await evidence(p2, ads, rating=1, review_date=date(2026, 12, 18), summary="乙摘要一")
+    ev_p2_2 = await evidence(p2, ads, rating=2, review_date=date(2026, 12, 19), summary="乙摘要二")
+    ev_p2_privacy = await evidence(
+        p2,
+        privacy,
+        rating=1,
+        review_date=date(2026, 12, 21),
+        summary="隐私摘要",
+        embedding=True,
+    )
+    ev_p3_1 = await evidence(p3, ads, rating=3, review_date=date(2026, 12, 22), summary="丙摘要一")
+    await evidence(p5, ads, rating=1, review_date=date(2026, 12, 22), summary="丁摘要")
+    await evidence(p6, ads, rating=1, review_date=date(2026, 12, 22), summary="停用摘要")
+
+    c1 = Cluster(
+        title="打开就弹窗",
+        category_id=accounting.id,
+        theme_id=ads.id,
+        status="published",
+        gap_score=51.95,
+        evidence_count=10,
+        product_count=3,
+        signal_level="A",
+        trend="up",
+        coverage_start=date(2026, 12, 1),
+        coverage_end=CUTOFF,
+    )
+    c2 = Cluster(
+        title="记账时总被打断",
+        category_id=accounting.id,
+        theme_id=ads.id,
+        status="published",
+        gap_score=47.27,
+        evidence_count=8,
+        product_count=3,
+        signal_level="A",
+        trend="flat",
+        coverage_start=date(2026, 12, 1),
+        coverage_end=CUTOFF,
+    )
+    c3 = Cluster(
+        title="会员收费太多",
+        category_id=accounting.id,
+        theme_id=pricing.id,
+        status="published",
+        gap_score=46.07,
+        evidence_count=6,
+        product_count=2,
+        signal_level="B",
+        trend="up",
+        coverage_start=date(2026, 12, 1),
+        coverage_end=CUTOFF,
+    )
+    c4 = Cluster(
+        title="其他较低缺口",
+        category_id=accounting.id,
+        theme_id=ads.id,
+        status="published",
+        gap_score=10.00,
+        evidence_count=2,
+        product_count=1,
+        signal_level="C",
+        trend="down",
+        coverage_start=date(2026, 12, 1),
+        coverage_end=CUTOFF,
+    )
+    c_privacy = Cluster(
+        title="隐私相关抱怨",
+        category_id=accounting.id,
+        theme_id=privacy.id,
+        status="published",
+        gap_score=5.00,
+        evidence_count=1,
+        product_count=1,
+        signal_level="C",
+        trend="flat",
+        coverage_start=date(2026, 12, 1),
+        coverage_end=CUTOFF,
+    )
+    c_notes = Cluster(
+        title="笔记同步",
+        category_id=notes.id,
+        theme_id=ads.id,
+        status="published",
+        gap_score=9.00,
+        evidence_count=5,
+        product_count=2,
+        signal_level="B",
+        trend="flat",
+        coverage_start=date(2026, 12, 1),
+        coverage_end=CUTOFF,
+    )
+    c_draft = Cluster(
+        title="绝对不出现在前台",
+        category_id=accounting.id,
+        theme_id=ads.id,
+        status="draft",
+        gap_score=99.99,
+        evidence_count=99,
+        product_count=9,
+        signal_level="A",
+        trend="up",
+        coverage_start=date(2026, 12, 1),
+        coverage_end=CUTOFF,
+    )
+    session.add_all([c1, c2, c3, c4, c_privacy, c_notes, c_draft])
+    await session.flush()
+    session.add(ClusterEvidence(cluster_id=c_privacy.id, evidence_id=ev_p2_privacy.id))
+    await session.commit()
+
+    return {
+        **{
+            key: _Ref(obj.id, getattr(obj, "name", None))
+            for key, obj in {
+                "accounting": accounting,
+                "notes": notes,
+                "ads": ads,
+                "pricing": pricing,
+                "crash": crash,
+                "privacy": privacy,
+                "rant": rant,
+                "p1": p1,
+                "p2": p2,
+                "p3": p3,
+                "p4": p4,
+                "p5": p5,
+                "p6": p6,
+                "c1": c1,
+                "c2": c2,
+                "c3": c3,
+                "c4": c4,
+                "c_privacy": c_privacy,
+                "c_notes": c_notes,
+                "c_draft": c_draft,
+                "ev_p1_1": ev_p1_1,
+                "ev_p1_2": ev_p1_2,
+                "ev_p1_3": ev_p1_3,
+                "ev_p1_blank": ev_p1_blank,
+                "ev_p2_1": ev_p2_1,
+                "ev_p2_2": ev_p2_2,
+                "ev_p3_1": ev_p3_1,
+            }.items()
+        }
+    }
+
+
+@pytest.fixture
+async def session(migrated_db: str):
+    """每个用例一个干净测试库 + 独立会话。"""
+    await _truncate(migrated_db)
+    engine = create_async_engine(migrated_db)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as s:
+            yield s
+    finally:
+        await engine.dispose()
+        await _truncate(migrated_db)
+
+
+@pytest.fixture
+async def seeded(session: AsyncSession) -> dict[str, Any]:
+    return await _seed(session)
+
+
+@asynccontextmanager
+async def _api_client(session: AsyncSession, cache: Any):
+    """挂载测试会话与指定缓存 stub 的 HTTP 客户端。"""
+
+    async def _override_session():
+        yield session
+
+    app.dependency_overrides[app_db.get_session] = _override_session
+    app.dependency_overrides[public_router.get_cache_client] = lambda: cache
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    try:
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            yield client
+    finally:
+        app.dependency_overrides.clear()
+
+
+def _digits(text_value: str) -> set[str]:
+    return set(re.findall(r"\d+(?:\.\d+)?", text_value))
+
+
+def _assert_public_payload_safe(payload: dict[str, Any]) -> None:
+    raw = json.dumps(payload, ensure_ascii=False)
+    assert SECRET_MARK not in raw
+    assert "body" not in raw
+    assert "今天" not in raw
+    assert "今日" not in raw
+    assert FALLBACK_PHRASE not in raw
+
+
+# ------------------------------------------------------------------ GWT-1 产品跳转
+
+
+async def test_product_query_returns_redirect(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """GWT-1：产品名命中直接返回产品与档案跳转地址，不混入其他分支字段。"""
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get("/api/search", params={"q": "喵喵记账"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["intent"] == "product"
+    assert body["intent_confidence"] == 1.0
+    assert body["intent_source"] == "scored"
+    assert body["data_cutoff"] == "2026-12-22"
+    assert body["query"] == "喵喵记账"
+    assert body["product"] == {"id": seeded["p1"].id, "name": "喵喵记账"}
+    assert body["redirect_url"] == f"/product/{seeded['p1'].id}?from=search"
+    assert "clusters" not in body
+    assert "conclusion" not in body
+    _assert_public_payload_safe(body)
+
+    row = (
+        await session.execute(
+            text("SELECT query, intent, result_count, user_id, ip_hash FROM search_log")
+        )
+    ).one()
+    assert tuple(row) == ("喵喵记账", "product", 1, None, None)
+
+
+# ------------------------------------------------------------------ GWT-2 验证假设
+
+
+async def test_verify_hypothesis_aggregates_and_order(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """GWT-2：结论/格局/3 条最硬证据来自 SQL；仅返回已发布簇；不返回正文。"""
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get("/api/search", params={"q": "记账 广告"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["intent"] == "verify_hypothesis"
+    assert body["intent_confidence"] == 1.0
+    assert body["intent_source"] == "scored"
+    assert body["query"] == "记账 广告"
+    assert body["conclusion"]["fallback"] is False
+    conclusion = body["conclusion"]["text"]
+    assert "记账理财" in conclusion
+    assert "开屏与会员墙" in conclusion
+    assert "喵喵记账" in conclusion
+    # 数字只来自 SQL：3 款产品、8 条证据、最多 5 条
+    assert _digits(conclusion) == {"3", "8", "5"}
+    landscape = body["landscape"]["text"]
+    assert "4 款在架产品" in landscape
+    assert "3 款" in landscape
+    assert _digits(landscape) == {"4", "3", "5"}
+
+    evidence = body["evidence"]
+    assert [item["id"] for item in evidence] == [
+        seeded["ev_p1_2"].id,
+        seeded["ev_p1_1"].id,
+        seeded["ev_p2_1"].id,
+    ]
+    assert [item["rating"] for item in evidence] == [1, 1, 1]
+    assert [item["review_date"] for item in evidence] == [
+        "2026-12-21",
+        "2026-12-20",
+        "2026-12-18",
+    ]
+    assert all(item["summary_60"].strip() for item in evidence)
+    assert all(item["source_url"].startswith("https://") for item in evidence)
+    assert all(len(item["summary_60"]) <= 60 for item in evidence)
+    assert all("product_name" in item for item in evidence)
+
+    clusters = body["clusters"]
+    assert [item["id"] for item in clusters[:3]] == [
+        seeded["c1"].id,
+        seeded["c2"].id,
+        seeded["c4"].id,
+    ]
+    cluster_ids = {item["id"] for item in clusters}
+    assert seeded["c_draft"].id not in cluster_ids
+    assert seeded["c_notes"].id not in cluster_ids
+    assert seeded["c_privacy"].id not in cluster_ids
+    assert body["closest_clusters"] == []
+    assert body["correction_enabled"] is False
+    assert body["product_options"] == []
+    assert body["watch_cta_enabled"] is False
+    _assert_public_payload_safe(body)
+
+    log_row = (
+        await session.execute(text("SELECT query, intent, result_count FROM search_log"))
+    ).one()
+    assert tuple(log_row) == ("记账 广告", "verify_hypothesis", 3)
+
+
+# ------------------------------------------------------------------ GWT-3 宽泛探索
+
+
+async def test_explore_returns_top3_and_track_judgment(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """GWT-3：品类探索返回 Top3 已发布簇与 SQL 聚合出的赛道判断。"""
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get("/api/search", params={"q": "记账"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["intent"] == "explore"
+    assert body["intent_confidence"] == 0.9
+    assert body["intent_source"] == "scored"
+    assert body["category"] == {
+        "id": seeded["accounting"].id,
+        "code": "accounting",
+        "name": "记账理财",
+    }
+    judgment = body["track_judgment"]
+    assert judgment["fallback"] is False
+    assert "记账理财" in judgment["text"]
+    assert "开屏与会员墙" in judgment["text"]
+    assert _digits(judgment["text"]) == {"5", "51.95"}
+    assert [item["id"] for item in body["clusters"]] == [
+        seeded["c1"].id,
+        seeded["c2"].id,
+        seeded["c3"].id,
+    ]
+    assert all(item["category_name"] == "记账理财" for item in body["clusters"])
+    assert body["closest_clusters"] == []
+    _assert_public_payload_safe(body)
+
+
+# ------------------------------------------------------------------ GWT-4/5 低分兜底
+
+
+async def test_fallback_query_returns_closest_and_options(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """GWT-4/5：未知词不空白、不输出拒答话术；给最接近 3 簇、关注按钮与纠错下拉。"""
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get("/api/search", params={"q": "asdfgh"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["intent"] == "verify_hypothesis"
+    assert body["intent_source"] == "fallback"
+    assert body["intent_confidence"] == 0.0
+    assert body["conclusion"] == {
+        "text": get_conclusion_templates().render("fallback").strip(),
+        "fallback": True,
+    }
+    assert body["landscape"] is None
+    assert body["evidence"] == []
+    assert body["clusters"] == []
+    assert [item["id"] for item in body["closest_clusters"]] == [
+        seeded["c1"].id,
+        seeded["c2"].id,
+        seeded["c3"].id,
+    ]
+    assert body["correction_enabled"] is True
+    assert body["watch_cta_enabled"] is True
+    options = body["product_options"]
+    assert len(options) == 5
+    assert {item["id"] for item in options} == {
+        seeded["p1"].id,
+        seeded["p2"].id,
+        seeded["p3"].id,
+        seeded["p4"].id,
+        seeded["p5"].id,
+    }
+    assert seeded["p6"].id not in {item["id"] for item in options}
+    _assert_public_payload_safe(body)
+
+
+# ------------------------------------------------------------------ GWT-6 缺聚合降级
+
+
+async def test_high_score_verify_without_aggregate_degrades(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """GWT-6：高分命中评价词但窗口内无证据，不编造数字，结论降级并给最接近 3 簇。"""
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get("/api/search", params={"q": "客服"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["intent"] == "verify_hypothesis"
+    assert body["intent_source"] == "scored"
+    assert body["intent_confidence"] == 0.9
+    assert body["conclusion"]["fallback"] is True
+    assert _digits(body["conclusion"]["text"]) == set()
+    assert body["landscape"] is None
+    assert body["evidence"] == []
+    assert body["clusters"] == []
+    assert [item["id"] for item in body["closest_clusters"]] == [
+        seeded["c1"].id,
+        seeded["c2"].id,
+        seeded["c3"].id,
+    ]
+    assert body["correction_enabled"] is False
+    assert body["watch_cta_enabled"] is False
+    _assert_public_payload_safe(body)
+
+
+async def test_length_only_verify_does_not_guess_theme(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """长句无评价词：判 verify 但无目标主题，不猜数字，给兜底文案与最接近簇。"""
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get(
+            "/api/search", params={"q": "我很想知道大家平时都是怎么用这个工具的"}
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["intent"] == "verify_hypothesis"
+    assert body["intent_source"] == "scored"
+    assert body["intent_confidence"] == 0.65
+    assert body["conclusion"]["fallback"] is True
+    assert body["landscape"] is None
+    assert body["evidence"] == []
+    assert body["clusters"] == []
+    assert len(body["closest_clusters"]) == 3
+    _assert_public_payload_safe(body)
+
+
+# ------------------------------------------------------------------ 输入校验
+
+
+async def test_search_rejects_blank_and_too_long_query(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """空白与超长查询返回 422 invalid_request，不暴露内部细节。"""
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        missing = await client.get("/api/search")
+        blank = await client.get("/api/search", params={"q": "   "})
+        too_long = await client.get("/api/search", params={"q": "a" * 101})
+    for resp in (missing, blank, too_long):
+        assert resp.status_code == 422
+        body = resp.json()
+        assert body["code"] == "invalid_request"
+        assert "trace_id" in body
+    assert FALLBACK_PHRASE not in json.dumps(blank.json(), ensure_ascii=False)
+
+
+# ------------------------------------------------------------------ GWT-1 档案窗口变化
+
+
+async def test_profile_contains_recent_theme_changes(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """GWT-1：档案接口新增窗口字段，排除泛化主题，只列前窗口 0 条的新增主题。"""
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get(f"/api/products/{seeded['p1'].id}/profile")
+    assert resp.status_code == 200
+    body = resp.json()
+    changes = body["recent_theme_changes_7d"]
+    assert changes["window_start"] == "2026-12-16"
+    assert changes["window_end"] == "2026-12-22"
+    assert changes["previous_start"] == "2026-12-09"
+    assert changes["previous_end"] == "2026-12-15"
+    assert changes["items"] == [
+        {
+            "theme_id": seeded["pricing"].id,
+            "theme_name": "收费与会员订阅",
+            "recent_count": 2,
+            "previous_count": 0,
+        },
+        {
+            "theme_id": seeded["crash"].id,
+            "theme_name": "闪退卡顿与耗电",
+            "recent_count": 1,
+            "previous_count": 0,
+        },
+    ]
+    assert "最近 7 天新增主题变化" in changes["text"]
+    assert "收费与会员订阅" in changes["text"]
+    assert "闪退卡顿与耗电" in changes["text"]
+    assert "今天" not in changes["text"] and "今日" not in changes["text"]
+    _assert_public_payload_safe(body)
+    # 原有八块字段仍在
+    assert {"product", "status_line", "themes", "top_evidence", "comparison"} <= set(body)
+
+
+async def test_profile_refetches_old_cache_without_new_field(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """旧缓存缺 recent_theme_changes_7d 时重新查库并回写，不让横幅空着。"""
+    from app.api_config import get_api_config
+
+    cache = FakeRedis()
+    key = f"{get_api_config().profile_cache_prefix}:{seeded['p1'].id}"
+    cache.store[key] = json.dumps({"product": {"id": seeded["p1"].id}})
+    profile = await get_public_product_profile(
+        session, product_id=seeded["p1"].id, redis_client=cache
+    )
+    assert profile.recent_theme_changes_7d.text.strip()
+    assert "recent_theme_changes_7d" in cache.store[key]
+
+
+# ------------------------------------------------------------------ GWT-5 游客纠错
+
+
+async def test_correction_create_idempotent_and_stored(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """游客纠错写入 feedback 候选池；同幂等键重复返回同一记录，不存身份或 IP。"""
+    cache = FakeRedis()
+    key = "11111111-2222-4333-8444-555555555555"
+    payload = {
+        "query": "  asdfgh  ",
+        "product_id": seeded["p1"].id,
+        "idempotency_key": key,
+    }
+    async with _api_client(session, cache) as client:
+        first = await client.post(
+            "/api/search/corrections", json=payload, headers={"x-forwarded-for": "10.0.0.9"}
+        )
+        second = await client.post(
+            "/api/search/corrections", json=payload, headers={"x-forwarded-for": "10.0.0.10"}
+        )
+    assert first.status_code == 201
+    assert second.status_code == 200
+    body = first.json()
+    assert body["status"] == "pending"
+    assert isinstance(body["feedback_id"], int)
+    assert second.json() == body
+
+    rows = (await session.execute(text("SELECT * FROM feedback"))).mappings().all()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["target_type"] == "search"
+    assert row["target_id"] == seeded["p1"].id
+    assert row["status"] == "pending"
+    assert row["idempotency_key"] == key
+    assert row["user_id"] is None
+    assert "asdfgh" in row["content"]
+    assert "喵喵记账" in row["content"]
+    assert len(row["content"]) <= 500
+    assert "10.0.0.9" not in row["content"]
+    # Redis 键里只有 HMAC 哈希，没有 IP 原文；TTL 为配置窗口
+    assert cache.counters
+    assert all("10.0.0.9" not in redis_key for redis_key in cache.counters)
+    assert set(cache.ttls.values()) == {600}
+
+
+async def test_correction_rejects_missing_inactive_and_bad_input(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """不存在的产品 404；停用产品 422；超长请求体 422。"""
+    cache = FakeRedis()
+    base = {"query": "asdfgh", "product_id": seeded["p1"].id, "idempotency_key": "aaaaaaaa-1111"}
+    async with _api_client(session, cache) as client:
+        missing = await client.post(
+            "/api/search/corrections",
+            json={**base, "product_id": 999999, "idempotency_key": "missing-0001"},
+        )
+        inactive = await client.post(
+            "/api/search/corrections",
+            json={**base, "product_id": seeded["p6"].id, "idempotency_key": "inactive-001"},
+        )
+        too_long = await client.post(
+            "/api/search/corrections",
+            json={**base, "query": "x" * 101, "idempotency_key": "toolong-0001"},
+        )
+        short_key = await client.post(
+            "/api/search/corrections",
+            json={**base, "idempotency_key": "short"},
+        )
+    assert missing.status_code == 404
+    assert inactive.status_code == 422
+    assert too_long.status_code == 422
+    assert short_key.status_code == 422
+    assert too_long.json()["code"] == "invalid_request"
+    assert short_key.json()["code"] == "invalid_request"
+    count = (await session.execute(text("SELECT count(*) FROM feedback"))).scalar_one()
+    assert count == 0
+
+
+async def test_correction_rate_limit_and_redis_degrade(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """同一 IP 哈希超过 5 次返回 429；缓存故障时降级放行。"""
+    cache = FakeRedis()
+    base = {"query": "asdfgh", "product_id": seeded["p1"].id}
+    async with _api_client(session, cache) as client:
+        statuses = []
+        for index in range(6):
+            resp = await client.post(
+                "/api/search/corrections",
+                json={**base, "idempotency_key": f"rate-limit-key-{index:03d}"},
+                headers={"x-forwarded-for": "10.1.1.1"},
+            )
+            statuses.append(resp.status_code)
+    assert statuses[:5] == [201] * 5
+    assert statuses[5] == 429
+
+    broken = BrokenRateRedis()
+    async with _api_client(session, broken) as client:
+        resp = await client.post(
+            "/api/search/corrections",
+            json={**base, "idempotency_key": "degraded-rate-key-001"},
+            headers={"x-forwarded-for": "10.2.2.2"},
+        )
+    assert resp.status_code == 201
+
+
+# ------------------------------------------------------------------ 搜索日志与降级
+
+
+async def test_search_log_write_failure_does_not_block(
+    session: AsyncSession, seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """搜索日志写入失败只记 warning，响应正常返回且会话可继续使用。"""
+
+    def _boom(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("log sink down")
+
+    monkeypatch.setattr(search_repo, "add_search_log", _boom)
+    result = await get_public_search(session, raw_query="记账")
+    assert isinstance(result, SearchExploreResponse)
+    assert result.intent == "explore"
+    assert [item.id for item in result.clusters] == [
+        seeded["c1"].id,
+        seeded["c2"].id,
+        seeded["c3"].id,
+    ]
+    count = (await session.execute(text("SELECT count(*) FROM search_log"))).scalar_one()
+    assert count == 0
+
+
+# ------------------------------------------------------------------ 种子灌库与约束
+
+
+async def test_seed_intent_terms_idempotent_and_keeps_manual_changes(
+    session: AsyncSession,
+) -> None:
+    """CLI 灌库只插缺失项；重复执行不覆盖已有行的 weight/is_active。"""
+    category = Category(code="accounting", name="记账理财")
+    session.add(category)
+    await session.commit()
+    seed = IntentTermsSeed(
+        evaluative=[SeedEvaluativeTerm(term="新词甲", weight=0.8)],
+        category_aliases=[SeedCategoryAlias(term="新别名甲", category_code="accounting")],
+    )
+    first = await seed_intent_terms(session, seed=seed)
+    assert first.inserted_evaluative == 1
+    assert first.inserted_category == 1
+    assert first.skipped_existing == 0
+    second = await seed_intent_terms(session, seed=seed)
+    assert second.inserted_evaluative == 0
+    assert second.inserted_category == 0
+    assert second.skipped_existing == 2
+
+    await session.execute(
+        text(
+            "UPDATE intent_term SET is_active = false, weight = 0.5 "
+            "WHERE term_type = 'evaluative' AND term = '新词甲'"
+        )
+    )
+    await session.commit()
+    third = await seed_intent_terms(session, seed=seed)
+    assert third.skipped_existing == 2
+    row = (
+        await session.execute(
+            text(
+                "SELECT is_active, weight FROM intent_term "
+                "WHERE term_type = 'evaluative' AND term = '新词甲'"
+            )
+        )
+    ).one()
+    assert row.is_active is False
+    assert float(row.weight) == 0.5
+
+
+async def test_seed_intent_terms_rejects_unknown_category(session: AsyncSession) -> None:
+    """别名指向未知品类编码时整体失败且不写入。"""
+    seed = IntentTermsSeed(
+        evaluative=[SeedEvaluativeTerm(term="新词乙", weight=1.0)],
+        category_aliases=[SeedCategoryAlias(term="新别名乙", category_code="no_such_code")],
+    )
+    with pytest.raises(ValueError):
+        await seed_intent_terms(session, seed=seed)
+    count = (await session.execute(text("SELECT count(*) FROM intent_term"))).scalar_one()
+    assert count == 0
+
+
+async def test_intent_term_constraints(session: AsyncSession) -> None:
+    """表约束：评价词不可挂品类、品类词必挂、权重越界拒绝。"""
+    from sqlalchemy.exc import IntegrityError
+
+    category = Category(code="accounting", name="记账理财")
+    session.add(category)
+    await session.commit()
+    category_id = category.id
+
+    session.add(
+        IntentTerm(
+            term="坏词一",
+            term_type="evaluative",
+            category_id=category_id,
+            weight=1.0,
+        )
+    )
+    with pytest.raises(IntegrityError):
+        await session.flush()
+    await session.rollback()
+
+    session.add(IntentTerm(term="坏词二", term_type="category", weight=1.0))
+    with pytest.raises(IntegrityError):
+        await session.flush()
+    await session.rollback()
+
+    session.add(
+        IntentTerm(
+            term="坏词三",
+            term_type="category",
+            category_id=category_id,
+            weight=0.0,
+        )
+    )
+    with pytest.raises(IntegrityError):
+        await session.flush()
+    await session.rollback()
+
+
+# ------------------------------------------------------------------ 向量补充召回
+
+
+async def test_vector_repo_returns_nearest_published_cluster(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """pgvector 补充召回：最近证据归并到已发布簇，余弦相似度接近 1。"""
+    scores = await search_repo.list_vector_cluster_scores(
+        session,
+        vector_text=_vector_text(),
+        top_evidence=50,
+        limit=50,
+    )
+    assert scores
+    assert scores[0][0] == seeded["c_privacy"].id
+    assert scores[0][1] > 0.99
+
+
+async def test_embedder_not_called_when_enough_candidates(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """结构化+trgm 已够 3 个候选簇时，不调用嵌入服务。"""
+    fake = _FakeEmbedder(fail=True)
+    result = await get_public_search(session, raw_query="记账 广告", embedder=fake)
+    assert isinstance(result, SearchVerifyResponse)
+    assert fake.calls == 0
+    assert [item.id for item in result.clusters[:3]] == [
+        seeded["c1"].id,
+        seeded["c2"].id,
+        seeded["c4"].id,
+    ]
+
+
+async def test_vector_failure_is_skipped_without_breaking_search(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """候选取不足时尝试一次向量补充；超时/异常跳过，主链路仍返回可用结果。"""
+    fake = _FakeEmbedder(fail=True)
+    result = await get_public_search(session, raw_query="隐私", embedder=fake)
+    assert isinstance(result, SearchVerifyResponse)
+    assert fake.calls == 1
+    assert result.conclusion.fallback is False
+    assert len(result.evidence) == 1
+    assert [item.id for item in result.clusters] == [seeded["c_privacy"].id]
+    assert result.landscape is not None
+    assert "隐私与权限" in result.conclusion.text
+    # 跳过向量后仍可写入日志
+    assert result.query == "隐私"
+
+
+async def test_profile_cache_key_uses_configured_prefix(seeded: dict[str, Any]) -> None:
+    """辅助断言：配置前缀存在，避免缓存键硬编码漂移。"""
+    from app.api_config import get_api_config
+
+    assert get_api_config().profile_cache_prefix
+    assert get_search_config().recent_days == 7
+    assert seeded["p1"].name == "喵喵记账"

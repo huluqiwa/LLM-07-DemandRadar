@@ -1,0 +1,54 @@
+# search.yaml — 搜索三分支的静态参数（DR-034）
+# 改后重启生效。意图词表与产品名、品类名不在本文件，运行时读数据库。
+
+# 输入限制（归一化后的字符数）
+max_query_chars: 100
+min_query_chars: 1
+
+# 意图判定阈值与并列优先级
+min_score: 0.55
+tie_priority:
+  - product
+  - verify_hypothesis
+  - explore
+
+# 产品信号
+product_exact: 1.00
+product_contains: 0.95
+product_unique_prefix: 0.85
+
+# 品类信号
+category_exact: 0.90
+category_contains: 0.85
+
+# 评价性信号与长度信号
+evaluative_base: 0.90
+category_verify_bonus: 0.10
+length_signal: 0.65
+verify_length_threshold: 8
+
+# 证据聚合窗口（以全局数据截止日为终点）
+window_days: 30
+
+# 簇召回与结果条数
+trgm_threshold: 0.30
+top_k: 50
+result_cluster_limit: 5
+explore_cluster_limit: 3
+fallback_cluster_limit: 3
+closest_trgm_floor: 0.10
+hard_evidence_limit: 3
+product_option_limit: 50
+
+# 可降级的向量补充召回
+embedding_timeout_ms: 500
+vector_top_evidence: 50
+
+# 产品档案最近 7 天新增主题变化
+recent_days: 7
+previous_days: 7
+theme_change_limit: 3
+
+# 纠错提交的 IP 哈希限流
+correction_rate_limit: 5
+correction_rate_window_seconds: 600
