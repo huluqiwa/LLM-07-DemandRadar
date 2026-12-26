@@ -2,19 +2,31 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-26 · M3 进行中：DR-032 竞品档案页已完成并合并，下一功能点 DR-033）
+## 1. 当前状态（2026-12-26 · M3 进行中：DR-033 需求卡页已完成并合并，下一功能点 DR-034）
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：**M3 前两个功能点已完成**——DR-031 榜单首页（PR #35，`b6b6041`）、**DR-032 竞品档案页（PR #38，`df225b4`）**均已合并；下一步按 milestone 进入 **DR-033 需求卡页**（先产出设计简报并等负责人确认再编码） |
+| 当前阶段 | 阶段三 层 1：**M3 前三个功能点已完成**——DR-031 榜单首页（PR #35，`b6b6041`）、DR-032 竞品档案页（PR #38，`df225b4`）、**DR-033 需求卡页（PR #41，`cb4dbde`）**均已合并；下一步按 milestone 进入 **DR-034 搜索三分支**（先产出设计简报并等负责人确认后再编码） |
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行（global 1 / product 50 / cluster 4711；其中活跃 4700 + 已归档旧快照 11，TD-041）**；已发布簇 30 个中仅 2 个有 `one_liner`（TD-034）；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
-| 技术债 | **55 条**（TD-001~TD-055）：DR-032 新增 TD-052（替代品为同品类同主题推断，非真实迁移）、TD-053（功能缺口为主题级非功能点级）、TD-054（档案页只读日快照，metrics 未跑停留上次快照）、TD-055（sitemap/结构化数据未做），并更新 TD-050（档案 Redis key 亦无主动失效）、TD-042（已完成关闭）、TD-017（外链按应用评论页落地）；无未处置条目 |
+| 技术债 | **58 条**（TD-001~TD-058）：DR-033 新增 TD-056（快照不含证据成员 ID）、TD-057（角度为主题级配置模板、后台不可编辑）、TD-058（同赛道参照为推断、无功能清单），并更新 TD-049（已完成关闭，首页卡片恢复链接）、TD-050（扩展需求卡 Redis key）、TD-045（详情页已读版本快照，首页/档案仍读 `cluster`）、TD-055（扩展 `/cluster/[id]` SEO 未做）；无未处置条目 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3；本地容器 7 个 healthy（frontend 默认 4 workers） |
-| 分支 | `main` 最新 `df225b4`（PR #38 合并后干净）；无进行中功能分支；下一功能点从 `main` 拉 `feature/DR-033-...` |
-| 最近 CI | PR #38 CI 全绿（run 51933038074）→ squash 合并 `df225b4` → main 推送 CI（run 51933220444）success；前序 PR #37 → `aed8b50`（docs 简报）、PR #35 → `b6b6041` |
+| 分支 | `main` 最新 `cb4dbde`（PR #41 合并后干净）；无进行中功能分支；下一功能点从 `main` 拉 `feature/DR-034-...` |
+| 最近 CI | PR #41 CI 全绿（run 51943582996）→ squash 合并 `cb4dbde` → main 推送 CI（run 51943771159）success；前序 PR #40 → `48cbc08`（docs 简报）、PR #38 → `df225b4` |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
+
+### 1.12 DR-033 做到哪了（2026-12-26，已合并 PR #41）
+
+| 项 | 结果 |
+| --- | --- |
+| 实现范围 | 后端：`config/api.yaml` 新增 6 个需求卡配置键（详情缓存 TTL/前缀、证据分页默认 20/上限 50、参照产品上限 3、角度配置文件名）、`api_config.py`、`config/cluster_angles.yaml`（13 主题 + `default`）、`cluster_angles.py`、`repositories/public_cluster_detail.py`、`services/public_cluster_detail.py`（快照头部/映射/参照候选/证据分组/Redis 300s 缓存与降级）、`repositories/public_products.py`（`is_active`）、`schemas/public.py`、`routers/public.py`（`GET /api/clusters/{id}`、`GET /api/clusters/{id}/evidence`）、`main.py`（启动加载角度配置）。前端：`lib/cluster-url.ts`、`lib/api.ts`/`types.ts`、`components/ClusterDetailView.tsx`、`ClusterEvidenceChain.tsx`、`AngleList.tsx`、`ReferenceProducts.tsx`、`ClusterCard.tsx`（恢复 `<a href="/cluster/{id}">`）、`app/cluster/[id]/{page,not-found,error}.tsx` |
+| 测试 / 门禁 | 后端新增 16 项（纯函数单元 6 + 真库/API/缓存/参数校验 10），全量 **279 passed**；ruff check / format --check / mypy 全绿；前端 lint/typecheck/build 全绿；PR #41 CI 全绿（run 51943582996），main CI（run 51943771159）success |
+| GWT-1~4 证据 | GWT-1 真容器 `/cluster/9` 四块首屏可见（Chrome CDP 375×812）；GWT-2 证据链按产品分组（喵喵记账 共21条）、星级筛选（`全部 (38)`/`1星 (24)`/`5星 (0)`）、分页（`?rating=1&page=2` 共24条第2/2页，上一页保留 rating）；GWT-3 `/cluster/30` 反证为空显示“暂无反证记录”且不隐藏；GWT-4 草稿 `/cluster/2` 与 `/cluster/abc` 404，API 404 不泄露；证据接口不返回 `body`，摘要最大 18 字；375px/1280px 无横向溢出；首页 `/` 含 `/cluster/9` 链接 |
+| 关键偏差/坑 | ① 头部读最新已发布 `cluster_version` 快照，证据读实时 `cluster_evidence`（TD-056）；② `data_cutoff` 统一全局 `max(evidence.review_date)`（dev=2026-12-22）；③ `signal_label` A/B/C=强/中/弱，`trend_label`=上升/下降/持平；④ 主题未配置角度返回 `[]`，主题空/None 回退 `default`；⑤ 参照候选要求 `is_active`、样本充足、覆盖≥30 天、同主题缺口低，NULLS FIRST 取 3；⑥ 首页缓存 `renderToStaticMarkup` 不能渲染 Next `Link`，卡片用原生 `<a>`；⑦ 服务文案“最新版本快照”撞主题关键词静态扫描，改为“最新发布快照”；⑧ 冒烟旧 Redis key 导致 cutoff 陈旧，已清理 `demandradar:public:cluster:9/30`（TD-050） |
+| 新登记 TD | TD-056 快照不含证据成员；TD-057 角度为配置模板；TD-058 参照产品为推断；TD-049 关闭；TD-050 扩展需求卡缓存；TD-045 部分推进；TD-055 扩展需求卡 SEO |
+| 未验证/遗留 | 未单独跑 200 VU 压测（按 AGENTS 8.0 层 1 留 M3 收口）；Playwright 全链路 E2E 未补（M3 收口）；独立审查未做（TD-015 自审替代）；一期未上线 |
+| 下一步 | 按 milestone 进入 **DR-034 搜索三分支**：先产出设计简报（含待拍板项）并等负责人确认后再编码（M3 顺序：DR-031 → DR-032 → DR-033 → DR-034） |
 
 ### 1.11 DR-032 做到哪了（2026-12-26，已合并 PR #38）
 
@@ -260,16 +272,17 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 24. **宿主机跑 M2 CLI**：`.env` 的 `DATABASE_URL` 使用容器名 `postgres:5432`，宿主直接 `uv run python -m app.cli ...` 需在进程内派生 `@127.0.0.1:15432` 覆盖；不要在日志/回复打印连接串或密码。`docker compose` 的 api/worker/scheduler 是旧镜像构建，未 rebuild 前容器内没有 PR #30 新子命令。
 25. **DR-031 压测与首页**：k6 二进制在本机 `benchmarks/.bin/`（已 gitignore，不进 git；Windows `k6.exe` 与 Linux amd64 各一份）；正式压测需在 compose 同网络容器里跑 Linux k6（`docker run --rm --network demand-radar_default ...`），宿主 Windows k6 经 Docker 端口转发约 120–150 rps 瓶颈。前端默认 4 workers（`FRONTEND_WORKERS`，1–16）、每 worker 页面 HTML 缓存 300s（`HOME_HTML_CACHE_TTL_MS`）、`compress:false`；修改前端代码/镜像后要 `docker compose build frontend && docker compose up -d frontend`。压测时 `campus-elf` 未停（带背景负载通过），严格基线可停掉后复测。
 26. **DR-032 档案页**：① dev 库没有恰好覆盖 18 天的产品：product 1 覆盖 28 天（`coverage_lt_30d`），product 16 快照 `sample_sufficient=false`（`evidence_lt_30`）；18 天边界用真库集成测试验证；② `backend/app/**/*.py` 不能出现主题种子关键词字面量，状态句输出“差评”用 Unicode 转义常量；③ 档案页只有后端 Redis 300s 缓存，key `demandradar:public:profile:{product_id}`，证据下钻不缓存；改档案服务/路由后要重建 api 镜像，改前端后重建 frontend；④ `frontend/components/ProductEvidencePanel.tsx` 导出名是 `ThemeEvidencePanel`，不要按文件名导入；⑤ 前端 `Next` 的 `/product/[id]` 为 `force-dynamic`，构建不依赖后端。
+27. **DR-033 需求卡页**：① `backend/app/**/*.py` 仍不得出现主题种子关键词字面量（“新版/新版本/差评/广告/会员…”共 254 个），文案写“最新发布快照”而非“最新版本快照”；② 需求卡详情只有后端 Redis 300s 缓存，key `demandradar:public:cluster:{cluster_id}`，证据接口不缓存；改服务/路由后重建 api 镜像，改前端后重建 frontend；本地冒烟若发现截止日/内容陈旧，先清对应 `demandradar:public:cluster:*` key（TD-050）；③ 首页 HTML 缓存用 `renderToStaticMarkup`，`HomePageView`/`ClusterCard` 内不能渲染 Next 客户端 `Link`，卡片链接用原生 `<a>`；④ 前端 `/cluster/[id]` 路由目录在 PowerShell 下用 `-LiteralPath` 访问；⑤ `data_cutoff` 为全局 `max(evidence.review_date)`（dev 2026-12-22），不是簇内证据最大日期。
 
 ## 6. 未处置技术债
 
-见 `docs/tech-debt.md`，共 55 条（TD-001~TD-055）。DR-032 新增 TD-052（替代品为同品类同主题缺口推断，非真实迁移）、TD-053（功能缺口为主题级非功能点级）、TD-054（档案只读每日快照，失败停留上次）、TD-055（sitemap/结构化数据未做）；TD-042 已完成关闭（样本不足已在档案页标记且不参与横向排序）；TD-050 扩展为首页 Redis + 前端 HTML 缓存 + 档案 Redis key 均无主动失效（DR-043 处理）；TD-017 更新为已按应用评论页展示外链；无未处置条目。
+见 `docs/tech-debt.md`，共 58 条（TD-001~TD-058）。DR-033 新增 TD-056（快照不含证据成员 ID，头部读快照但证据链读实时）、TD-057（可切入角度为主题级配置模板，非簇级个性化且后台不可编辑）、TD-058（同赛道参照为低缺口推断，无产品功能清单，当前 15/30 簇无候选）；TD-049 已完成关闭（首页需求卡恢复 `/cluster/{id}` 链接）；TD-050 扩展为需求卡 key 无主动失效（DR-043 处理）；TD-045 仅详情页读 `cluster_version`（首页/档案仍读 `cluster`）；TD-055 扩展 `/cluster/[id]` SEO 未做；无未处置条目。
 
 ## 7. 下一步
 
-1. **DR-032 竞品档案页已完成并合并 PR #38**（`df225b4`；PR CI run 51933038074 全绿、main CI run 51933220444 success）；详细结果与偏差见 §1.11 与 `docs/design-briefs/DR-032.md §10`。
-2. 下一步按 milestone 进入 **DR-033 需求卡页**：先产出设计简报并等待负责人确认 K1–K6 后再编码（M3 顺序：DR-031 → DR-032 → DR-033 → DR-034）。需求卡页可复用 DR-032 的 `EvidenceSummary`（60 字）与证据外链组件。
-3. 待 M3 收口统一补：Playwright 全链路 E2E、200 VU 压测（首页已有基线；档案页/需求卡页首屏与搜索接口按 milestone 收口口径补）、60 字断言全绿、三页面+搜索全链路可点通（首页卡片跳转在 DR-033 补，搜索页在 DR-034 替换占位）。
-4. DR-031/032 遗留：首页两层缓存极端约 600s 陈旧 + 档案页缓存 300s 无主动失效（TD-050，DR-043 发布失效钩子处理）；首页关闭 gzip 由层 3 网关统一压缩（TD-051，同时复核档案页）；`campus-elf` 未停的严格冷基线可在停掉后复测。
-5. 已知不阻塞 M3 的差距：28 个已发布簇缺 `one_liner`（TD-034）、4362 个单条簇碎片化（TD-031）、归档快照 11 条残留（TD-041）、发布仅最小 CLI（TD-044~047）、B3 通知接入尚未实现（TD-004）、档案页 SEO 未做（TD-055）。
+1. **DR-033 需求卡页已完成并合并 PR #41**（`cb4dbde`；PR CI run 51943582996 全绿、main CI run 51943771159 success）；详细结果与偏差见 §1.12 与 `docs/design-briefs/DR-033.md §11`。
+2. 下一步按 milestone 进入 **DR-034 搜索三分支**：先产出设计简报并等待负责人确认待拍板项后再编码（M3 顺序：DR-031 → DR-032 → DR-033 → DR-034）。搜索页会替换 DR-031 的 `/search` 占位页（TD-048）；意图识别按“词表 + 打分”走数据库配置，禁止硬编码。
+3. 待 M3 收口统一补：Playwright 全链路 E2E（搜索“记账 广告” → 结果页首屏结论 → 竞品档案 → 差评主题下钻 → 证据外链）、200 VU 压测（首页已有基线；档案页/需求卡页首屏与搜索接口按 milestone 收口口径补）、60 字断言全绿、三页面+搜索全链路可点通。
+4. DR-031/032/033 遗留：首页两层缓存极端约 600s 陈旧 + 档案页/需求卡缓存 300s 无主动失效（TD-050，DR-043 发布失效钩子统一处理）；首页关闭 gzip 由层 3 网关统一压缩（TD-051，同时复核档案页/需求卡页）；`campus-elf` 未停的严格冷基线可在停掉后复测。
+5. 已知不阻塞 M3 的差距：28 个已发布簇缺 `one_liner`（TD-034）、4362 个单条簇碎片化（TD-031）、归档快照 11 条残留（TD-041）、发布仅最小 CLI（TD-044~047）、B3 通知接入尚未实现（TD-004）、档案页/需求卡页 SEO 未做（TD-055）、需求卡证据成员未随版本冻结（TD-056）、切入角度不能后台编辑（TD-057）、同赛道参照无功能清单（TD-058）。
 6. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M3，层 3 前必须关闭；B3 已关闭（口径见 `docs/spec.md` D12）。**一期未上线**（层 3 未启动）。

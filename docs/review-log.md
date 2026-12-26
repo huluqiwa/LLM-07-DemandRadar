@@ -35,6 +35,7 @@
 | PR #33（已合并 `c5a6275`） | DR-031 榜单首页设计简报 + M2 确认状态同步（纯文档，待负责人确认 K1–K6） | 自审（TD-015）：与 spec DR-031 GWT-1~4 / design §4.5 §5.1 §6 / AGENTS 红线对齐；无代码改动 | 纯文档 PR：密钥扫描 / 变更范围 pass，前后端 skipping 属预期 | 2026-12-26 |
 | PR #37（已合并 `aed8b50`） | DR-032 竞品档案页设计简报（纯文档，待负责人确认 K1–K6） | 自审（TD-015）：与 spec DR-032 GWT-1~5 / design / AGENTS 红线对齐；无代码改动 | 纯文档 PR：密钥扫描 / 变更范围 pass，前后端 skipping 属预期 | 2026-12-26 |
 | PR #38（已合并 `df225b4`） | DR-032 竞品档案页（后端档案/证据接口 + Redis 300s 缓存 + 前端八块页与主题下钻） | 自审 1 轮 | 0 | 2（已修：参数/主题校验、整卡外链） | 3（已修：静态词撞字/徽标补齐/404 文案） | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
+| PR #41（已合并 `cb4dbde`） | DR-033 需求卡页（后端详情/证据接口 + Redis 300s 缓存 + 角度配置 + 前端需求卡页与首页卡片链接恢复） | 自审 1 轮 | 0 | 0 | 0（过程中修复：首页 Link 兼容、全局截止日、静态词撞字、is_active 过滤） | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
 
 **合并后核对（2026-12-23）**：PR #1 四项 check 全绿 → squash 合并 → 删除 `feature/DR-001-scaffold` → main 推送 CI（run 51368283182）四个 job 全部 success。
 
@@ -151,6 +152,19 @@
   - **Minor 3：`/api/products/999999/profile` 原统一 404 返回“接口不存在”** → `main.py` 404 处理器支持自定义 detail，产品不存在返回“产品不存在”，其他未知路径仍“接口不存在”。
 - 偏差/未验证（如实）：① dev 库无恰好 18 天覆盖产品，GWT-2 的 18 天边界由真库测试覆盖，真实容器用 product 1（28 天）与 product 16（快照不足）验证不足分支；② DR-032 未单独跑 200 VU 压测（按 AGENTS 8.0 留 M3 收口），首屏耗时无正式统计；③ Playwright E2E 未补（M3 收口）；④ 独立审查未做（TD-015）。
 - 结论：自审 1 轮，Blocker 0 / Major 2（已修）/ Minor 3（已修）；后端全量 **263 passed** + ruff/format/mypy 全绿；前端 lint/typecheck/build 全绿；真容器 SSR 冒烟与 375px/no overflow/60 字/外链/下钻检查通过；PR #38 CI（run 51933038074）全绿并 squash 合并 `df225b4`；main 推送 CI（run 51933220444）success。一期未上线（层 3 未启动）。
+
+## DR-033 需求卡页自审明细（PR #41，2026-12-26，非独立审查）
+
+- 变更范围（23 个文件，含配置）：后端新增 `config/cluster_angles.yaml`、`backend/app/cluster_angles.py`、`backend/app/repositories/public_cluster_detail.py`、`backend/app/services/public_cluster_detail.py`、`backend/tests/test_public_cluster_detail_units.py`（6）、`backend/tests/test_public_cluster_detail.py`（10）；修改 `config/api.yaml`、`api_config.py`（6 个需求卡配置键与分页上限校验）、`main.py`（启动加载角度配置）、`repositories/public_products.py`（`PeerProductRow.is_active`）、`schemas/public.py`、`routers/public.py`（`GET /api/clusters/{id}` 与 `/evidence`）。前端新增 `lib/cluster-url.ts`、`components/ClusterDetailView.tsx`、`ClusterEvidenceChain.tsx`、`AngleList.tsx`、`ReferenceProducts.tsx`、`app/cluster/[id]/{page,not-found,error}.tsx`；修改 `lib/types.ts`、`lib/api.ts`、`components/ClusterCard.tsx`。无迁移、无新依赖、无 prompts/`.env` 改动。
+- 对照检查：6.2 编码规范（配置项/缓存/分页上限/角度模板全配置化，无硬编码；中文 docstring；异步 SQL/Redis）✅；3.2 安全红线（只读公开数据、不 SELECT `evidence.body`、错误体不暴露内部信息、ID/rating/page/size 严格校验、草稿/归档 404、无密钥入库）✅；6.1 Git 红线（功能分支 + PR #41，未直推 main，提交前检查 status/diff，密钥扫描无命中）✅；3.1 性能（详情 Redis 300s 单层缓存、故障/坏 JSON 降级 DB；未单独压测，留 M3 收口）✅；测试覆盖（GWT-1~4、快照优先与草稿字段不外露、最新 v2 快照、缓存命中/TTL/坏 JSON/Redis 故障、404/422、证据分组/星级/分页/越界空页、rating_counts、角度模板兜底、参照过滤排序、不泄露正文）✅；spec/design 一致性（K1–K6 与 D15）✅。
+- 开发/自审过程中修正（均已复测）：
+  1. **首页 500**：`ClusterCard` 最初用 Next 客户端 `Link` 包裹，但首页 HTML 缓存用 `renderToStaticMarkup` 渲染，服务端报错；改为原生 `<a href="/cluster/{id}">`，首页恢复 200 且含 `href="/cluster/9"`（TD-049 关闭）。
+  2. **数据截止日口径**：详情 `data_cutoff` 改为全局 `max(evidence.review_date)`（`get_latest_review_date`），与证据接口一致；dev 库实测 `2026-12-22`，与设计口径相符。
+  3. **静态关键词撞字**：服务文案“最新版本快照”含主题种子关键词“新版本/新版”子串，触发既有 GWT-5 静态检查；改为“最新发布快照”后通过。
+  4. **参照产品停用过滤**：`PeerProductRow` 增补 `is_active`，`build_reference_products` 过滤停用产品，避免把已停用产品列为同赛道参照。
+  5. **冒烟缓存陈旧**：真容器冒烟期间 Redis 中旧版本详情 key 导致 cutoff 仍为 12-21；清理本次产生的 `demandradar:public:cluster:9`、`demandradar:public:cluster:30` 后复测为 12-22；已并入 TD-050，发布/部署需注意同 key 失效。
+- 偏差/未验证（如实）：① 未单独跑 200 VU 压测（按 AGENTS 8.0 留 M3 收口），首屏耗时无正式统计；② Playwright 全链路 E2E 未补（M3 收口）；③ 独立审查未做（TD-015 已批准自审替代）。
+- 结论：自审 1 轮，Blocker 0 / Major 0；后端全量 **279 passed**（新增 16）+ ruff check / format --check / mypy 全绿；前端 lint/typecheck/build 全绿；真容器 SSR 冒烟与 375px/1280px 无横向溢出、四块首屏可见、60 字摘要、外链安全属性、草稿 404、分页/星级筛选检查通过；PR #41 CI（run 51943582996）全绿并 squash 合并 `cb4dbde`；main 推送 CI（run 51943771159）success。一期未上线（层 3 未启动）。
 
 ## 特别约定
 

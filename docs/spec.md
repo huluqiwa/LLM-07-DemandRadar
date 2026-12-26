@@ -349,6 +349,16 @@
 - **K6 缓存与 60 字**：档案页只做后端 Redis 300s 单层缓存（不加前端 HTML 缓存）；后端只返回 `summary_60`，前端统一由 `EvidenceSummary` 组件按字符截断至 ≤60 字，后续需求卡页复用同一组件。
 - **验收结果**：DR-032 GWT-1~5 已实现并在真实容器 / 真库测试验证，证据见 `docs/design-briefs/DR-032.md §10` 与 `docs/review-log.md`；新增 TD-052~TD-055，TD-042 关闭；性能压测与 Playwright E2E 留 M3 收口；一期未上线。
 
+### 3.8 需求卡页口径（D15，2026-12-26 负责人确认）
+
+- **K1 数据来源**：详情头部只读 `status='published'` 簇的最新 `cluster_version` 快照；证据链读实时 `cluster_evidence JOIN evidence JOIN product`；草稿/归档/不存在/缺最新版本快照统一 404 `需求簇不存在`；`data_cutoff` 取全局 `max(evidence.review_date)`。
+- **K2 缺失字段兜底**：顶部四块永不隐藏；`one_liner` 空显示“一句话定义待补充”；`trend` 空显示 `—` 与“趋势样本不足”；反证为空显示“暂无反证记录”且保留区块；`gap_grade`/`signal_label`/`trend_label` 由后端确定性映射（缺口分档复用 `pipeline.metrics.assign_gap_grade`）。
+- **K3 证据链接口**：`GET /api/clusters/{id}/evidence?rating=1-5&page=&size=`；默认 `size=20`、上限 50（超限 422）；按产品分组、组内 `review_date DESC → id DESC`、组间按筛选后产品总数降序 → `product_id ASC`；仅返回 `summary_60` 与 `id/rating/review_date/source_url`，绝不返回 `evidence.body`；`rating_counts` 固定含 `all` 与 `1`..`5` 且基于全簇成员统计、不受 `rating` 影响；排除 `summary_60` 为空的成员。
+- **K4 可切入角度**：`config/cluster_angles.yaml` 配置 13 个主题 + `default`（各 1–2 条方向提示）；主题 code 已配置取对应列表，主题为空/None 取 `default`，主题 code 存在但未配置返回 `[]`；页面固定标注“方向提示（配置模板，不是结论）”；配置不合法启动即失败。
+- **K5 同赛道参照产品**：同品类、启用、非本簇成员、快照样本充足且覆盖 ≥30 天、同主题缺口分低于本簇缺口分的候选，按 `gap_score ASC NULLS FIRST → product_id ASC` 取最多 3 个；快照缺该主题条目按 `gap_score=null` + “近 30 日无该主题负面记录”展示；`generic_rant`/簇主题为空/本簇缺口为空直接返回 `[]`；页面固定声明“参照候选（同品类同主题缺口推断，不代表已上线同类功能）”。
+- **K6 缓存**：详情后端 Redis 300s 单层缓存（`demandradar:public:cluster:{id}`），Redis 超时/连接失败/坏 JSON 降级直查 DB；证据接口不缓存；前端详情不设页面级 HTML 缓存；发布后无主动失效见 TD-050。
+- **验收结果**：DR-033 GWT-1~4 已实现并在真库测试与真实容器验证，证据见 `docs/design-briefs/DR-033.md §11` 与 `docs/review-log.md`；后端全量 279 passed、前端 lint/typecheck/build 全绿；新增 TD-056~TD-058，关闭 TD-049，扩展 TD-050/TD-045/TD-055；性能压测与 Playwright E2E 留 M3 收口；一期未上线。
+
 ---
 
 ## 4. 待确认假设（开发中发现即登记，不静默采用）
