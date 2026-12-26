@@ -2,19 +2,32 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-26 · M2 已确认收口；M3 进行中：DR-031 设计简报待确认）
+## 1. 当前状态（2026-12-26 · M3 进行中：DR-031 榜单首页已完成并合并，下一功能点 DR-032）
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：**M2 语义与指标已由负责人于 2026-12-26 确认收口**（验收记录 `docs/milestone-M2-closure.md`）；已进入 M3 首个功能点 **DR-031 榜单首页**，设计简报 `docs/design-briefs/DR-031.md` 已产出，**待负责人确认 K1–K6 后编码**（尚未写 M3 生产代码、未建功能分支） |
-| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行（global 1 / product 50 / cluster 4711；其中活跃 4700 + 已归档旧快照 11，TD-041）**；`task_run` 最新 #40（反证 #29–#40，metrics #28） |
-| 技术债 | **47 条**（TD-001~TD-047）：M2 收口逐条评审并处置；新增 TD-044~047；TD-004 按 B3 产品化口径更新；TD-025/038/041/043 等 M2 复查项已写明决策与去向；无未处置条目 |
-| 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1；前端 next 16.5.3 / eslint-config-next 16.5.3 / postcss 8.5.23；本地容器 7 个 healthy |
-| 分支 | `main` 最新 `c5a6275`（PR #33 后干净）：DR-031 设计简报与 M2 确认状态同步已合并；**等待负责人确认 K1–K6**，确认前不建功能分支 |
-| 最近 CI | PR #33（纯文档）全绿（变更范围识别 / 密钥扫描 pass，前后端 skipping 属预期）→ squash 合并 `c5a6275` → main 推送 CI（run 51918702997）success；前序 PR #32 → `fd72991`（run 51833042862）；代码门禁最近为 PR #30（后端 226 passed / ruff / format / mypy 全绿，main run 51831753813 success） |
+| 当前阶段 | 阶段三 层 1：**M2 已由负责人确认收口**；**M3 首个功能点 DR-031 榜单首页已完成并合并 PR #35（`b6b6041`）**；下一步按 milestone 进入 **DR-032 竞品档案页**（先产出设计简报并等负责人确认再编码） |
+| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行（global 1 / product 50 / cluster 4711；其中活跃 4700 + 已归档旧快照 11，TD-041）**；已发布簇 30 个中仅 2 个有 `one_liner`（TD-034）；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
+| 技术债 | **51 条**（TD-001~TD-051）：新增 TD-048（`/search` 占位，DR-034 替换）、TD-049（首页卡片暂不可点击，DR-033 补）、TD-050（发布/合并/归档未主动失效两层缓存，极端约 600s 陈旧，DR-043 加失效钩子）、TD-051（关闭 Next 每请求 gzip，层 3 网关统一压缩）；TD-042 更新为由 DR-032 落地并 M3 收口核对；无未处置条目 |
+| 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3；本地容器 7 个 healthy（frontend 默认 4 workers） |
+| 分支 | `main` 最新 `b6b6041`（PR #35 合并后干净）；无进行中功能分支；下一功能点从 `main` 拉 `feature/DR-032-...` |
+| 最近 CI | PR #35 CI 全绿（变更范围识别 / 密钥扫描 / 前端门禁 33–36s / 后端门禁 1m6s–1m9s，PR run 51928269994）→ squash 合并 `b6b6041` → main 推送 CI（run 51928472502）success；前序 PR #34 → `2a2cc5a`（docs）、PR #33 → `c5a6275`（docs） |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
+
+### 1.10 DR-031 做到哪了（2026-12-26，已合并 PR #35）
+
+| 项 | 结果 |
+| --- | --- |
+| 实现范围 | 后端 `config/api.yaml`（`home_page_size=20`、`list_max_page_size=50`、`list_cache_ttl_seconds=300`、`redis_timeout_seconds=0.5`、`cache_key_prefix`）、`api_config.py`、`schemas/public.py`、`repositories/clusters.py`（排序/分页/计数/最新评论日）、`services/public_clusters.py`（Redis 缓存+失效降级直查 DB）、`routers/public.py`（`GET /api/clusters`、`GET /api/meta`）、`main.py`（注册路由、`X-Trace-Id` 中间件、统一错误体 `{code,message,trace_id}`）；前端 Tailwind 4 + 最小 shadcn 原语、首页 SSR（Top20、数据截止日、空态/降级态、搜索框）、`/search` 占位页、页面 HTML 缓存（300s single-flight）、`cluster-server.cjs` 4 workers、`compress:false`；压测脚本/报告/资源采样 `benchmarks/k6-home.*` |
+| 测试 / 门禁 | 后端新增 19 项（共 **245 passed**），ruff check / ruff format --check / mypy 全绿；前端 `npm run lint`、`npm run typecheck`、`npm run build`（无后端）全绿；PR #35 CI 全绿（run 51928269994），main CI（run 51928472502）success |
+| GWT-1~4 证据 | GWT-1 真实容器冒烟：HTTP 200、20 张 `cluster-card`、含“数据截止 2026-12-22”、无“今天/今日”；GWT-2：空库→空态+搜索框，API 不可达→降级文案+搜索框、无裸报错/内部地址；GWT-4：只读 published、不返回 `evidence.body`、不调模型、`data_cutoff=max(evidence.review_date)`、Redis 故障降级，由新测试+全量回归覆盖；375px 设备模拟 `scrollWidth=375` 无横向溢出 |
+| GWT-3 压测 | 最终通过（`benchmarks/k6-home.md`，2026-12-26 17:12:48–17:17:48 CST，compose 同网络 Linux k6 容器）：200 VU × 5m、sleep=1s、`DISCARD_BODIES=1`；请求 45,962，吞吐 152.53 rps，错误率 0%，检查通过率 100%；P50=127.41ms、**P95=1123.12ms（1.12s）≤1.5s**、P99=1776.44ms、max=4412.87ms；frontend 内存峰值 297.8/768 MiB、CPU max 606.9%；api avg CPU 9.4%；postgres 78.1/3072 MiB；redis 10.0/1024 MiB |
+| 关键偏差/坑 | ① 首次单 worker 无页面缓存压测 P95=4.23s、错误率 4.74% 不达标 → 按 K2 预案加页面 HTML 缓存，并追加 4 workers + `compress:false`；两层缓存极端最多约 600s 陈旧（TD-050），层 3 前复核；② `DISCARD_BODIES=1` 仅 k6 丢弃响应体，服务端仍发约 77KB HTML，内容断言由独立冒烟/后端测试覆盖；③ 压测时 `campus-elf` 未停（约 5.0GiB、CPU 空载），按带背景负载仍通过记录，严格基线待停掉后复测；④ Windows 宿主 k6 受 Docker 端口转发约 120–150 rps 瓶颈，正式压测改用容器内 Linux k6；⑤ 独立审查未做（TD-015 已批准自审替代） |
+| 新登记 TD | TD-048 `/search` 占位待 DR-034；TD-049 卡片暂不可点待 DR-033；TD-050 两层缓存发布未主动失效待 DR-043；TD-051 关闭 gzip 层 3 网关处理；TD-042 改为 DR-032/M3 收口核对 |
+| 未验证/遗留 | `docs/spec.md` H7 待负责人追认多 worker/关闭 gzip 的工程取舍；正式生产 200 并发/公网未验证；一期未上线 |
+| 下一步 | 按 milestone 进入 **DR-032 竞品档案页**：先产出设计简报并等待负责人确认；不跳过 M3 顺序（DR-032 → DR-033 → DR-034） |
 
 ### 1.7 DR-023 做到哪了（2026-12-26）
 
@@ -42,7 +55,7 @@
 | 已知差距 | 30 个已发布簇仅 2 个有 `one_liner`（TD-034）；4362 个单条簇仍碎片化（TD-031）；归档簇 11 条旧快照残留（TD-041）；最小 CLI 无 HTTP/鉴权（TD-044~047）；未上线 |
 | 下一步 | 负责人已于 2026-12-26 确认 M2 收口；进入 M3 的 DR-031 榜单首页：设计简报 `docs/design-briefs/DR-031.md` 已产出，待负责人确认 K1–K6 后编码 |
 
-### 1.9 DR-031 设计简报（2026-12-26，待负责人确认 K1–K6）
+### 1.9 DR-031 设计简报（2026-12-26，K1–K6 已确认；实现结果见 §1.10）
 
 | 项 | 结果 |
 | --- | --- |
@@ -233,14 +246,16 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 
 23. **M2 收口写库顺序**：合并簇 11 组 → `metrics compute` 刷新指标 → 写反证（仅 draft 可写）→ `publish --dry-run` 核对 → 正式发布。合并会清空 `one_liner`（TD-034），发布后不能再写反证（K3）；`metrics compute` 只 upsert 活跃簇，归档簇旧快照会留在 `snapshot` 表（TD-041）。
 24. **宿主机跑 M2 CLI**：`.env` 的 `DATABASE_URL` 使用容器名 `postgres:5432`，宿主直接 `uv run python -m app.cli ...` 需在进程内派生 `@127.0.0.1:15432` 覆盖；不要在日志/回复打印连接串或密码。`docker compose` 的 api/worker/scheduler 是旧镜像构建，未 rebuild 前容器内没有 PR #30 新子命令。
+25. **DR-031 压测与首页**：k6 二进制在本机 `benchmarks/.bin/`（已 gitignore，不进 git；Windows `k6.exe` 与 Linux amd64 各一份）；正式压测需在 compose 同网络容器里跑 Linux k6（`docker run --rm --network demand-radar_default ...`），宿主 Windows k6 经 Docker 端口转发约 120–150 rps 瓶颈。前端默认 4 workers（`FRONTEND_WORKERS`，1–16）、每 worker 页面 HTML 缓存 300s（`HOME_HTML_CACHE_TTL_MS`）、`compress:false`；修改前端代码/镜像后要 `docker compose build frontend && docker compose up -d frontend`。压测时 `campus-elf` 未停（带背景负载通过），严格基线可停掉后复测。
 
 ## 6. 未处置技术债
 
-见 `docs/tech-debt.md`，共 47 条（TD-001~TD-047）。M2 收口逐条评审并处置，无未处置条目；M2 相关决策：TD-003 已完成、TD-004 B3 产品化口径已确认（M2 用日志+后台看板兜底）、TD-017/021/022/024/025/028/031/032/034/037/038/041/043 已更新处置与去向、TD-044~047 为新登记（最小 CLI / 前台版本快照消费 / 审计表 / 重新发布）。详细验收与差距见 `docs/milestone-M2-closure.md`。
+见 `docs/tech-debt.md`，共 51 条（TD-001~TD-051）。M2 收口 47 条无未处置；DR-031 新增 TD-048~TD-051（`/search` 占位、卡片暂不可点、两层缓存发布未主动失效、关闭 gzip 留层 3 网关），TD-042 更新为由 DR-032 落地并在 M3 收口核对。
 
 ## 7. 下一步
 
-1. **M2 已由负责人于 2026-12-26 确认收口**（`docs/milestone-M2-closure.md`）：五项收口条件达标、47 条技术债全部处置、完整评估通过、后端 226 passed。
-2. 当前处于 **M3 层 1 首个功能点 DR-031 榜单首页**：设计简报 `docs/design-briefs/DR-031.md` 已产出，**等待负责人确认 K1–K6 后编码**；M3 顺序不变：**DR-031 → DR-032 竞品档案页 → DR-033 需求卡页 → DR-034 搜索三分支**；DR-031 完成前按 K6 跑 k6 200 VU×5min（TD-005 提前验证 GWT-3）。
-3. 已知不阻塞 M2 的差距：28 个已发布簇缺 `one_liner`（TD-034）、4362 个单条簇碎片化（TD-031）、归档快照 11 条残留（TD-041）、发布仅最小 CLI（TD-044~047）、B3 通知接入尚未实现（TD-004）。
-4. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M3，层 3 前必须关闭；B3 已关闭（口径见 `docs/spec.md` D12）。
+1. **M2 已收口；M3 首个功能点 DR-031 榜单首页已完成并合并 PR #35**（`b6b6041`；PR CI run 51928269994 全绿、main CI run 51928472502 success）；详细结果与偏差见 §1.10 与 `docs/design-briefs/DR-031.md §9`。
+2. 下一步按 milestone 进入 **DR-032 竞品档案页**：先产出设计简报并等待负责人确认后再编码（M3 顺序：DR-031 → DR-032 → DR-033 → DR-034）。
+3. DR-031 遗留/待追认：`docs/spec.md` H7 记录了压测后追加的多 worker/关闭逐请求 gzip 取舍；TD-050 两层缓存极端约 600s 陈旧，DR-043 发布失效钩子需同时处理前端各 worker HTML 缓存与后端 Redis；TD-051 关闭 gzip 由层 3 网关统一压缩；`campus-elf` 未停的严格冷基线可在停掉后复测。
+4. 已知不阻塞 M3 的差距：28 个已发布簇缺 `one_liner`（TD-034）、4362 个单条簇碎片化（TD-031）、归档快照 11 条残留（TD-041）、发布仅最小 CLI（TD-044~047）、B3 通知接入尚未实现（TD-004）。
+5. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M3，层 3 前必须关闭；B3 已关闭（口径见 `docs/spec.md` D12）。**一期未上线**（层 3 未启动）。
