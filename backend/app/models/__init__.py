@@ -3,6 +3,7 @@
 from app.models.base import Base
 from app.models.catalog import Category, Evidence, Product, RawReview, SuggestTerm
 from app.models.metrics import Snapshot
+from app.models.search import IntentTerm
 from app.models.tasks import TaskRun, TaskState
 from app.models.theme import Cluster, ClusterEvidence, ClusterVersion, Theme, ThemeCandidate
 from app.models.users import (
@@ -26,6 +27,7 @@ __all__ = [
     "ExportLog",
     "Favorite",
     "Feedback",
+    "IntentTerm",
     "Product",
     "RawReview",
     "SearchLog",

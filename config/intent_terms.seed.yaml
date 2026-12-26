@@ -1,0 +1,190 @@
+# intent_terms.seed.yaml — 搜索意图词表种子（DR-034）
+#
+# 只由 CLI 幂等导入 intent_term 表（仅插入缺失项，不覆盖库中已改的 weight/is_active）：
+#   python -m app.cli search seed-terms
+# 运行期只读数据库；本文件词条不得出现在 backend/app 源码里（静态断言）。
+#
+# evaluative: 评价性词（weight 默认 1.00；实际得分 = config/search.yaml 的 evaluative_base × weight）
+# category_aliases: 品类别名，映射到已有 category.code
+
+evaluative:
+  - term: 广告
+    weight: 1.00
+  - term: 弹窗
+    weight: 1.00
+  - term: 开屏
+    weight: 1.00
+  - term: 会员墙
+    weight: 1.00
+  - term: 强制看
+    weight: 1.00
+  - term: 弹屏
+    weight: 1.00
+  - term: 摇一摇
+    weight: 1.00
+  - term: 会员
+    weight: 1.00
+  - term: 收费
+    weight: 1.00
+  - term: 付费
+    weight: 1.00
+  - term: 订阅费
+    weight: 1.00
+  - term: 自动续费
+    weight: 1.00
+  - term: 自动扣费
+    weight: 1.00
+  - term: 乱收费
+    weight: 1.00
+  - term: 涨价
+    weight: 1.00
+  - term: 退款
+    weight: 1.00
+  - term: 退钱
+    weight: 1.00
+  - term: 扣费
+    weight: 1.00
+  - term: 闪退
+    weight: 1.00
+  - term: 卡顿
+    weight: 1.00
+  - term: 卡死
+    weight: 1.00
+  - term: 死机
+    weight: 1.00
+  - term: 发烫
+    weight: 1.00
+  - term: 耗电
+    weight: 1.00
+  - term: 白屏
+    weight: 1.00
+  - term: 黑屏
+    weight: 1.00
+  - term: 无响应
+    weight: 1.00
+  - term: 打不开
+    weight: 1.00
+  - term: 预览失败
+    weight: 1.00
+  - term: 数据丢失
+    weight: 1.00
+  - term: 同步失败
+    weight: 1.00
+  - term: 隐私
+    weight: 1.00
+  - term: 泄露
+    weight: 1.00
+  - term: 权限
+    weight: 1.00
+  - term: 验证码
+    weight: 1.00
+  - term: 账号
+    weight: 1.00
+  - term: 登录不了
+    weight: 1.00
+  - term: 封号
+    weight: 1.00
+  - term: 客服
+    weight: 1.00
+  - term: 售后
+    weight: 1.00
+  - term: 投诉
+    weight: 1.00
+  - term: 没人理
+    weight: 1.00
+  - term: 推诿
+    weight: 1.00
+  - term: 推送
+    weight: 1.00
+  - term: 骚扰
+    weight: 1.00
+  - term: 消息太多
+    weight: 1.00
+  - term: 搜不到
+    weight: 1.00
+  - term: 内容质量
+    weight: 1.00
+  - term: 虚假信息
+    weight: 1.00
+  - term: 难用
+    weight: 1.00
+  - term: 不好用
+    weight: 1.00
+  - term: 操作复杂
+    weight: 1.00
+  - term: 排版
+    weight: 1.00
+  - term: 体验差
+    weight: 1.00
+  - term: 垃圾
+    weight: 1.00
+  - term: 差评
+    weight: 1.00
+  - term: 坑钱
+    weight: 1.00
+  - term: 无语
+    weight: 1.00
+  - term: 失望
+    weight: 1.00
+  - term: 恶心
+    weight: 1.00
+
+category_aliases:
+  - term: 记账
+    category_code: accounting
+  - term: 记账软件
+    category_code: accounting
+  - term: pdf工具
+    category_code: scan_pdf
+  - term: 扫描文档
+    category_code: scan_pdf
+  - term: 笔记
+    category_code: notes
+  - term: 记事本
+    category_code: notes
+  - term: 待办
+    category_code: todo_productivity
+  - term: 待办清单
+    category_code: todo_productivity
+  - term: 效率工具
+    category_code: todo_productivity
+  - term: 截图
+    category_code: screenshot_markup
+  - term: 截图标注
+    category_code: screenshot_markup
+  - term: 旅行
+    category_code: travel
+  - term: 旅游
+    category_code: travel
+  - term: 行程规划
+    category_code: travel
+  - term: 健身
+    category_code: fitness_diet
+  - term: 减肥
+    category_code: fitness_diet
+  - term: 饮食记录
+    category_code: fitness_diet
+  - term: 会议
+    category_code: meeting_notes
+  - term: 会议记录
+    category_code: meeting_notes
+  - term: 文件管理
+    category_code: file_manager
+  - term: 二手
+    category_code: secondhand
+  - term: 二手交易
+    category_code: secondhand
+  - term: 闲置
+    category_code: secondhand
+  - term: 网盘
+    category_code: cloud_drive
+  - term: 云盘
+    category_code: cloud_drive
+  - term: 招聘
+    category_code: jobs
+  - term: 求职
+    category_code: jobs
+  - term: 租房
+    category_code: housing
+  - term: 买房
+    category_code: housing

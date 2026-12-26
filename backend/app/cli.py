@@ -21,6 +21,7 @@
     python -m app.cli clusters set-counter-evidence <cluster_id> --text "..."
     python -m app.cli clusters publish <id> [<id> ...] [--dry-run] [--json]
     python -m app.cli metrics compute [--json]
+    python -m app.cli search seed-terms
 """
 
 from __future__ import annotations
@@ -61,6 +62,7 @@ from app.services.products import (
     seed_products,
     set_collect_enabled,
 )
+from app.services.search_terms import seed_intent_terms
 from app.services.themes import classify_pending as classify_themes_pending
 from app.services.themes import list_themes, seed_themes
 
@@ -164,6 +166,13 @@ def build_parser() -> argparse.ArgumentParser:
     m_compute = m_sub.add_parser("compute", help="计算产品/簇指标并 upsert 每日快照（不调用模型）")
     m_compute.add_argument(
         "--json", action="store_true", dest="as_json", help="输出 JSON 摘要（默认即为 JSON）"
+    )
+
+    search = sub.add_parser("search", help="搜索意图词表维护")
+    s_sub = search.add_subparsers(dest="search_command", required=True)
+    s_sub.add_parser(
+        "seed-terms",
+        help="从 config/intent_terms.seed.yaml 幂等导入意图词表（不覆盖已存在行）",
     )
     return parser
 
@@ -455,6 +464,17 @@ async def _cmd_metrics(args: argparse.Namespace) -> int:
     return 1
 
 
+async def _cmd_search(args: argparse.Namespace) -> int:
+    """执行 search 子命令：幂等灌入意图词表并输出计数 JSON。"""
+    factory = get_session_factory()
+    if args.search_command == "seed-terms":
+        async with factory() as session:
+            summary = await seed_intent_terms(session)
+        print(json.dumps(asdict(summary), ensure_ascii=False))
+        return 0
+    return 1
+
+
 async def _dispatch(args: argparse.Namespace) -> int:
     """按子命令分发，结束时释放数据库引擎。"""
     try:
@@ -468,6 +488,8 @@ async def _dispatch(args: argparse.Namespace) -> int:
             return await _cmd_clusters(args)
         if args.command == "metrics":
             return await _cmd_metrics(args)
+        if args.command == "search":
+            return await _cmd_search(args)
         return await _cmd_collect(args)
     finally:
         await get_engine().dispose()
