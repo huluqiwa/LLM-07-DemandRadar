@@ -392,7 +392,7 @@ CREATE INDEX idx_cluster_title_trgm ON cluster USING gin (title gin_trgm_ops);
 
 🔴 前台文案禁止出现"今天/今日"，统一写"数据截止 YYYY-MM-DD"，取值为 `max(evidence.review_date)`。原因：评论 RSS 实测有 1–2 天延迟，按系统时间切窗会出现恒为 0 的空列表。
 
-🔴 每个产品必须展示覆盖区间 `coverage_start ~ coverage_end`。当某产品近 30 日证据数 < 30 时，页面标注"样本区间不足"，该产品的相关指标不参与跨产品排序。
+🔴 每个产品必须展示覆盖区间 `coverage_start ~ coverage_end`（闭区间天数 = `coverage_end - coverage_start + 1`）。当某产品覆盖不足 30 天，或近 30 日快照 `sample_sufficient=false` 时，页面标注"样本区间不足"并展示原因，该产品的相关指标不参与跨产品排序（DR-032 落盘，`services/public_profile.py::evaluate_sample_sufficiency`）。
 
 ### 4.2 缺口分（gap_score）
 
@@ -433,6 +433,19 @@ gap_score   = round(100 * gap_raw, 2)
 - 前端：`/` 为 `force-dynamic` SSR；每个 worker 进程内有首页 HTML 缓存 300s（`HOME_HTML_CACHE_TTL_MS` 可覆盖，过期 single-flight 回源，降级态缓存 5s；`frontend/lib/home-html-cache.ts`），默认 4 个 worker（`FRONTEND_WORKERS`，`frontend/cluster-server.cjs`），关闭 Next 逐请求 gzip（`compress: false`，TD-051）。
 - 缓存陈旧边界：两层缓存极端相位最多约 600s 陈旧；DR-043 发布后主动失效时需同时覆盖后端 Redis 与各 worker 页面缓存（TD-050）。
 
+### 4.6 竞品档案页（DR-032 落盘）
+
+数据源：`snapshot(scope='product')` 最新快照 + `product` / `evidence` 明细；不实时重算、不新增表、不调模型。`data_cutoff = max(evidence.review_date)`。
+
+- **样本充足判定**：`coverage_days < 30`（`coverage_lt_30d`）或快照 `sample_sufficient=false`（`evidence_lt_30`）任一成立即不足；横向对照中充足产品按缺口分降序在前，不足产品排最后并显示"样本区间不足"，不参与排名。
+- **一句话状态**：确定性模板，取近 30 日评论数、负面数、Top1 主题占比与缺口分；样本不足时前缀"样本区间不足："；无快照/无数据返回空态句。
+- **主题分段**：取产品快照 `themes` 中 `cnt_30d > 0` 的主题，`share = cnt_30d / cnt_30d_total`，按 `gap_score` 降序；"未归类"残差段 = 总负面数 − 已归类负面数，占比 = 残差 / 总负面数；下钻用 `/product/{id}?theme=<id|unclassified>&rating=1-5&page=n`。
+- **原声 3 条**：近 30 日、`rating ≤ 3`、`summary_60` 非空，按 `rating ASC, review_date DESC, id DESC` 取 3 条；仅返回 `summary_60`，不 SELECT `body`；整卡外链 `source_url`（`target="_blank" rel="noopener noreferrer"`）。
+- **替代品流向**：同品类、同 Top 可行动主题（排除 `generic_rant`）、缺口分更低候选按缺口分升序取 3 条，页面固定声明"替代候选（同品类同主题缺口推断，不是真实用户迁移数据）"（TD-052）。
+- **功能缺口**：产品快照主题排除 `generic_rant` 且 `cnt_30d > 0`，按缺口分降序取 3 条，可下钻（TD-053）。
+- **证据下钻 API**：`GET /api/products/{id}/evidence?theme=<id|unclassified>&rating=1-5&page=&size=`，默认 `size=20`、上限 50，`theme` 仅允许 bigint 范围正整数或 `unclassified`；无快照/无数据返回 200 空块，产品不存在 404。
+- **缓存**：仅后端 Redis 单层缓存 `demandradar:public:profile:{product_id}` TTL 300s（`config/api.yaml`）；Redis 超时/连接失败/坏 JSON 降级直查 DB；不加前端页面缓存；证据下钻接口不缓存。缓存过期后运营发布不会主动失效（TD-050 扩展）。
+
 ---
 
 ## 5. 接口契约
@@ -446,7 +459,8 @@ gap_score   = round(100 * gap_raw, 2)
 | GET | `/api/clusters?sort=gap&page=1&size=20` | ✅ DR-031 已实现 | 榜单首页数据：默认 size 取配置（20）、上限 50（超限 422）、只读 published、不返回 `evidence.body`；响应含 `items,page,size,total,total_pages,sort,data_cutoff` |
 | GET | `/api/meta` | ✅ DR-031 已实现 | 最小口径：`{data_cutoff, published_cluster_count}`；各源覆盖情况后续功能点补 |
 | GET | `/api/clusters/{id}` | 规划（DR-033） | 需求卡：定义、缺口分、趋势、证据链、可切入角度、同赛道类似功能 |
-| GET | `/api/products/{id}/profile` | 规划（DR-032） | 竞品档案：头信息、状态一句话、主题堆叠条、原声 3 条、替代品流向、功能缺口、横向对照 |
+| GET | `/api/products/{id}/profile` | ✅ DR-032 已实现 | 竞品档案八块：头信息、状态一句话、主题堆叠条（含未归类残差）、原声 3 条、替代品流向、功能缺口、横向对照、覆盖区间声明；Redis 300s 缓存；不存在返回 404 |
+| GET | `/api/products/{id}/evidence?theme=<id\|unclassified>&rating=1-5&page=&size=` | ✅ DR-032 已实现 | 主题下钻证据分页（默认 20、上限 50）；支持星级过滤与 `unclassified`；仅返回 `summary_60` 与外链字段，不返回 `body`；不缓存 |
 | GET | `/api/search?q=` | 规划（DR-034） | 三分支搜索，返回 `intent` + 结果块 |
 
 🟡 统一错误体 `{code,message,trace_id}` + 响应头 `X-Trace-Id`；422/500 等由 `main.py` 统一处理，不暴露堆栈/SQL/连接串。
@@ -498,7 +512,7 @@ gap_score   = round(100 * gap_raw, 2)
 | 路由 | 页面 | 渲染 |
 | --- | --- | --- |
 | `/` | 榜单首页：Top 20 需求簇 + 搜索框 + 数据截止日 | SSR（`force-dynamic`）+ 4 workers + 前端页面 HTML 缓存 300s + 后端 Redis 300s；关闭逐请求 gzip（TD-051） |
-| `/product/[id]` | 竞品档案页 | SSR + 300s 缓存 |
+| `/product/[id]` | 竞品档案页（八块固定顺序 + 同页主题/星级分页下钻） | DR-032 已实现：`force-dynamic` SSR + 后端 Redis 300s 单层缓存（无前端 HTML 缓存）；非法/不存在 ID 返回 404；接口异常显示降级视图 |
 | `/cluster/[id]` | 需求卡页 | SSR |
 | `/search?q=` | 搜索结果页（三分支同页不同块） | DR-031 为占位页（展示关键词 + 建设中，TD-048）；DR-034 替换为 SSR 不缓存 |
 | `/admin/*` | 运营后台 | SSR + 客户端交互，强制登录 |
@@ -569,7 +583,7 @@ gap_score   = round(100 * gap_raw, 2)
 | 层 | 位置 | 内容 | 改后生效 |
 | --- | --- | --- | --- |
 | 密钥与连接 | `.env` | `LLM_*`、`BGE_M3_ENDPOINT`、`DATABASE_URL`、`REDIS_URL`、`JWT_SECRET`、`ADMIN_INIT_*`、`COOKIE_SECURE`、`HOME_HTML_CACHE_TTL_MS`（默认 300000）、`FRONTEND_WORKERS`（默认 4，范围 1–16） | 重启 |
-| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；新增 `config/api.yaml`（`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`） | 重启 |
+| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；`config/api.yaml`（DR-031：`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`；DR-032：`profile_cache_ttl_seconds`、`profile_cache_prefix`、`profile_evidence_page_size`、`profile_evidence_max_page_size`、`profile_top_evidence_count`、`profile_feature_gap_count`、`profile_substitute_count`） | 重启 |
 | 动态业务配置 | 数据库配置表 | 主题词表、意图词表、榜单阈值、**采集目录（品类与产品清单）** | 后台保存或 CLI 即生效 |
 | 提示词 | `prompts/*.md` | 摘要、簇定义、结论模板 | 下次调用 |
 
@@ -592,6 +606,7 @@ gap_score   = round(100 * gap_raw, 2)
 | ADR-09 | 一期不做独立向量库 / 不做重排序模型 | 规则排序在 50 条候选上足够 | 低 |
 | ADR-10 | 后台单角色 admin，不做权限配置化 | 单租户单人运营 | 低 |
 | ADR-11 | DR-031 首页性能：前端页面 HTML 缓存 300s + 4 workers + 关闭逐请求 gzip（TD-051） | 首次 200 VU 压测单 worker 无页面缓存 P95=4.23s/错误率 4.74% 不达标；追加后同口径 P95=1.12s、错误率 0%（见 `benchmarks/k6-home.md`）；页面缓存属 K2 预案，多 worker 与关闭 gzip 为压测驱动的实现取舍 | 低（可调 `FRONTEND_WORKERS`/TTL，恢复 gzip 改回配置并复测；压测报告已留档） |
+| ADR-12 | DR-032 档案页：只读最新产品快照 + SQL 明细、后端 Redis 300s 单层缓存、同页 query 参数下钻、共享 `EvidenceSummary` 60 字组件（K1–K6） | 不新增指标表/不实时重算，避免与 DR-023 指标口径分叉；档案页没有首页的 200 VU 压测瓶颈，单层缓存足够且发布后最坏 5 分钟可见；60 字只在一处收口，后续需求卡页复用；替代品与功能缺口均明确标注推断/主题级边界 | 低（缓存/条数均为 `config/api.yaml` 配置；需要实时性可减 TTL；替代品口径可后续替换） |
 
 ---
 
@@ -608,6 +623,8 @@ gap_score   = round(100 * gap_raw, 2)
 🟡 压测脚本与报告存 `benchmarks/`，压测前需确认 `campus-elf` 那套已停，否则数据无效。
 
 🟢 DR-031 实测（2026-12-26，`benchmarks/k6-home.md`）：200 VU × 5 分钟、sleep=1s、`DISCARD_BODIES=1`，compose 同网络 Linux k6 容器，请求 45,962、吞吐 152.53 req/s、**P50=127.41ms / P95=1123.12ms / P99=1776.44ms / max=4412.87ms**、错误率 0%、检查通过率 100%；frontend 内存峰值 297.8/768 MiB、CPU max 606.9%（4 workers），api CPU avg 9.4%。两项说明：(1) 压测时 `campus-elf` 容器未停（约 5.0 GiB、CPU 空载），按“带背景负载仍通过”记录，严格冷基线待停掉后复测；(2) `DISCARD_BODIES=1` 只丢弃 k6 侧响应体，服务端仍发送约 77KB HTML，页面内容断言由独立冒烟与后端测试覆盖。P99 超过 1.5s 但 GWT-3 只考核 P95。
+
+🟢 DR-032 档案页：未单独跑 200 VU 压测（按 AGENTS §8.0 层 1 不做压测，留 M3 收口统一压测）；已通过本地真容器 SSR 冒烟与后端 Redis 300s 缓存测试（命中/TTL/坏 JSON/Redis 故障降级）。档案页只做后端单层缓存，无前端 HTML 缓存；首屏实测耗时未做正式统计，M3 收口按 k6/浏览器口径补测。
 
 ---
 

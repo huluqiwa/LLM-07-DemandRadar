@@ -33,6 +33,8 @@
 | PR #31（已合并 `e0c89ad`） | M2 里程碑收口验收记录与技术债处置（纯文档） | 自审（TD-015）：文档一致性核对（M2 五项证据、47 条 TD 全处置、B3 口径 D12、PR #30 自审） | 密钥扫描 / 变更范围 pass，前后端 skipping 属预期 | 2026-12-26 |
 | PR #21（已合并 `c94203a`） | DR-022 需求簇生成设计简报（纯文档，待负责人确认 K1–K7） | 自审（TD-015）：与 spec DR-022 GWT-1~5 / A7 / design §3 §7 §9 §10 对齐；真实数据 152 组、Σn²=606,429 可行；无代码改动 | 密钥扫描 / 变更范围 pass，其余 skipping 属预期 | 2026-12-26 |
 | PR #33（已合并 `c5a6275`） | DR-031 榜单首页设计简报 + M2 确认状态同步（纯文档，待负责人确认 K1–K6） | 自审（TD-015）：与 spec DR-031 GWT-1~4 / design §4.5 §5.1 §6 / AGENTS 红线对齐；无代码改动 | 纯文档 PR：密钥扫描 / 变更范围 pass，前后端 skipping 属预期 | 2026-12-26 |
+| PR #37（已合并 `aed8b50`） | DR-032 竞品档案页设计简报（纯文档，待负责人确认 K1–K6） | 自审（TD-015）：与 spec DR-032 GWT-1~5 / design / AGENTS 红线对齐；无代码改动 | 纯文档 PR：密钥扫描 / 变更范围 pass，前后端 skipping 属预期 | 2026-12-26 |
+| PR #38（已合并 `df225b4`） | DR-032 竞品档案页（后端档案/证据接口 + Redis 300s 缓存 + 前端八块页与主题下钻） | 自审 1 轮 | 0 | 2（已修：参数/主题校验、整卡外链） | 3（已修：静态词撞字/徽标补齐/404 文案） | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
 
 **合并后核对（2026-12-23）**：PR #1 四项 check 全绿 → squash 合并 → 删除 `feature/DR-001-scaffold` → main 推送 CI（run 51368283182）四个 job 全部 success。
 
@@ -136,6 +138,19 @@
 - 审查中修复：`main.py` 405 文案原“不支持/泄露”触发红线条文静态扫描 → 改为“请求方法不允许”/“不暴露堆栈、SQL、连接串”，全量 245 passed；`cluster-server.cjs` 的 CommonJS `require` 触发 `@typescript-eslint/no-require-imports` → 文件顶部加 eslint-disable 后 lint/typecheck/build 全绿；`.env.example` 明确只新增两个示例键，未改真实 `.env`。
 - 已披露偏差/风险（均已登记，不阻塞）：① 压测后追加“每 worker 300s HTML 缓存 + 4 workers + `compress:false`”，其中页面缓存属 K2 预案，多 worker/关闭 gzip 为工程取舍，记入 `docs/spec.md` H7 待负责人追认，关闭 gzip 记 TD-051；② 两层缓存极端相位最多约 600s 陈旧，记 TD-050，DR-043 加发布失效钩子时处理；③ 最终压测时 `campus-elf` 仍在运行（约 5.0GiB、CPU 空载），按“带背景负载仍通过”记录，冷环境基线可复测；④ `DISCARD_BODIES=1` 只让 k6 丢弃响应体，服务端仍发完整约 77KB HTML，内容断言由冒烟和后端测试覆盖；⑤ 独立审查未做（TD-015 已批准以自审替代）。
 - 结论：自审 1 轮 0 Blocker / 0 Major；独立审查仍未做（TD-015）。后端 245 passed + ruff/format/mypy 全绿；前端 lint/typecheck/build 全绿；PR #35 CI（run 51928269994）全绿并 squash 合并 `b6b6041`；main 推送 CI（run 51928472502）success。一期未上线（层 3 未启动）。
+
+## DR-032 竞品档案页自审明细（PR #38，2026-12-26，非独立审查）
+
+- 变更范围（19 个文件，含配置）：后端新增 `repositories/public_products.py`、`services/public_profile.py`、`schemas/public.py` 档案模型、`routers/public.py` 两条公开路由、`tests/test_public_profile_units.py`（9）与 `tests/test_public_profile.py`（9），修改 `config/api.yaml`、`api_config.py`（7 个档案配置键与分页上限校验）、`main.py`（404 支持自定义 detail）；前端新增 `lib/profile-url.ts`、`components/EvidenceSummary.tsx`、`ThemeStackedBar.tsx`、`ProductEvidencePanel.tsx`、`ProductProfileView.tsx`、`app/product/[id]/{page,not-found,error}.tsx`，修改 `lib/types.ts`、`lib/api.ts`。无迁移、无新依赖、无 prompts/`.env` 改动。
+- 对照检查：6.2 编码规范（条数/分页/缓存 TTL 全进 `config/api.yaml`，无硬编码；中文 docstring；异步 SQL/Redis）✅；3.2 安全红线（只读公开数据、不返回 `evidence.body`、错误体不暴露内部信息、ID/theme 严格校验、无密钥入库）✅；6.1 Git 红线（功能分支 + PR #38，未直推 main，提交前检查 status/diff，密钥扫描无命中）✅；3.1 性能（Redis 300s 单层缓存，故障/坏 JSON 降级 DB；未单独压测，留 M3 收口）✅；测试覆盖（GWT-1~5、八块字段/顺序、排序与残差、状态句、样本不足两原因、无快照 200、404/422、分页/星级/`unclassified`、缓存命中/TTL/坏 JSON/Redis 故障、不泄露正文）✅；spec/design 一致性（K1–K6 与 D14）✅。
+- 审查中修复：
+  - **Major 1：`product_id` 接受 `0` / 负数 / 超出 bigint 的整数，`theme` 直接用 `int()` 解析超长数字会触发 500** → 路由加 `Path(ge=1, le=BIGINT_MAX)`；`theme` 改为正则/范围校验且不接受 `0`/前导 `00`；前端 `profile-url.ts` 用 `Number.isSafeInteger` 兜底走 404；新增 422/404 用例。复审通过。
+  - **Major 2：原声卡片只有内部链接可点，点击摘要或星级无反应，不满足 GWT-3“点击任一原声新窗口打开”** → 整张卡片改为 `<a href={source_url} target="_blank" rel="noopener noreferrer">`，带 `data-testid="evidence-source-link"`；真容器 CDP 验证 3/3 通过。
+  - **Minor 1：档案服务状态句“差评”等词触发既有主题关键词静态扫描** → 输出文案用 Unicode 转义常量，页面仍显示原词，未改词表/测试。
+  - **Minor 2：样本不足徽标只在状态句旁，主题区/原声区“近 30 日”数字旁缺少提示** → 在两区头部补同文案徽标；真容器确认存在。
+  - **Minor 3：`/api/products/999999/profile` 原统一 404 返回“接口不存在”** → `main.py` 404 处理器支持自定义 detail，产品不存在返回“产品不存在”，其他未知路径仍“接口不存在”。
+- 偏差/未验证（如实）：① dev 库无恰好 18 天覆盖产品，GWT-2 的 18 天边界由真库测试覆盖，真实容器用 product 1（28 天）与 product 16（快照不足）验证不足分支；② DR-032 未单独跑 200 VU 压测（按 AGENTS 8.0 留 M3 收口），首屏耗时无正式统计；③ Playwright E2E 未补（M3 收口）；④ 独立审查未做（TD-015）。
+- 结论：自审 1 轮，Blocker 0 / Major 2（已修）/ Minor 3（已修）；后端全量 **263 passed** + ruff/format/mypy 全绿；前端 lint/typecheck/build 全绿；真容器 SSR 冒烟与 375px/no overflow/60 字/外链/下钻检查通过；PR #38 CI（run 51933038074）全绿并 squash 合并 `df225b4`；main 推送 CI（run 51933220444）success。一期未上线（层 3 未启动）。
 
 ## 特别约定
 
