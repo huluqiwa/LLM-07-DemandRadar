@@ -10,3 +10,8 @@ build
 *.log
 npm-debug.log*
 Dockerfile
+# E2E 只在本机对 compose 栈运行，不进镜像构建上下文
+e2e
+playwright.config.ts
+test-results
+playwright-report
