@@ -29,3 +29,105 @@ export interface ClusterListResponse {
   sort: "gap";
   data_cutoff: string | null;
 }
+
+/** DR-032 竞品档案页类型（与 backend/app/schemas/public.py 对齐）。 */
+
+export type SampleReason = "coverage_lt_30d" | "evidence_lt_30";
+
+export interface ProfileProduct {
+  id: number;
+  name: string;
+  category_code: string | null;
+  category_name: string | null;
+  avg_rating: number | null;
+  rating_count: number | null;
+  coverage_start: string | null;
+  coverage_end: string | null;
+  collect_enabled: boolean;
+  is_active: boolean;
+}
+
+export interface ProfileTheme {
+  theme_id: number | null;
+  theme_code: string;
+  theme_name: string;
+  negative_count: number;
+  share: number;
+  gap_score: number | null;
+  gap_grade: string | null;
+  is_unclassified: boolean;
+}
+
+export interface ProfileEvidence {
+  id: number;
+  summary_60: string;
+  rating: number | null;
+  review_date: string;
+  source_url: string;
+}
+
+export interface SubstituteItem {
+  product_id: number;
+  name: string;
+  avg_rating: number | null;
+  theme_id: number;
+  theme_name: string;
+  gap_score: number;
+  share: number;
+}
+
+export interface FeatureGapItem {
+  theme_id: number;
+  theme_name: string;
+  gap_score: number;
+  gap_grade: string | null;
+  negative_count: number;
+  share: number;
+}
+
+export interface ComparisonRow {
+  product_id: number;
+  name: string;
+  is_current: boolean;
+  avg_rating: number | null;
+  evidence_count_30d: number;
+  top_theme_name: string | null;
+  top_theme_share: number | null;
+  top_theme_gap_score: number | null;
+  coverage_start: string | null;
+  coverage_end: string | null;
+  sample_sufficient: boolean;
+  sample_label: string | null;
+}
+
+export interface ProductProfileResponse {
+  product: ProfileProduct;
+  data_cutoff: string | null;
+  snapshot_date: string | null;
+  coverage_days: number;
+  sample_sufficient: boolean;
+  sample_insufficient_reasons: SampleReason[];
+  evidence_count_30d: number;
+  negative_count_30d: number;
+  status_line: string;
+  themes: ProfileTheme[];
+  top_evidence: ProfileEvidence[];
+  substitutes: SubstituteItem[];
+  feature_gaps: FeatureGapItem[];
+  comparison: ComparisonRow[];
+}
+
+export interface ThemeEvidenceResponse {
+  items: ProfileEvidence[];
+  total: number;
+  page: number;
+  size: number;
+  total_pages: number;
+  theme: number | "unclassified";
+  rating: number | null;
+}
+
+export type ProductProfileFetchResult =
+  | { kind: "ok"; data: ProductProfileResponse }
+  | { kind: "not_found" }
+  | { kind: "error" };

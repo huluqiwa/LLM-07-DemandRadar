@@ -23,12 +23,28 @@ class ApiConfig(BaseModel):
     list_cache_ttl_seconds: int = Field(ge=1, le=86400)
     redis_timeout_seconds: float = Field(gt=0.0, le=10.0)
     cache_key_prefix: str = Field(min_length=1, max_length=200)
+    profile_cache_ttl_seconds: int = Field(default=300, ge=1, le=86400)
+    profile_cache_prefix: str = Field(
+        default="demandradar:public:profile", min_length=1, max_length=200
+    )
+    profile_evidence_page_size: int = Field(default=20, ge=1, le=200)
+    profile_evidence_max_page_size: int = Field(default=50, ge=1, le=200)
+    profile_top_evidence_count: int = Field(default=3, ge=1, le=20)
+    profile_feature_gap_count: int = Field(default=3, ge=1, le=20)
+    profile_substitute_count: int = Field(default=3, ge=1, le=20)
 
     @model_validator(mode="after")
     def _home_size_not_above_max(self) -> ApiConfig:
         """首页默认 page_size 不得高于列表接口上限。"""
         if self.home_page_size > self.list_max_page_size:
             raise ValueError("home_page_size 不能大于 list_max_page_size")
+        return self
+
+    @model_validator(mode="after")
+    def _profile_evidence_size_not_above_max(self) -> ApiConfig:
+        """档案证据默认分页大小不得高于上限。"""
+        if self.profile_evidence_page_size > self.profile_evidence_max_page_size:
+            raise ValueError("profile_evidence_page_size 不能大于 profile_evidence_max_page_size")
         return self
 
 
