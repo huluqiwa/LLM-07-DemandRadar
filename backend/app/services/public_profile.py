@@ -29,6 +29,7 @@ from app.repositories.public_products import (
     list_top_negative_evidence,
     product_exists,
 )
+from app.repositories.public_search import list_new_theme_changes
 from app.schemas.public import (
     ComparisonRow,
     FeatureGapItem,
@@ -36,9 +37,17 @@ from app.schemas.public import (
     ProfileEvidence,
     ProfileProduct,
     ProfileTheme,
+    RecentThemeChanges7d,
     SampleReason,
     SubstituteItem,
+    ThemeChangeItem,
     ThemeEvidenceResponse,
+)
+from app.search_config import get_search_config
+from app.search_templates import (
+    ConclusionTemplates,
+    TemplateFieldMissing,
+    get_conclusion_templates,
 )
 from app.services.public_clusters import CacheClient, get_redis_client
 
@@ -380,6 +389,101 @@ def _peer_from_profile_row(row: ProductProfileRow) -> PeerProductRow:
     )
 
 
+def _empty_recent_theme_changes(
+    *,
+    cutoff: date | None,
+    templates: ConclusionTemplates,
+    recent_days: int,
+) -> RecentThemeChanges7d:
+    """无数据或截止日缺失时的空态结构（文案仍来自模板）。"""
+    try:
+        text = templates.render("recent_theme_changes_empty", {"recent_days": str(recent_days)})
+    except TemplateFieldMissing:
+        text = ""
+    if cutoff is None:
+        return RecentThemeChanges7d(text=text)
+    recent_start = cutoff - timedelta(days=recent_days - 1)
+    previous_end = recent_start - timedelta(days=1)
+    return RecentThemeChanges7d(
+        window_start=recent_start,
+        window_end=cutoff,
+        previous_start=previous_end - timedelta(days=recent_days - 1),
+        previous_end=previous_end,
+        items=[],
+        text=text,
+    )
+
+
+async def _build_recent_theme_changes(
+    session: AsyncSession,
+    *,
+    product_id: int,
+    cutoff: date | None,
+) -> RecentThemeChanges7d:
+    """组装产品档案最近一段窗口的新增主题变化与模板文案。"""
+    cfg = get_search_config()
+    templates = get_conclusion_templates()
+    if cutoff is None:
+        return _empty_recent_theme_changes(
+            cutoff=None, templates=templates, recent_days=cfg.recent_days
+        )
+
+    recent_end = cutoff
+    recent_start = cutoff - timedelta(days=cfg.recent_days - 1)
+    previous_end = recent_start - timedelta(days=1)
+    previous_start = previous_end - timedelta(days=cfg.previous_days - 1)
+    rows = await list_new_theme_changes(
+        session,
+        product_id=product_id,
+        recent_start=recent_start,
+        recent_end=recent_end,
+        previous_start=previous_start,
+        previous_end=previous_end,
+        excluded_theme_code=_GENERIC_RANT_CODE,
+        limit=cfg.theme_change_limit,
+    )
+    if not rows:
+        return _empty_recent_theme_changes(
+            cutoff=cutoff, templates=templates, recent_days=cfg.recent_days
+        )
+
+    items = [
+        ThemeChangeItem(
+            theme_id=row.theme_id,
+            theme_name=row.theme_name,
+            recent_count=row.recent_count,
+            previous_count=row.previous_count,
+        )
+        for row in rows
+    ]
+    try:
+        parts = [
+            templates.render(
+                "theme_change_item",
+                {
+                    "theme_name": item.theme_name,
+                    "recent_count": str(item.recent_count),
+                    "previous_count": str(item.previous_count),
+                },
+            )
+            for item in items
+        ]
+        text = templates.render(
+            "recent_theme_changes",
+            {"recent_days": str(cfg.recent_days), "items": "、".join(parts)},
+        )
+    except TemplateFieldMissing:
+        text = ""
+    return RecentThemeChanges7d(
+        window_start=recent_start,
+        window_end=recent_end,
+        previous_start=previous_start,
+        previous_end=previous_end,
+        items=items,
+        text=text,
+    )
+
+
 async def fetch_public_product_profile(
     session: AsyncSession,
     *,
@@ -395,6 +499,9 @@ async def fetch_public_product_profile(
         raise ProductNotFoundError(f"product {product_id} not found")
 
     data_cutoff = await get_latest_review_date(session)
+    recent_theme_changes = await _build_recent_theme_changes(
+        session, product_id=row.id, cutoff=data_cutoff
+    )
     metrics = row.metrics or {}
     evidence_count_30d = _to_int(metrics.get("evidence_count_30d"))
     negative_count_30d = _to_int(metrics.get("negative_count_30d"))
@@ -459,6 +566,7 @@ async def fetch_public_product_profile(
             current_product_id=row.id,
             window_days=mcfg.window_days,
         ),
+        recent_theme_changes_7d=recent_theme_changes,
     )
 
 
@@ -497,9 +605,13 @@ async def get_public_product_profile(
         else:
             if cached:
                 try:
-                    return ProductProfileResponse.model_validate_json(cached)
+                    parsed = ProductProfileResponse.model_validate_json(cached)
                 except ValueError:
                     logger.warning("public profile cached payload invalid, refetching")
+                else:
+                    if parsed.recent_theme_changes_7d.text.strip():
+                        return parsed
+                    logger.warning("public profile cached payload lacks theme changes, refetching")
 
     profile = await fetch_public_product_profile(
         session,

@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ClusterListItem(BaseModel):
@@ -140,6 +140,26 @@ class ComparisonRow(BaseModel):
     sample_label: str | None = None
 
 
+class ThemeChangeItem(BaseModel):
+    """最近窗口内新增的一个主题及两段窗口条数。"""
+
+    theme_id: int
+    theme_name: str
+    recent_count: int
+    previous_count: int = 0
+
+
+class RecentThemeChanges7d(BaseModel):
+    """产品档案最近一段窗口新增主题变化（含模板渲染后的横幅文本）。"""
+
+    window_start: date | None = None
+    window_end: date | None = None
+    previous_start: date | None = None
+    previous_end: date | None = None
+    items: list[ThemeChangeItem] = Field(default_factory=list)
+    text: str = ""
+
+
 class ProductProfileResponse(BaseModel):
     """`GET /api/products/{id}/profile` 响应：竞品档案八块数据。"""
 
@@ -157,6 +177,7 @@ class ProductProfileResponse(BaseModel):
     substitutes: list[SubstituteItem] = []
     feature_gaps: list[FeatureGapItem] = []
     comparison: list[ComparisonRow] = []
+    recent_theme_changes_7d: RecentThemeChanges7d = Field(default_factory=RecentThemeChanges7d)
 
 
 class ThemeEvidenceResponse(BaseModel):
@@ -248,3 +269,110 @@ class ClusterEvidenceResponse(BaseModel):
     total_pages: int = 0
     rating_counts: dict[str, int] = {}
     data_cutoff: date | None = None
+
+
+# ------------------------------------------------------------------ DR-034 搜索三分支
+
+
+class SearchProductRef(BaseModel):
+    """产品意图命中的产品最小信息。"""
+
+    id: int
+    name: str
+
+
+class SearchConclusion(BaseModel):
+    """一句结论（模板渲染）；`fallback=true` 表示使用兜底文案。"""
+
+    text: str
+    fallback: bool = False
+
+
+class SearchLandscape(BaseModel):
+    """竞品格局一句话（模板渲染）。"""
+
+    text: str
+
+
+class SearchEvidenceItem(BaseModel):
+    """搜索最硬证据：仅摘要与溯源字段，不含评论正文。"""
+
+    id: int
+    product_id: int
+    product_name: str
+    rating: int | None = None
+    review_date: date
+    summary_60: str
+    source_url: str
+
+
+class SearchProductOption(BaseModel):
+    """纠错下拉里的启用产品选项。"""
+
+    id: int
+    name: str
+
+
+class SearchCategoryRef(BaseModel):
+    """品类探索命中的品类信息。"""
+
+    id: int
+    code: str
+    name: str
+
+
+class SearchBaseResponse(BaseModel):
+    """搜索响应的公共字段。"""
+
+    query: str
+    intent: Literal["product", "verify_hypothesis", "explore"]
+    intent_confidence: float
+    intent_source: Literal["scored", "fallback"]
+    data_cutoff: date | None = None
+
+
+class SearchProductResponse(SearchBaseResponse):
+    """产品意图：返回产品最小信息与跳转地址。"""
+
+    product: SearchProductRef
+    redirect_url: str
+
+
+class SearchVerifyResponse(SearchBaseResponse):
+    """验证假设意图（含低分兜底与高分降级）。"""
+
+    conclusion: SearchConclusion
+    landscape: SearchLandscape | None = None
+    evidence: list[SearchEvidenceItem] = []
+    clusters: list[ClusterListItem] = []
+    closest_clusters: list[ClusterListItem] = []
+    correction_enabled: bool = False
+    product_options: list[SearchProductOption] = []
+    watch_cta_enabled: bool = False
+
+
+class SearchExploreResponse(SearchBaseResponse):
+    """宽泛探索意图。"""
+
+    category: SearchCategoryRef | None = None
+    track_judgment: SearchConclusion
+    clusters: list[ClusterListItem] = []
+    closest_clusters: list[ClusterListItem] = []
+
+
+SearchResponse = SearchProductResponse | SearchVerifyResponse | SearchExploreResponse
+
+
+class SearchCorrectionRequest(BaseModel):
+    """搜索纠错提交请求体。"""
+
+    query: str = Field(min_length=1, max_length=100)
+    product_id: int = Field(gt=0)
+    idempotency_key: str = Field(min_length=8, max_length=64)
+
+
+class SearchCorrectionResponse(BaseModel):
+    """搜索纠错提交响应。"""
+
+    feedback_id: int
+    status: str
