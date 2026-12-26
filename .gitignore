@@ -42,6 +42,7 @@ tmp/
 data/
 snapshots/
 benchmarks/*.json
+benchmarks/.bin/
 logs/
 
 !.env.example

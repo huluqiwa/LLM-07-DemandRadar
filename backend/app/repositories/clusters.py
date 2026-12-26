@@ -44,6 +44,35 @@ class PendingEvidenceRow:
     category_name: str
 
 
+@dataclass(frozen=True, slots=True)
+class PublicClusterRow:
+    """前台榜单卡片所需的已发布簇字段（不含评论正文）。"""
+
+    id: int
+    title: str
+    one_liner: str | None
+    theme_code: str | None
+    theme_name: str | None
+    category_code: str | None
+    category_name: str | None
+    gap_score: float | None
+    trend: str | None
+    signal_level: str | None
+    evidence_count: int
+    product_count: int
+    coverage_start: date | None
+    coverage_end: date | None
+
+
+#: 首页排序口径（design.md §4.5），列表与分页查询共用，避免两处漂移。
+_PUBLISHED_CLUSTER_ORDER = (
+    Cluster.gap_score.desc().nulls_last(),
+    Cluster.evidence_count.desc().nulls_last(),
+    Cluster.updated_at.desc(),
+    Cluster.id.asc(),
+)
+
+
 _PENDING_FILTERS = (
     Evidence.theme_id.is_not(None),
     Evidence.embedding.is_not(None),
@@ -172,14 +201,66 @@ async def list_published_clusters(session: AsyncSession) -> list[Cluster]:
 
     排序口径（design.md §4.5）：gap_score DESC → evidence_count DESC → updated_at DESC → id ASC。
     """
-    stmt = (
-        select(Cluster)
-        .where(Cluster.status == "published")
-        .order_by(
-            Cluster.gap_score.desc().nulls_last(),
-            Cluster.evidence_count.desc().nulls_last(),
-            Cluster.updated_at.desc(),
-            Cluster.id.asc(),
-        )
-    )
+    stmt = select(Cluster).where(Cluster.status == "published").order_by(*_PUBLISHED_CLUSTER_ORDER)
     return list((await session.execute(stmt)).scalars().all())
+
+
+async def list_published_clusters_page(
+    session: AsyncSession, *, limit: int, offset: int
+) -> list[PublicClusterRow]:
+    """按 design §4.5 排序分页取已发布簇，联表带出主题/品类名称。
+
+    参数:
+        session: 异步数据库会话。
+        limit: 本页条数（调用方已完成上限校验）。
+        offset: 偏移量（从 0 开始）。
+    返回:
+        只包含 `status='published'` 的卡片字段，不含 `evidence.body`。
+    """
+    stmt = (
+        select(
+            Cluster,
+            Theme.code,
+            Theme.name,
+            Category.code,
+            Category.name,
+        )
+        .outerjoin(Theme, Theme.id == Cluster.theme_id)
+        .outerjoin(Category, Category.id == Cluster.category_id)
+        .where(Cluster.status == "published")
+        .order_by(*_PUBLISHED_CLUSTER_ORDER)
+        .limit(limit)
+        .offset(offset)
+    )
+    rows = (await session.execute(stmt)).all()
+    return [
+        PublicClusterRow(
+            id=int(c.id),
+            title=c.title,
+            one_liner=c.one_liner,
+            theme_code=theme_code,
+            theme_name=theme_name,
+            category_code=category_code,
+            category_name=category_name,
+            gap_score=float(c.gap_score) if c.gap_score is not None else None,
+            trend=c.trend,
+            signal_level=c.signal_level,
+            evidence_count=int(c.evidence_count or 0),
+            product_count=int(c.product_count or 0),
+            coverage_start=c.coverage_start,
+            coverage_end=c.coverage_end,
+        )
+        for c, theme_code, theme_name, category_code, category_name in rows
+    ]
+
+
+async def count_published_clusters(session: AsyncSession) -> int:
+    """已发布簇总数（前台只读口径，草稿与归档不计）。"""
+    stmt = select(func.count()).select_from(Cluster).where(Cluster.status == "published")
+    return int((await session.execute(stmt)).scalar_one())
+
+
+async def get_latest_review_date(session: AsyncSession) -> date | None:
+    """业务日：全部证据中最大的评论发布日期（不读系统当前日期）。"""
+    stmt = select(func.max(Evidence.review_date))
+    return (await session.execute(stmt)).scalar_one()

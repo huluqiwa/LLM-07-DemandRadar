@@ -33,7 +33,7 @@
 
 ## 2. 部署拓扑与资源预算
 
-🔴 一套 compose 跑全栈，六个服务：
+🔴 一套 compose 跑全栈，七个服务：
 
 | 服务 | 镜像 | 宿主端口 | 内存硬限 | 实测常驻 | 作用 |
 | --- | --- | --- | --- | --- | --- |
@@ -43,7 +43,7 @@
 | `worker` | 同 api 镜像，不同入口 | — | 1G | ~27M | 采集与流水线执行 |
 | `scheduler` | 同 api 镜像，APScheduler 入口 | — | 256M | ~30M | 03:00 触发任务、写心跳 |
 | `embeddings` | `ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4` | 127.0.0.1:8083 → 80 | 3.5G | ~3.23G | bge-m3 嵌入服务 |
-| `frontend` | 本项目构建（Next.js 15 standalone） | 127.0.0.1:3000 | 768M | ~86M | SSR 前台 |
+| `frontend` | 本项目构建（Next.js 15 standalone + cluster-server，默认 4 workers） | 127.0.0.1:3000 | 768M | 空载 ~86M；200VU 压测峰值 ~298M | SSR 前台 |
 
 内存硬限合计 ≈ 11.0G，WSL2 上限 12G（`api` 1.5G + `worker` 1G = 2.5G，比说明书 §6.3 的 "app 4G" 收紧，理由是 DR-001 实测两者常驻合计不足 90M，原 4G 是空占额度）。🔴 不设 `mem_limit` 视为缺陷。
 
@@ -425,9 +425,13 @@ gap_score   = round(100 * gap_raw, 2)
 
 `近 7 日条数` 对比`前 7 日条数`：变化率 > +10% 记 `up`，< −10% 记 `down`，其余 `flat`。两窗口任一侧证据数 < 3 时趋势置空并显示"—"，不做噪声放大。
 
-### 4.5 首页排序
+### 4.5 首页排序（DR-031 落盘）
 
-`ORDER BY gap_score DESC NULLS LAST, evidence_count DESC NULLS LAST, updated_at DESC, id ASC`，仅取 `status='published'`。榜单缓存 300s。
+`ORDER BY gap_score DESC NULLS LAST, evidence_count DESC NULLS LAST, updated_at DESC, id ASC`，仅取 `status='published'`。`data_cutoff = max(evidence.review_date)`（业务日，不是服务器当天）。
+
+- 后端：`GET /api/clusters` 默认 `size` 取 `config/api.yaml`（`home_page_size=20`），上限 50（`list_max_page_size`），超限 422；Redis key `demandradar:public:clusters:gap:{page}:{size}` 缓存 300s，Redis 超时/连接错误/坏 JSON 时降级直查 DB。
+- 前端：`/` 为 `force-dynamic` SSR；每个 worker 进程内有首页 HTML 缓存 300s（`HOME_HTML_CACHE_TTL_MS` 可覆盖，过期 single-flight 回源，降级态缓存 5s；`frontend/lib/home-html-cache.ts`），默认 4 个 worker（`FRONTEND_WORKERS`，`frontend/cluster-server.cjs`），关闭 Next 逐请求 gzip（`compress: false`，TD-051）。
+- 缓存陈旧边界：两层缓存极端相位最多约 600s 陈旧；DR-043 发布后主动失效时需同时覆盖后端 Redis 与各 worker 页面缓存（TD-050）。
 
 ---
 
@@ -437,13 +441,15 @@ gap_score   = round(100 * gap_raw, 2)
 
 ### 5.1 公开接口（游客可读）
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/clusters?sort=gap&page=1` | 榜单首页数据 |
-| GET | `/api/clusters/{id}` | 需求卡：定义、缺口分、趋势、证据链、可切入角度、同赛道类似功能 |
-| GET | `/api/products/{id}/profile` | 竞品档案：头信息、状态一句话、主题堆叠条、原声 3 条、替代品流向、功能缺口、横向对照 |
-| GET | `/api/search?q=` | 三分支搜索，返回 `intent` + 结果块 |
-| GET | `/api/meta` | 数据截止日、各源覆盖情况、页脚引用 |
+| 方法 | 路径 | 状态 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/clusters?sort=gap&page=1&size=20` | ✅ DR-031 已实现 | 榜单首页数据：默认 size 取配置（20）、上限 50（超限 422）、只读 published、不返回 `evidence.body`；响应含 `items,page,size,total,total_pages,sort,data_cutoff` |
+| GET | `/api/meta` | ✅ DR-031 已实现 | 最小口径：`{data_cutoff, published_cluster_count}`；各源覆盖情况后续功能点补 |
+| GET | `/api/clusters/{id}` | 规划（DR-033） | 需求卡：定义、缺口分、趋势、证据链、可切入角度、同赛道类似功能 |
+| GET | `/api/products/{id}/profile` | 规划（DR-032） | 竞品档案：头信息、状态一句话、主题堆叠条、原声 3 条、替代品流向、功能缺口、横向对照 |
+| GET | `/api/search?q=` | 规划（DR-034） | 三分支搜索，返回 `intent` + 结果块 |
+
+🟡 统一错误体 `{code,message,trace_id}` + 响应头 `X-Trace-Id`；422/500 等由 `main.py` 统一处理，不暴露堆栈/SQL/连接串。
 
 `/api/search` 响应骨架：
 
@@ -491,10 +497,10 @@ gap_score   = round(100 * gap_raw, 2)
 
 | 路由 | 页面 | 渲染 |
 | --- | --- | --- |
-| `/` | 榜单首页：Top 20 需求簇 + 搜索框 + 数据截止日 | SSR + 300s 缓存 |
+| `/` | 榜单首页：Top 20 需求簇 + 搜索框 + 数据截止日 | SSR（`force-dynamic`）+ 4 workers + 前端页面 HTML 缓存 300s + 后端 Redis 300s；关闭逐请求 gzip（TD-051） |
 | `/product/[id]` | 竞品档案页 | SSR + 300s 缓存 |
 | `/cluster/[id]` | 需求卡页 | SSR |
-| `/search?q=` | 搜索结果页（三分支同页不同块） | SSR，不缓存 |
+| `/search?q=` | 搜索结果页（三分支同页不同块） | DR-031 为占位页（展示关键词 + 建设中，TD-048）；DR-034 替换为 SSR 不缓存 |
 | `/admin/*` | 运营后台 | SSR + 客户端交互，强制登录 |
 
 🔴 首屏必须出现结论，折叠区只放扩展结果。竞品档案页八块顺序固定：头信息 → 一句话状态 → 主题堆叠条 → 原声 3 条 → 替代品流向 → 功能缺口 → 横向对照 → 覆盖区间声明。
@@ -562,8 +568,8 @@ gap_score   = round(100 * gap_raw, 2)
 
 | 层 | 位置 | 内容 | 改后生效 |
 | --- | --- | --- | --- |
-| 密钥与连接 | `.env` | `LLM_*`、`BGE_M3_ENDPOINT`、`DATABASE_URL`、`REDIS_URL`、`JWT_SECRET`、`ADMIN_INIT_*`、`COOKIE_SECURE` | 重启 |
-| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试 | 重启 |
+| 密钥与连接 | `.env` | `LLM_*`、`BGE_M3_ENDPOINT`、`DATABASE_URL`、`REDIS_URL`、`JWT_SECRET`、`ADMIN_INIT_*`、`COOKIE_SECURE`、`HOME_HTML_CACHE_TTL_MS`（默认 300000）、`FRONTEND_WORKERS`（默认 4，范围 1–16） | 重启 |
+| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；新增 `config/api.yaml`（`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`） | 重启 |
 | 动态业务配置 | 数据库配置表 | 主题词表、意图词表、榜单阈值、**采集目录（品类与产品清单）** | 后台保存或 CLI 即生效 |
 | 提示词 | `prompts/*.md` | 摘要、簇定义、结论模板 | 下次调用 |
 
@@ -585,6 +591,7 @@ gap_score   = round(100 * gap_raw, 2)
 | ADR-08 | 不切块，一条评论一个证据单元 | 语料是短评论，切块只会切断语义 | 低 |
 | ADR-09 | 一期不做独立向量库 / 不做重排序模型 | 规则排序在 50 条候选上足够 | 低 |
 | ADR-10 | 后台单角色 admin，不做权限配置化 | 单租户单人运营 | 低 |
+| ADR-11 | DR-031 首页性能：前端页面 HTML 缓存 300s + 4 workers + 关闭逐请求 gzip（TD-051） | 首次 200 VU 压测单 worker 无页面缓存 P95=4.23s/错误率 4.74% 不达标；追加后同口径 P95=1.12s、错误率 0%（见 `benchmarks/k6-home.md`）；页面缓存属 K2 预案，多 worker 与关闭 gzip 为压测驱动的实现取舍 | 低（可调 `FRONTEND_WORKERS`/TTL，恢复 gzip 改回配置并复测；压测报告已留档） |
 
 ---
 
@@ -599,6 +606,8 @@ gap_score   = round(100 * gap_raw, 2)
 | 批处理 | daily_collect 全链路 | ≤ 40 分钟 |
 
 🟡 压测脚本与报告存 `benchmarks/`，压测前需确认 `campus-elf` 那套已停，否则数据无效。
+
+🟢 DR-031 实测（2026-12-26，`benchmarks/k6-home.md`）：200 VU × 5 分钟、sleep=1s、`DISCARD_BODIES=1`，compose 同网络 Linux k6 容器，请求 45,962、吞吐 152.53 req/s、**P50=127.41ms / P95=1123.12ms / P99=1776.44ms / max=4412.87ms**、错误率 0%、检查通过率 100%；frontend 内存峰值 297.8/768 MiB、CPU max 606.9%（4 workers），api CPU avg 9.4%。两项说明：(1) 压测时 `campus-elf` 容器未停（约 5.0 GiB、CPU 空载），按“带背景负载仍通过”记录，严格冷基线待停掉后复测；(2) `DISCARD_BODIES=1` 只丢弃 k6 侧响应体，服务端仍发送约 77KB HTML，页面内容断言由独立冒烟与后端测试覆盖。P99 超过 1.5s 但 GWT-3 只考核 P95。
 
 ---
 
