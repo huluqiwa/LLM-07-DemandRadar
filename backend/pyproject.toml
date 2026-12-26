@@ -61,3 +61,18 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["."]
+
+# 覆盖率：全量测量 app 的分支覆盖；CI 门槛只看「关键包」，命令见 .github/workflows/ci.yml
+# 的「关键包分支覆盖率门槛」步骤。关键包 = pipeline / services / repositories / routers /
+# search_intent（业务规则、数据访问与接口层）；cli、worker、scheduler 等入口只报告不设门槛。
+[tool.coverage.run]
+branch = true
+source = ["app"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+]

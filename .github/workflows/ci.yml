@@ -77,9 +77,18 @@ jobs:
         working-directory: backend
         run: uv run mypy app
 
-      - name: 单元与迁移集成测试
+      - name: 单元与迁移集成测试（含覆盖率）
         working-directory: backend
-        run: uv run pytest -q
+        run: uv run pytest -q --cov --cov-report=term-missing
+
+      # AGENTS 8.0「关键包分支覆盖率」门禁：只统计业务规则 / 数据访问 / 接口层；
+      # 阈值按 2026-12-27 实测 87.88% 下浮设定（只升不降的棘轮，上调前先补测试）。
+      - name: 关键包分支覆盖率门槛
+        working-directory: backend
+        run: |
+          uv run coverage report \
+            --include="app/pipeline/*,app/services/*,app/repositories/*,app/routers/*,app/search_intent.py" \
+            --fail-under=85
 
       - name: 校验 compose 配置可解析
         run: |
