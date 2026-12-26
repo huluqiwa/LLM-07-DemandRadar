@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-阶段三 层 1：**M2 语义与指标已由负责人于 2026-12-26 确认收口**（验收记录 `docs/milestone-M2-closure.md`）。M2 三个功能点已完成：**DR-021 主题归类**（13 主题，已归类 5501 / 未归类 4999，差评子集未命中率 28.4%）、**DR-022 需求簇生成**（4711 个簇 -> 合并 11 组后 30 个达标）、**DR-023 指标与每日快照**（业务日 `data_cutoff=2026-12-22`，活跃簇 4700 项快照（另留 11 条归档旧快照，TD-041），最高缺口分 57.73，极高档 0）；M2 收口工具 PR #30 完成 12 条反证写入与 30 个簇发布（`cluster_version` 30）。完整真实 LLM 评估通过（格式 100%、语义 90.48%、对抗 100%）；SQL 独立复算 5000 行 0 不一致；后端 226 个测试全绿。已进入 **M3 前台**：当前功能点 **DR-031 榜单首页**，设计简报 `docs/design-briefs/DR-031.md` 已产出、待负责人确认 K1–K6 后编码。**未上线**（层 3 未启动，本期无域名无 HTTPS）。
+阶段三 层 1：**M2 语义与指标已由负责人于 2026-12-26 确认收口**（验收记录 `docs/milestone-M2-closure.md`）；**M3 首个功能点 DR-031 榜单首页已完成并合并 PR #35**（`b6b6041`，PR CI 与 main CI 全绿）：后端新增公开只读接口 `/api/clusters`、`/api/meta`（Redis 300s 缓存，失效降级直查数据库）；前端首页 SSR 展示 Top 20 需求簇、数据截止日（`2026-12-22`）、空态与降级态，`/search` 为占位页；200 VU × 5 分钟 k6 压测通过（P95=1.12s、错误率 0%，见 `benchmarks/k6-home.md`，压测时另一项目容器未停）。后端 245 个测试全绿；新增技术债 TD-048~TD-051。下一步按 milestone 进入 **DR-032 竞品档案页**（先设计简报待确认）。**未上线**（层 3 未启动，本期无域名无 HTTPS）。
 
 ## 先读哪份
 
@@ -28,7 +28,7 @@ AGENTS.md              项目规则（AI 工具按约定只读根目录这份）
 README.md              本文件
 .env / .env.example    配置（.env 不入库，只入库键名）
 .gitignore
-docker-compose.yml     六服务：api / worker / scheduler / postgres / redis / embeddings
+docker-compose.yml     七服务：api / worker / scheduler / postgres / redis / embeddings / frontend
 config/                程序读取的配置（产品清单、榜单权重等）
 prompts/               提示词模板
 backend/               FastAPI + 采集器 + 流水线 + 定时任务

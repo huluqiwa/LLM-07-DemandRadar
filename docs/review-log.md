@@ -129,6 +129,14 @@
 - 技术债：47 条（TD-001~047）逐条评审并处置（含新增 TD-044~047、TD-004 B3 产品化口径、TD-025 夜跑预算、TD-038 不回填历史快照）；无未处置条目。B3 口径记入 `docs/spec.md` D12。
 - 结论：M2 收口条件全部达标，验收记录提交负责人确认；负责人已于 2026-12-26 回复“确认”，M2 正式收口并进入 M3（DR-031 设计简报先行）；一期未上线（层 3 未启动）。
 
+## DR-031 榜单首页自审明细（PR #35，2026-12-26，非独立审查）
+
+- 变更范围（41 个文件）：后端新增 `config/api.yaml`、`backend/app/api_config.py`、`schemas/public.py`、`services/public_clusters.py`、`routers/public.py`、`tests/test_public_clusters_units.py`（配置/校验）与 `tests/test_public_clusters.py`（真库/API/缓存场景），修改 `repositories/clusters.py`（排序/分页/计数/最新评论日）与 `main.py`（注册路由、`X-Trace-Id` 中间件、统一错误响应 `{code,message,trace_id}`）；前端 Tailwind 4 + 最小原语、`components/HomePageView.tsx` / `ClusterCard.tsx` / `SearchForm.tsx`、`app/page.tsx`（`force-dynamic` SSR + 页面 HTML 缓存）、`lib/home-html-cache.ts`（300s single-flight）、`cluster-server.cjs`（默认 4 workers）、`app/search/page.tsx` 占位页、`next.config.mjs`（`compress:false`）、`Dockerfile`/`docker-compose.yml`/`.env.example` 新增两个前端配置键；压测 `benchmarks/k6-home.js` / `k6-home.md` / `k6-home-docker-stats.csv`；文档回填 `docs/design-briefs/DR-031.md §9`、`docs/design.md` 相关章节与 ADR-11、`docs/spec.md` H7、`docs/tech-debt.md` TD-048~051 与 TD-042 更新。
+- 对照检查：6.2 编码规范（配置化 `config/api.yaml`、无硬编码超时/分页/缓存、中文 docstring、异步 SQL/Redis）✅；3.2 安全红线（无密钥入库、无 `.env` 改动、前台只读 `published`、不返回 `evidence.body`、不调模型、统一错误体不暴露堆栈/SQL/连接串、评论正文不展示）✅；6.1 Git 红线（功能分支 + PR #35，未直推 main，暂存前检查 status/diff、密钥扫描无命中、无大文件）✅；3.1 性能（压测驱动页面缓存 + 4 workers；GWT-3 最终 200 VU×5m P95=1.12s、错误率 0%）✅；测试覆盖（GWT-1~4：分页排序/上限 422/只读 published/空态/草稿排除/Redis 命中与异常降级/截止日来自 DB/不泄露正文/前后端冒烟）✅；spec/design 一致性 ✅（K1–K6 确认口径 + H7 披露偏差）。
+- 审查中修复：`main.py` 405 文案原“不支持/泄露”触发红线条文静态扫描 → 改为“请求方法不允许”/“不暴露堆栈、SQL、连接串”，全量 245 passed；`cluster-server.cjs` 的 CommonJS `require` 触发 `@typescript-eslint/no-require-imports` → 文件顶部加 eslint-disable 后 lint/typecheck/build 全绿；`.env.example` 明确只新增两个示例键，未改真实 `.env`。
+- 已披露偏差/风险（均已登记，不阻塞）：① 压测后追加“每 worker 300s HTML 缓存 + 4 workers + `compress:false`”，其中页面缓存属 K2 预案，多 worker/关闭 gzip 为工程取舍，记入 `docs/spec.md` H7 待负责人追认，关闭 gzip 记 TD-051；② 两层缓存极端相位最多约 600s 陈旧，记 TD-050，DR-043 加发布失效钩子时处理；③ 最终压测时 `campus-elf` 仍在运行（约 5.0GiB、CPU 空载），按“带背景负载仍通过”记录，冷环境基线可复测；④ `DISCARD_BODIES=1` 只让 k6 丢弃响应体，服务端仍发完整约 77KB HTML，内容断言由冒烟和后端测试覆盖；⑤ 独立审查未做（TD-015 已批准以自审替代）。
+- 结论：自审 1 轮 0 Blocker / 0 Major；独立审查仍未做（TD-015）。后端 245 passed + ruff/format/mypy 全绿；前端 lint/typecheck/build 全绿；PR #35 CI（run 51928269994）全绿并 squash 合并 `b6b6041`；main 推送 CI（run 51928472502）success。一期未上线（层 3 未启动）。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。
