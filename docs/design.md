@@ -446,6 +446,18 @@ gap_score   = round(100 * gap_raw, 2)
 - **证据下钻 API**：`GET /api/products/{id}/evidence?theme=<id|unclassified>&rating=1-5&page=&size=`，默认 `size=20`、上限 50，`theme` 仅允许 bigint 范围正整数或 `unclassified`；无快照/无数据返回 200 空块，产品不存在 404。
 - **缓存**：仅后端 Redis 单层缓存 `demandradar:public:profile:{product_id}` TTL 300s（`config/api.yaml`）；Redis 超时/连接失败/坏 JSON 降级直查 DB；不加前端页面缓存；证据下钻接口不缓存。缓存过期后运营发布不会主动失效（TD-050 扩展）。
 
+### 4.7 需求卡页（DR-033 落盘）
+
+数据源：`status='published'` 簇的最新 `cluster_version.snapshot`（头部四项与反证）+ 实时 `cluster_evidence JOIN evidence JOIN product`（证据链）+ `snapshot(scope='product')` 最新产品快照（参照产品）+ `config/cluster_angles.yaml`（角度模板）；不实时重算、不新增表、不调模型。`data_cutoff = max(evidence.review_date)`（全局）。
+
+- **头部与状态**：`signal_level` A/B/C → `强信号/中信号/弱信号`；`trend` up/down/flat → `上升/下降/持平`（页面带 `↑`/`↓`/`→`）；`gap_grade` 复用 `pipeline.metrics.assign_gap_grade`；`version` 取 `ClusterVersion.version`。快照含 `category_id/theme_id` 时以此为准，null 即不回退（缺键才回退当前 `cluster` 行）。
+- **缺失兜底**：`one_liner` 空显示“一句话定义待补充”；`trend` 空显示 `—` 与“趋势样本不足”；反证 `counter_evidence` 为空显示“暂无反证记录”，区块始终渲染；不返回 `scene_tags`/`audience_tags`。
+- **证据链**：`GET /api/clusters/{id}/evidence?rating=1-5&page=&size=`，默认 `size=20`、上限 50，`id` 仅 bigint 范围正整数；过滤掉 `summary_60` 为空白的成员；组间按筛选后产品总数降序 → `product_id ASC`，组内 `review_date DESC → id DESC`；分页按条目进行、跨页同产品续组；只 SELECT `id/product_id/product_name/summary_60/rating/review_date/source_url`，绝不 SELECT `body`；`rating_counts` 含 `all` 与 `1`..`5`（字符串键，缺失 0），基于全簇成员、不受 `rating` 影响。分页每页最多显示 `size` 条，`total_pages = ceil(total/size)`，空结果为 0。
+- **可切入角度**：读取 `config/cluster_angles.yaml`（13 主题 + `default`，条目 1–2 条）；主题 code 已配置 → 对应列表；主题为空/None → `default`；主题 code 存在但未配置 → `[]`；页面固定写“方向提示（配置模板，不是结论）”；启动时校验配置合法性。
+- **同赛道参照产品**：候选须 `is_active=true`、非本簇成员、快照 `sample_sufficient=true` 且覆盖天数 ≥30、匹配簇主题（`theme_id` 优先，缺则 `theme_code`）；同主题快照条目缺失按 `gap_score=null` + “近 30 日无该主题负面记录”处理；条目存在且 `gap_score >= 簇 gap_score` 排除；排序 `gap_score ASC NULLS FIRST → product_id ASC`，最多 `cluster_reference_count=3` 个；`generic_rant`/簇主题为空/本簇缺口为空直接空数组；固定声明“参照候选（同品类同主题缺口推断，不代表已上线同类功能）”。
+- **缓存**：详情仅后端 Redis 单层缓存 `demandradar:public:cluster:{cluster_id}` TTL 300s；Redis 超时/连接失败/坏 JSON 降级直查 DB，写缓存失败仅 warning；证据接口不缓存；无前端 HTML 缓存。发布/重发后无主动失效（TD-050）。
+- **前端**：`/cluster/[id]` 为 `force-dynamic` SSR；固定区块顺序 `顶部四块 → 反证 → 证据链 → 可切入角度 → 同赛道参照 → 页脚`；`?rating=1-5&page=n` 切换证据链，切换星级重置 `page=1`，翻页保留 `rating`；非法/草稿/不存在 ID 404；接口异常显示降级视图；摘要复用 `EvidenceSummary`（≤60 字），外链 `target="_blank" rel="noopener noreferrer"`；首页 `ClusterCard` 用原生 `<a href="/cluster/{id}">`（首页 HTML 缓存使用 `renderToStaticMarkup`，不能渲染 Next 客户端 `Link`）。
+
 ---
 
 ## 5. 接口契约
@@ -458,7 +470,8 @@ gap_score   = round(100 * gap_raw, 2)
 | --- | --- | --- | --- |
 | GET | `/api/clusters?sort=gap&page=1&size=20` | ✅ DR-031 已实现 | 榜单首页数据：默认 size 取配置（20）、上限 50（超限 422）、只读 published、不返回 `evidence.body`；响应含 `items,page,size,total,total_pages,sort,data_cutoff` |
 | GET | `/api/meta` | ✅ DR-031 已实现 | 最小口径：`{data_cutoff, published_cluster_count}`；各源覆盖情况后续功能点补 |
-| GET | `/api/clusters/{id}` | 规划（DR-033） | 需求卡：定义、缺口分、趋势、证据链、可切入角度、同赛道类似功能 |
+| GET | `/api/clusters/{id}` | ✅ DR-033 已实现 | 需求卡详情：头部四块、反证、角度、同赛道参照、数据截止日；只认 published+最新 `cluster_version` 快照，草稿/归档/不存在/缺快照 404；Redis 300s 缓存；不返回 `scene_tags/audience_tags` |
+| GET | `/api/clusters/{id}/evidence?rating=1-5&page=&size=` | ✅ DR-033 已实现 | 需求卡证据链：按产品分组、星级过滤、分页（默认 20、上限 50）；仅返回 `summary_60` 等白名单字段，不 SELECT `body`；`rating_counts` 含 all 与 1..5；不缓存 |
 | GET | `/api/products/{id}/profile` | ✅ DR-032 已实现 | 竞品档案八块：头信息、状态一句话、主题堆叠条（含未归类残差）、原声 3 条、替代品流向、功能缺口、横向对照、覆盖区间声明；Redis 300s 缓存；不存在返回 404 |
 | GET | `/api/products/{id}/evidence?theme=<id\|unclassified>&rating=1-5&page=&size=` | ✅ DR-032 已实现 | 主题下钻证据分页（默认 20、上限 50）；支持星级过滤与 `unclassified`；仅返回 `summary_60` 与外链字段，不返回 `body`；不缓存 |
 | GET | `/api/search?q=` | 规划（DR-034） | 三分支搜索，返回 `intent` + 结果块 |
@@ -513,7 +526,7 @@ gap_score   = round(100 * gap_raw, 2)
 | --- | --- | --- |
 | `/` | 榜单首页：Top 20 需求簇 + 搜索框 + 数据截止日 | SSR（`force-dynamic`）+ 4 workers + 前端页面 HTML 缓存 300s + 后端 Redis 300s；关闭逐请求 gzip（TD-051） |
 | `/product/[id]` | 竞品档案页（八块固定顺序 + 同页主题/星级分页下钻） | DR-032 已实现：`force-dynamic` SSR + 后端 Redis 300s 单层缓存（无前端 HTML 缓存）；非法/不存在 ID 返回 404；接口异常显示降级视图 |
-| `/cluster/[id]` | 需求卡页 | SSR |
+| `/cluster/[id]` | 需求卡页（顶部四块 + 反证 + 证据链 + 可切入角度 + 同赛道参照 + 页脚版本） | DR-033 已实现：`force-dynamic` SSR + 后端 Redis 300s 单层缓存（无前端 HTML 缓存）；同页 `?rating=1-5&page=n` 筛选/分页；非法/草稿/不存在 ID 返回 404；接口异常显示降级视图 |
 | `/search?q=` | 搜索结果页（三分支同页不同块） | DR-031 为占位页（展示关键词 + 建设中，TD-048）；DR-034 替换为 SSR 不缓存 |
 | `/admin/*` | 运营后台 | SSR + 客户端交互，强制登录 |
 
@@ -583,7 +596,7 @@ gap_score   = round(100 * gap_raw, 2)
 | 层 | 位置 | 内容 | 改后生效 |
 | --- | --- | --- | --- |
 | 密钥与连接 | `.env` | `LLM_*`、`BGE_M3_ENDPOINT`、`DATABASE_URL`、`REDIS_URL`、`JWT_SECRET`、`ADMIN_INIT_*`、`COOKIE_SECURE`、`HOME_HTML_CACHE_TTL_MS`（默认 300000）、`FRONTEND_WORKERS`（默认 4，范围 1–16） | 重启 |
-| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；`config/api.yaml`（DR-031：`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`；DR-032：`profile_cache_ttl_seconds`、`profile_cache_prefix`、`profile_evidence_page_size`、`profile_evidence_max_page_size`、`profile_top_evidence_count`、`profile_feature_gap_count`、`profile_substitute_count`） | 重启 |
+| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；`config/api.yaml`（DR-031：`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`；DR-032：`profile_cache_ttl_seconds`、`profile_cache_prefix`、`profile_evidence_page_size`、`profile_evidence_max_page_size`、`profile_top_evidence_count`、`profile_feature_gap_count`、`profile_substitute_count`；DR-033：`cluster_cache_ttl_seconds`、`cluster_cache_prefix`、`cluster_evidence_page_size`、`cluster_evidence_max_page_size`、`cluster_reference_count`、`cluster_angle_config_file`）；`config/cluster_angles.yaml`（主题级方向提示，含 `default`） | 重启 |
 | 动态业务配置 | 数据库配置表 | 主题词表、意图词表、榜单阈值、**采集目录（品类与产品清单）** | 后台保存或 CLI 即生效 |
 | 提示词 | `prompts/*.md` | 摘要、簇定义、结论模板 | 下次调用 |
 
@@ -607,6 +620,7 @@ gap_score   = round(100 * gap_raw, 2)
 | ADR-10 | 后台单角色 admin，不做权限配置化 | 单租户单人运营 | 低 |
 | ADR-11 | DR-031 首页性能：前端页面 HTML 缓存 300s + 4 workers + 关闭逐请求 gzip（TD-051） | 首次 200 VU 压测单 worker 无页面缓存 P95=4.23s/错误率 4.74% 不达标；追加后同口径 P95=1.12s、错误率 0%（见 `benchmarks/k6-home.md`）；页面缓存属 K2 预案，多 worker 与关闭 gzip 为压测驱动的实现取舍 | 低（可调 `FRONTEND_WORKERS`/TTL，恢复 gzip 改回配置并复测；压测报告已留档） |
 | ADR-12 | DR-032 档案页：只读最新产品快照 + SQL 明细、后端 Redis 300s 单层缓存、同页 query 参数下钻、共享 `EvidenceSummary` 60 字组件（K1–K6） | 不新增指标表/不实时重算，避免与 DR-023 指标口径分叉；档案页没有首页的 200 VU 压测瓶颈，单层缓存足够且发布后最坏 5 分钟可见；60 字只在一处收口，后续需求卡页复用；替代品与功能缺口均明确标注推断/主题级边界 | 低（缓存/条数均为 `config/api.yaml` 配置；需要实时性可减 TTL；替代品口径可后续替换） |
+| ADR-13 | DR-033 需求卡页：头部只读最新发布版本快照、证据读实时成员；四块永不隐藏；独立证据接口分页分组；角度走主题配置模板；同赛道参照用低缺口推断并固定免责；详情 Redis 300s 单层缓存（K1–K6） | 推进 TD-045（详情页读版本快照），避免未发布草稿外露；空字段兜底保证 GWT-1 四块完整；独立证据接口避免大簇一次返回过多；角度/参照不调模型、不编造事实，明确标注模板与推断边界；缓存与档案页/首页口径一致 | 低（角度模板与参照条数在配置中；证据成员未随版本冻结见 TD-056，发布失效钩子见 TD-050） |
 
 ---
 
@@ -625,6 +639,8 @@ gap_score   = round(100 * gap_raw, 2)
 🟢 DR-031 实测（2026-12-26，`benchmarks/k6-home.md`）：200 VU × 5 分钟、sleep=1s、`DISCARD_BODIES=1`，compose 同网络 Linux k6 容器，请求 45,962、吞吐 152.53 req/s、**P50=127.41ms / P95=1123.12ms / P99=1776.44ms / max=4412.87ms**、错误率 0%、检查通过率 100%；frontend 内存峰值 297.8/768 MiB、CPU max 606.9%（4 workers），api CPU avg 9.4%。两项说明：(1) 压测时 `campus-elf` 容器未停（约 5.0 GiB、CPU 空载），按“带背景负载仍通过”记录，严格冷基线待停掉后复测；(2) `DISCARD_BODIES=1` 只丢弃 k6 侧响应体，服务端仍发送约 77KB HTML，页面内容断言由独立冒烟与后端测试覆盖。P99 超过 1.5s 但 GWT-3 只考核 P95。
 
 🟢 DR-032 档案页：未单独跑 200 VU 压测（按 AGENTS §8.0 层 1 不做压测，留 M3 收口统一压测）；已通过本地真容器 SSR 冒烟与后端 Redis 300s 缓存测试（命中/TTL/坏 JSON/Redis 故障降级）。档案页只做后端单层缓存，无前端 HTML 缓存；首屏实测耗时未做正式统计，M3 收口按 k6/浏览器口径补测。
+
+🟢 DR-033 需求卡页：未单独跑 200 VU 压测（按 AGENTS §8.0 层 1 不做压测，留 M3 收口统一压测）；已通过真库测试覆盖详情 Redis 300s 缓存命中/TTL/坏 JSON/故障降级与证据接口不缓存；真容器 SSR 冒烟验证 375px 与 1280px 无横向溢出、四块首屏可见、渲染摘要最大 18 字（≤60）。需求卡详情只做后端单层缓存，无前端 HTML 缓存；首屏实测耗时未做正式统计，M3 收口按 k6/浏览器口径补测。
 
 ---
 
