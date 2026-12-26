@@ -1,0 +1,8 @@
+# 公开前台接口与榜单首页配置（改后重启进程生效）
+# 页面默认取 20 条、接口 size 上限 50、Redis 榜单 JSON 缓存 300s（对齐 design §4.5 / §5.1）
+
+home_page_size: 20
+list_max_page_size: 50
+list_cache_ttl_seconds: 300
+redis_timeout_seconds: 0.5
+cache_key_prefix: "demandradar:public:clusters"

@@ -166,6 +166,8 @@ services:
       NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-http://127.0.0.1:8000}
       # 服务端渲染必须走容器内网地址，否则容器里访问 127.0.0.1 会打到自己
       API_INTERNAL_BASE: ${API_INTERNAL_BASE:-http://api:8000}
+      HOME_HTML_CACHE_TTL_MS: ${HOME_HTML_CACHE_TTL_MS:-300000}
+      FRONTEND_WORKERS: ${FRONTEND_WORKERS:-4}
       TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:3000"

@@ -1,18 +1,80 @@
-"""FastAPI 入口。DR-001 阶段只提供存活与依赖探活两个接口。"""
+"""FastAPI 入口：存活/依赖探活、公开前台接口与统一错误契约。"""
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
+from uuid import uuid4
 
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import health
 from app.config import get_settings
+from app.routers import public as public_router
 
 logger = logging.getLogger("demand_radar")
 
 app = FastAPI(title="需求雷达 Demand Radar", version="0.1.0", docs_url="/api/docs")
+app.include_router(public_router.router, prefix="/api")
+
+
+@app.middleware("http")
+async def attach_trace_id(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """为每个请求生成或透传 X-Trace-Id，写入 request.state 供错误体使用。"""
+    trace_id = request.headers.get("X-Trace-Id") or uuid4().hex
+    request.state.trace_id = trace_id
+    response = await call_next(request)
+    response.headers["X-Trace-Id"] = trace_id
+    return response
+
+
+def _trace_id(request: Request) -> str:
+    """取请求级 trace_id；中间件未覆盖时兜底生成。"""
+    return str(getattr(request.state, "trace_id", uuid4().hex))
+
+
+def _error_response(request: Request, status_code: int, code: str, message: str) -> JSONResponse:
+    """统一错误响应体：{code, message, trace_id} + 响应头 X-Trace-Id。"""
+    trace_id = _trace_id(request)
+    return JSONResponse(
+        status_code=status_code,
+        content={"code": code, "message": message, "trace_id": trace_id},
+        headers={"X-Trace-Id": trace_id},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, _exc: RequestValidationError) -> JSONResponse:
+    """参数校验失败：422 统一错误体，不暴露内部 schema 细节。"""
+    return _error_response(request, 422, "invalid_request", "请求参数不合法")
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    """HTTP 异常统一错误体；保留 404/405/422 等状态码与可读中文提示。"""
+    if exc.status_code == 404:
+        code, message = "not_found", "接口不存在"
+    elif exc.status_code == 405:
+        code, message = "method_not_allowed", "请求方法不允许"
+    elif exc.status_code == 422:
+        detail = exc.detail if isinstance(exc.detail, str) and exc.detail else "请求参数不合法"
+        code, message = "invalid_request", detail
+    else:
+        detail = exc.detail if isinstance(exc.detail, str) and exc.detail else "请求失败"
+        code, message = "http_error", detail
+    return _error_response(request, exc.status_code, code, message)
+
+
+@app.exception_handler(Exception)
+async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """未预期异常：记录类型与 trace_id，返回通用 500，不暴露堆栈/SQL/连接串。"""
+    logger.error("unhandled error trace_id=%s type=%s", _trace_id(request), type(exc).__name__)
+    return _error_response(request, 500, "internal_error", "服务暂时不可用，请稍后重试")
 
 
 @app.get("/livez")
