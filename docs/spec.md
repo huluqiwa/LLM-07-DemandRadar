@@ -359,6 +359,17 @@
 - **K6 缓存**：详情后端 Redis 300s 单层缓存（`demandradar:public:cluster:{id}`），Redis 超时/连接失败/坏 JSON 降级直查 DB；证据接口不缓存；前端详情不设页面级 HTML 缓存；发布后无主动失效见 TD-050。
 - **验收结果**：DR-033 GWT-1~4 已实现并在真库测试与真实容器验证，证据见 `docs/design-briefs/DR-033.md §11` 与 `docs/review-log.md`；后端全量 279 passed、前端 lint/typecheck/build 全绿；新增 TD-056~TD-058，关闭 TD-049，扩展 TD-050/TD-045/TD-055；性能压测与 Playwright E2E 留 M3 收口；一期未上线。
 
+### 3.9 搜索三分支口径（D16，2026-12-26 负责人确认 K1–K6）
+
+- **K1 意图词表**：词表进数据库 `intent_term`（评价词 + 品类别名 + 权重/启停，唯一约束 `(term_type, term)`，`category` 必填 `category_id`）并由 `config/intent_terms.seed.yaml`（初始 60 个评价词 + 29 条品类别名）经幂等 CLI `python -m app.cli search seed-terms` 灌库；代码只做归一化 + 打分排序，禁止硬编码意图词/名单。后台增删与试跑界面留 DR-044 / M4（TD-059）。
+- **K2 结论生成**：在线链路不调用大模型；`prompts/conclusion.md` 分段模板 + 占位符白名单（9 个分段）启动时校验，渲染只做占位符替换与缺字段 fallback。数字全部来自 SQL 聚合/已发布快照，中文展示文案不写进 app 代码（静态扫描测试兜底）。
+- **K3 召回与排序**：SQL 结构化过滤（已发布、`rating≤3`、同一数据截止日往前 30 天、主题映射）与 `pg_trgm` 三元组召回**必走**；向量仅作为候选不足 3 条时的补充召回，超时 500ms 或服务不可用直接跳过、不重试；排序用规则（硬匹配/评分/日期等），不引入模型重排序；查询嵌入未做缓存与专项调优（TD-062）。
+- **K4 档案页联动**：仅当从搜索跳转（`/product/{id}?from=search`）时，档案页顶部显示“最近 7 天新增主题变化”横幅（当前 7 天 vs 上一 7 天，按数据截止日回溯，新增数为 0 的主题不列）；直接访问档案页不显示；API 始终返回 `recent_theme_changes_7d`，旧缓存缺该字段时重查。
+- **K5 关注按钮**：搜索兜底页展示“我要关注这类问题”按钮，点击仅提示“关注功能将在登录上线后开放”，不写 `watch`、不要求登录（TD-061）。
+- **K6 游客纠错**：兜底页提供“这其实是某产品”下拉 + 提交，游客可写作为权限矩阵的唯一游客写例外：`POST /api/search/corrections` 写 `feedback`（target_type=`search`）候选池，字段白名单 + 长度限制 + 产品存在性校验 + 幂等键唯一；限流用 `ip_hash`（HMAC，5 次/10 分钟），Redis 故障时放行优先可用性；不存原始 IP。普通反馈/收藏仍需登录（A1/D4）。
+- **GWT 验收结果**：GWT-1~7 已实现并在真库测试（`test_search_units.py` 25 项 + `test_public_search.py` 20 项，全量 **324 passed**）、dev 真容器 API/SSR 冒烟与 Chrome CDP 375/1280 无横向溢出检查验证；证据见 `docs/design-briefs/DR-034.md §15` 与 `docs/review-log.md`。PR #44 squash 合并 main `3fe1b18`，main 推送 CI（run `51972236381`）success。
+- **已知边界**：① dev 产品 `aliases` 为空，当前“查竞品”实测命中的是产品名本身（H6 保留：别名数据录入后走同一匹配路径）；② 未单独跑搜索 k6 压测（搜索 P95 ≤800ms 目标留 M3 收口）；③ Playwright 全链路 E2E 与纠错表单真实浏览器提交未跑（M3 收口）；④ 新增 TD-059~TD-062，关闭 TD-048，TD-010 更新为已完成；一期未上线。
+
 ---
 
 ## 4. 待确认假设（开发中发现即登记，不静默采用）

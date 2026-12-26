@@ -2,19 +2,31 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-26 · M3 进行中：DR-033 需求卡页已完成并合并，下一功能点 DR-034）
+## 1. 当前状态（2026-12-26 · M3 层 1 四个功能点 DR-031~DR-034 全部完成，下一步 M3 里程碑收口）
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：**M3 前三个功能点已完成**——DR-031 榜单首页（PR #35，`b6b6041`）、DR-032 竞品档案页（PR #38，`df225b4`）、**DR-033 需求卡页（PR #41，`cb4dbde`）**均已合并；下一步按 milestone 进入 **DR-034 搜索三分支**（先产出设计简报并等负责人确认后再编码） |
-| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行（global 1 / product 50 / cluster 4711；其中活跃 4700 + 已归档旧快照 11，TD-041）**；已发布簇 30 个中仅 2 个有 `one_liner`（TD-034）；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
-| 技术债 | **58 条**（TD-001~TD-058）：DR-033 新增 TD-056（快照不含证据成员 ID）、TD-057（角度为主题级配置模板、后台不可编辑）、TD-058（同赛道参照为推断、无功能清单），并更新 TD-049（已完成关闭，首页卡片恢复链接）、TD-050（扩展需求卡 Redis key）、TD-045（详情页已读版本快照，首页/档案仍读 `cluster`）、TD-055（扩展 `/cluster/[id]` SEO 未做）；无未处置条目 |
+| 当前阶段 | 阶段三 层 1：**M3 四个功能点已完成并合并 main**——DR-031 榜单首页（PR #35，`b6b6041`）、DR-032 竞品档案页（PR #38，`df225b4`）、DR-033 需求卡页（PR #41，`cb4dbde`）、**DR-034 搜索三分支（PR #44，`3fe1b18`）**；下一步进入 **M3 里程碑收口（层 2，不部署不上线）** |
+| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行（60 评价词 + 29 品类别名，迁移 0003 已应用并 seed）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
+| 技术债 | **62 条**（TD-001~TD-062）：DR-034 新增 TD-059（意图词表后台界面）、TD-060（搜索日志 90 天匿名化）、TD-061（关注按钮仅提示）、TD-062（在线向量补充召回可降级/未缓存/未压测调优），关闭 TD-048（`/search` 占位页已替换），TD-010 标已完成（SQL+pg_trgm 必走+可降级向量）；无未处置条目 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3；本地容器 7 个 healthy（frontend 默认 4 workers） |
-| 分支 | `main` 最新 `cb4dbde`（PR #41 合并后干净）；无进行中功能分支；下一功能点从 `main` 拉 `feature/DR-034-...` |
-| 最近 CI | PR #41 CI 全绿（run 51943582996）→ squash 合并 `cb4dbde` → main 推送 CI（run 51943771159）success；前序 PR #40 → `48cbc08`（docs 简报）、PR #38 → `df225b4` |
+| 分支 | `main` 最新 `3fe1b18`（PR #44 合并后）；文档回填分支 `docs/DR-034-backfill` → 文档 PR；无进行中功能分支；M3 收口产物从 `main` 拉新 `docs/*`/`chore/*` 分支 |
+| 最近 CI | PR #44 CI 全绿（run 51971992649）→ squash 合并 `3fe1b18` → main 推送 CI（run 51972236381）success；前序 PR #43 → `9eb21a0`（DR-034 设计简报）、PR #42 → `dd7f743`（DR-033 文档回填） |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
+
+### 1.13 DR-034 做到哪了（2026-12-26，已合并 PR #44）
+
+| 项 | 结果 |
+| --- | --- |
+| 实现范围 | 数据/配置：`intent_term` 表 + 迁移 `0003`、`config/intent_terms.seed.yaml`（60 评价词 + 29 品类别名）、`config/search.yaml`、`prompts/conclusion.md`、`search_config.py`/`search_templates.py`/`search_terms.py`、CLI `search seed-terms`。后端：`search_intent.py`、`repositories/public_search.py`、`services/public_search.py`、`routers/public.py`（`GET /api/search`、`POST /api/search/corrections`）、`schemas/public.py`、`services/public_profile.py`（`recent_theme_changes_7d`）。前端：`/search` SSR 页与空/超长/降级/兜底态、`SearchPageView.tsx`、`SearchResultView.tsx`、`WatchCta.tsx`、`SearchCorrectionForm.tsx`、`app/api/search/corrections/route.ts`、`ProductProfileView.tsx`（仅 `from=search` 显示 `search-theme-change-banner`）、`lib/search-url.ts`、`lib/api.ts`/`types.ts`、`SearchForm.tsx` |
+| 测试 / 门禁 | 后端新增 45 项（`test_search_units.py` 25 + `test_public_search.py` 20），全量 **324 passed**；ruff check / format --check / mypy 全绿；前端 lint/typecheck/build 全绿；PR #44 CI（run 51971992649）四 check 全绿，main CI（run 51972236381）success |
+| GWT-1~7 证据 | GWT-1：`喵喵记账` → product 1.0、`redirect_url=/product/2?from=search`、`/search` 307；`/product/2?from=search` 横幅列出最近 7 天新增 3 主题（各 1 条，窗口 2026-12-16~2026-12-22 vs 2026-12-09~2026-12-15），直接访问无横幅；GWT-2：`记账 广告` → verify 1.0，结论 4 款产品/224 条/喵喵记账 128 条，3 条证据（1 星、2026-12-22、外链安全属性），格局 5 款在架中 4 款、喵喵最多 128，5 个相关簇（32/9/30/88/1）；GWT-3：`记账` → explore 0.9，记账理财 10 个已发布簇、Top3 32/9/30、最高缺口分 51.95；GWT-4：`asdfgh` → `source=fallback` 0、“证据不足，请扩大搜索范围”、3 个最接近簇、关注按钮 + 纠错下拉（50 个产品 option）、页面无“今天/今日/无法理解”；GWT-5：seed 60/29，静态扫描 app 代码无种子词条；GWT-6：模板缺字段/无数据 fallback 单测与真库测试覆盖；GWT-7：纠错代理 `POST /api/search/corrections` 不存在产品 999999 返回 404 并透传后端 JSON；空态 `search-empty`、101 字符 `q` 显示 `search-too-long`；Chrome CDP 375×812 与 1280×812 文档 `scrollWidth == innerWidth`（含 verify/explore/fallback 与 `/product/2?from=search`） |
+| 关键偏差/坑 | ① dev 产品 `aliases` 为空，“查竞品”实测命中产品名本身（H6 保留）；② 静态词表扫描误伤“扫描”，别名改 `pdf工具`/`扫描文档`；③ 模板静态检查收窄为完整 fallback 句 + ≥6 字长片段，避免误伤既有文案；④ 首页/搜索页 HTML 均不缓存搜索响应，纠错只写 `feedback(target_type='search')`；⑤ 游客纠错限流用 IP HMAC 哈希（5 次/10 分钟），Next 代理透传 `x-forwarded-for`，未做可信代理解析加固；⑥ `search_log` 写 `query/intent/result_count`（`user_id/ip_hash` 为 NULL），写失败不阻断搜索；⑦ 旧档案缓存缺 `recent_theme_changes_7d` 时重查，前端缺字段兜底“暂无新增主题变化” |
+| 新登记 TD | TD-059 意图词表后台界面（DR-044/M4）；TD-060 搜索日志 90 天匿名化（M4/层 3 前）；TD-061 关注按钮仅提示（M4）；TD-062 在线向量补充召回未缓存/未压测（M3 收口）；TD-048 关闭；TD-010 已完成 |
+| 未验证/遗留 | 未单独跑搜索/首屏 k6 压测（搜索 P95 ≤800ms 留 M3 收口）；Playwright/真实浏览器交互 E2E 未补（WatchCta 点击提示、纠错表单真实提交仅由 SSR/代理 HTTP/后端测试覆盖）；独立审查未做（TD-015 自审替代）；一期未上线 |
+| 下一步 | **M3 里程碑收口（层 2）**：按 `docs/milestone.md` M3 收口条件逐项验收，补全量 E2E（Playwright）、搜索/档案/需求卡首屏与搜索接口 k6 压测、覆盖率/迁移/备份检查、技术债逐条评审，产出验收记录并等负责人确认；不做部署、不上线 |
 
 ### 1.12 DR-033 做到哪了（2026-12-26，已合并 PR #41）
 
@@ -194,6 +206,8 @@ cd E:\Practice_Project\Project_LLM\LLM-07-DemandRadar
 
 docker compose up -d            # 首次会自动构建 api/worker/scheduler/frontend 镜像
 docker compose ps               # 七个容器应全部 healthy
+docker compose exec -T api alembic upgrade head              # 迁移到最新（DR-034 为 0003_intent_term）
+docker compose exec -T api python -m app.cli search seed-terms  # DR-034 意图词表幂等灌库（已存在跳过，可重复执行）
 curl http://127.0.0.1:8000/healthz
 curl http://127.0.0.1:8083/health
 ```
@@ -273,16 +287,16 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 25. **DR-031 压测与首页**：k6 二进制在本机 `benchmarks/.bin/`（已 gitignore，不进 git；Windows `k6.exe` 与 Linux amd64 各一份）；正式压测需在 compose 同网络容器里跑 Linux k6（`docker run --rm --network demand-radar_default ...`），宿主 Windows k6 经 Docker 端口转发约 120–150 rps 瓶颈。前端默认 4 workers（`FRONTEND_WORKERS`，1–16）、每 worker 页面 HTML 缓存 300s（`HOME_HTML_CACHE_TTL_MS`）、`compress:false`；修改前端代码/镜像后要 `docker compose build frontend && docker compose up -d frontend`。压测时 `campus-elf` 未停（带背景负载通过），严格基线可停掉后复测。
 26. **DR-032 档案页**：① dev 库没有恰好覆盖 18 天的产品：product 1 覆盖 28 天（`coverage_lt_30d`），product 16 快照 `sample_sufficient=false`（`evidence_lt_30`）；18 天边界用真库集成测试验证；② `backend/app/**/*.py` 不能出现主题种子关键词字面量，状态句输出“差评”用 Unicode 转义常量；③ 档案页只有后端 Redis 300s 缓存，key `demandradar:public:profile:{product_id}`，证据下钻不缓存；改档案服务/路由后要重建 api 镜像，改前端后重建 frontend；④ `frontend/components/ProductEvidencePanel.tsx` 导出名是 `ThemeEvidencePanel`，不要按文件名导入；⑤ 前端 `Next` 的 `/product/[id]` 为 `force-dynamic`，构建不依赖后端。
 27. **DR-033 需求卡页**：① `backend/app/**/*.py` 仍不得出现主题种子关键词字面量（“新版/新版本/差评/广告/会员…”共 254 个），文案写“最新发布快照”而非“最新版本快照”；② 需求卡详情只有后端 Redis 300s 缓存，key `demandradar:public:cluster:{cluster_id}`，证据接口不缓存；改服务/路由后重建 api 镜像，改前端后重建 frontend；本地冒烟若发现截止日/内容陈旧，先清对应 `demandradar:public:cluster:*` key（TD-050）；③ 首页 HTML 缓存用 `renderToStaticMarkup`，`HomePageView`/`ClusterCard` 内不能渲染 Next 客户端 `Link`，卡片链接用原生 `<a>`；④ 前端 `/cluster/[id]` 路由目录在 PowerShell 下用 `-LiteralPath` 访问；⑤ `data_cutoff` 为全局 `max(evidence.review_date)`（dev 2026-12-22），不是簇内证据最大日期。
+28. **DR-034 搜索三分支**：① `backend/app/**/*.py` 新增静态检查：不得出现 `config/intent_terms.seed.yaml` 任意词条与 `prompts/conclusion.md` 完整 fallback/长片段文案（`test_search_units.py::{test_gwt5_no_intent_seed_terms_in_app_code,test_gwt7_no_conclusion_copy_in_app_code}`），改 app 内中文注释/字符串前先跑 `uv run pytest -q tests/test_search_units.py tests/test_theme_match_units.py`；② 品类别名不要恢复裸“扫描”，已用 `pdf工具`/`扫描文档`；③ 改意图词/模板/参数后：词表需 `search seed-terms`（只插不改，已存在跳过）或直接改 `intent_term`，配置/模板改动需重启 api 容器加载；前端改动需重建 frontend；④ 搜索不缓存响应，`TD-050` 无新增 key；纠错 `POST /api/search/corrections` 经 Next 代理透传 `x-forwarded-for`（应用层 IP HMAC 限流 5 次/10 分钟，Redis 故障放行），不存原始 IP；⑤ 档案旧缓存缺 `recent_theme_changes_7d` 会自动重查，前端缺字段兜底“暂无新增主题变化”；⑥ 一键 375/1280 无横向溢出可用 Chrome CDP 检查文档 `scrollWidth == innerWidth`（无需改代码）。
 
 ## 6. 未处置技术债
 
-见 `docs/tech-debt.md`，共 58 条（TD-001~TD-058）。DR-033 新增 TD-056（快照不含证据成员 ID，头部读快照但证据链读实时）、TD-057（可切入角度为主题级配置模板，非簇级个性化且后台不可编辑）、TD-058（同赛道参照为低缺口推断，无产品功能清单，当前 15/30 簇无候选）；TD-049 已完成关闭（首页需求卡恢复 `/cluster/{id}` 链接）；TD-050 扩展为需求卡 key 无主动失效（DR-043 处理）；TD-045 仅详情页读 `cluster_version`（首页/档案仍读 `cluster`）；TD-055 扩展 `/cluster/[id]` SEO 未做；无未处置条目。
+见 `docs/tech-debt.md`，共 **62 条**（TD-001~TD-062）。DR-034 新增 TD-059（意图词表后台增删/试跑界面未做，去向 DR-044/M4）、TD-060（搜索日志 90 天匿名化未实现，去向 M4/层 3 前）、TD-061（“我要关注这类问题”仅提示登录后开放，去向 M4 登录/监控）、TD-062（在线向量召回可降级/未缓存/未单独压测调优，去向 M3 收口）；TD-048 已完成关闭（`/search` 占位页已替换为搜索三分支页）；TD-010 标已完成（SQL+pg_trgm 必走 + 可降级向量，PR #44）；无未处置条目。
 
 ## 7. 下一步
 
-1. **DR-033 需求卡页已完成并合并 PR #41**（`cb4dbde`；PR CI run 51943582996 全绿、main CI run 51943771159 success）；详细结果与偏差见 §1.12 与 `docs/design-briefs/DR-033.md §11`。
-2. 下一步按 milestone 进入 **DR-034 搜索三分支**：先产出设计简报并等待负责人确认待拍板项后再编码（M3 顺序：DR-031 → DR-032 → DR-033 → DR-034）。搜索页会替换 DR-031 的 `/search` 占位页（TD-048）；意图识别按“词表 + 打分”走数据库配置，禁止硬编码。
-3. 待 M3 收口统一补：Playwright 全链路 E2E（搜索“记账 广告” → 结果页首屏结论 → 竞品档案 → 差评主题下钻 → 证据外链）、200 VU 压测（首页已有基线；档案页/需求卡页首屏与搜索接口按 milestone 收口口径补）、60 字断言全绿、三页面+搜索全链路可点通。
-4. DR-031/032/033 遗留：首页两层缓存极端约 600s 陈旧 + 档案页/需求卡缓存 300s 无主动失效（TD-050，DR-043 发布失效钩子统一处理）；首页关闭 gzip 由层 3 网关统一压缩（TD-051，同时复核档案页/需求卡页）；`campus-elf` 未停的严格冷基线可在停掉后复测。
-5. 已知不阻塞 M3 的差距：28 个已发布簇缺 `one_liner`（TD-034）、4362 个单条簇碎片化（TD-031）、归档快照 11 条残留（TD-041）、发布仅最小 CLI（TD-044~047）、B3 通知接入尚未实现（TD-004）、档案页/需求卡页 SEO 未做（TD-055）、需求卡证据成员未随版本冻结（TD-056）、切入角度不能后台编辑（TD-057）、同赛道参照无功能清单（TD-058）。
-6. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M3，层 3 前必须关闭；B3 已关闭（口径见 `docs/spec.md` D12）。**一期未上线**（层 3 未启动）。
+1. **M3 层 1 四个功能点已全部完成并合并 main**：DR-031（PR #35 `b6b6041`）、DR-032（PR #38 `df225b4`）、DR-033（PR #41 `cb4dbde`）、DR-034（PR #44 `3fe1b18`；PR CI run 51971992649 全绿、main CI run 51972236381 success）；详细结果与偏差见 §1.13 与 `docs/design-briefs/DR-034.md §15`。
+2. **下一步进入 M3 里程碑收口（层 2，不部署不上线）**：按 `docs/milestone.md` 逐项核对 DR-031~DR-034 验收证据；补全量 E2E（Playwright：搜索“记账 广告”→首屏结论→竞品档案→差评主题下钻→证据外链可点；搜索“喵喵记账”→档案顶部横幅；搜索“asdfgh”→3 簇+关注按钮+纠错表单）；补搜索接口与档案/需求卡首屏 k6 压测（搜索 P95 ≤800ms、首屏 P95 ≤1.5s、200 VU 并发不降级口径）；核对关键包覆盖率、迁移 head 无漂移、备份检查；逐条评审 62 条技术债；产出 M3 验收记录并等负责人确认。
+3. M3 收口需重点处理/复核：TD-062（向量补充召回冷启动/超时跳过率与是否需要缓存/调参）、TD-059（意图词表后台界面归 M4）、TD-060（搜索日志 90 天匿名化）、TD-061（关注按钮真正落 watch 归 M4）、TD-050（发布后缓存无主动失效，DR-043 统一处理）、TD-055（档案/需求卡/搜索 SEO 未做，层 3 前）。
+4. 其他已知不阻塞 M3 的差距：28 个已发布簇缺 `one_liner`（TD-034）、4362 个单条簇碎片化（TD-031）、归档快照 11 条残留（TD-041）、发布仅最小 CLI（TD-044~047）、B3 通知接入尚未实现（TD-004）、需求卡证据成员未随版本冻结（TD-056）、切入角度不能后台编辑（TD-057）、同赛道参照无功能清单（TD-058）。
+5. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M3 收口，层 3 前必须关闭；B3 已关闭（口径见 `docs/spec.md` D12）。**一期未上线**（层 3 未启动）。

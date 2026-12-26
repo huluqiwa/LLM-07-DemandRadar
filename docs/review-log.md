@@ -36,6 +36,7 @@
 | PR #37（已合并 `aed8b50`） | DR-032 竞品档案页设计简报（纯文档，待负责人确认 K1–K6） | 自审（TD-015）：与 spec DR-032 GWT-1~5 / design / AGENTS 红线对齐；无代码改动 | 纯文档 PR：密钥扫描 / 变更范围 pass，前后端 skipping 属预期 | 2026-12-26 |
 | PR #38（已合并 `df225b4`） | DR-032 竞品档案页（后端档案/证据接口 + Redis 300s 缓存 + 前端八块页与主题下钻） | 自审 1 轮 | 0 | 2（已修：参数/主题校验、整卡外链） | 3（已修：静态词撞字/徽标补齐/404 文案） | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
 | PR #41（已合并 `cb4dbde`） | DR-033 需求卡页（后端详情/证据接口 + Redis 300s 缓存 + 角度配置 + 前端需求卡页与首页卡片链接恢复） | 自审 1 轮 | 0 | 0 | 0（过程中修复：首页 Link 兼容、全局截止日、静态词撞字、is_active 过滤） | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
+| PR #44（已合并 `3fe1b18`） | DR-034 搜索三分支（intent_term 表/seed + 搜索配置与模板 + 三分支接口/纠错 + 档案 7 天变化 + `/search` SSR 页与代理） | 自审 1 轮 | 0 | 0 | 3（已修：词表/模板静态检查误伤、旧缓存缺字段兜底文案） | 通过（**未做独立审查**，见 TD-015） | 2026-12-26 |
 
 **合并后核对（2026-12-23）**：PR #1 四项 check 全绿 → squash 合并 → 删除 `feature/DR-001-scaffold` → main 推送 CI（run 51368283182）四个 job 全部 success。
 
@@ -165,6 +166,18 @@
   5. **冒烟缓存陈旧**：真容器冒烟期间 Redis 中旧版本详情 key 导致 cutoff 仍为 12-21；清理本次产生的 `demandradar:public:cluster:9`、`demandradar:public:cluster:30` 后复测为 12-22；已并入 TD-050，发布/部署需注意同 key 失效。
 - 偏差/未验证（如实）：① 未单独跑 200 VU 压测（按 AGENTS 8.0 留 M3 收口），首屏耗时无正式统计；② Playwright 全链路 E2E 未补（M3 收口）；③ 独立审查未做（TD-015 已批准自审替代）。
 - 结论：自审 1 轮，Blocker 0 / Major 0；后端全量 **279 passed**（新增 16）+ ruff check / format --check / mypy 全绿；前端 lint/typecheck/build 全绿；真容器 SSR 冒烟与 375px/1280px 无横向溢出、四块首屏可见、60 字摘要、外链安全属性、草稿 404、分页/星级筛选检查通过；PR #41 CI（run 51943582996）全绿并 squash 合并 `cb4dbde`；main 推送 CI（run 51943771159）success。一期未上线（层 3 未启动）。
+
+## DR-034 搜索三分支自审明细（PR #44，2026-12-26，非独立审查）
+
+- 变更范围（33 个文件，+5488/-38）：数据/配置新增 `config/search.yaml`、`config/intent_terms.seed.yaml`、`prompts/conclusion.md`、`backend/app/models/search.py`、`migrations/versions/0003_intent_term.py`、`search_config.py`、`search_templates.py`、`search_terms.py`、`search_intent.py`、`services/search_terms.py`、`repositories/public_search.py`、`services/public_search.py`，CLI `search seed-terms`；接口与 schema：`routers/public.py`、`schemas/public.py`、`services/public_profile.py`（`recent_theme_changes_7d`）；前端新增 `lib/search-url.ts`、`components/SearchPageView.tsx`、`SearchResultView.tsx`、`WatchCta.tsx`、`SearchCorrectionForm.tsx`、`app/api/search/corrections/route.ts`，修改 `app/search/page.tsx`、`app/product/[id]/page.tsx`、`ProductProfileView.tsx`、`SearchForm.tsx`、`lib/api.ts`、`lib/types.ts`；测试新增 `backend/tests/test_search_units.py`（25）、`backend/tests/test_public_search.py`（20）。无新增依赖。
+- 对照检查：6.2 编码规范（中文 docstring；意图词/模板/阈值/限流全部配置化或进库，app 代码静态扫描无种子词条与模板长文案；异步 SQL/Redis；无硬编码）✅；3.2 安全红线（`q` 长度 1–100 + 422；产品名/模板占位白名单；搜索/证据只返回 `summary_60` 不 SELECT `body`；纠错字段白名单 + 产品存在性 404 + 幂等唯一 + IP HMAC 限流、不存原始 IP；不返回其他用户数据、无密钥入库）✅；6.1 Git 红线（功能分支 + PR #44，未直推 main，提交前检查 status/diff，密钥扫描无命中）✅；3.1 性能（在线不调模型、搜索响应不缓存、向量仅候选不足 3 条且 500ms 超时跳过；M3 收口压测）✅；测试覆盖（意图打分/并列/长度规则、模板与配置校验、GWT-1~7 真库场景、纠错幂等/404/422/429/Redis 降级、`search_log` 失败不阻断、`intent_term` 约束与 seed 幂等、向量 SQL 与降级、静态无硬编码）✅；spec/design 一致性（K1–K6 → D16/ADR-14）✅。
+- 开发/自审过程中修正（均已复测）：
+  1. **Minor 1：GWT-5 静态词表扫描误伤**——品类别名“扫描”命中既有 app 代码多处，改为 `pdf工具` / `扫描文档`，避免把常见词当意图词导致误判与测试红灯。
+  2. **Minor 2：GWT-7 模板长文案静态检查过严**——短片段“证据不足”误伤既有 `cluster_review.py` 等文案与 docstring；改为断言完整 fallback 句及 ≥6 字长片段，并改 `public_search.py` docstring“最高缺口分”→“最大缺口分”。
+  3. **Minor 3：档案旧缓存缺 `recent_theme_changes_7d` 的前端兜底**——前端缺字段文案改为“暂无新增主题变化”，避免在 frontend 硬编码后端模板原句。
+  4. 测试稳固性修复：真库测试用冻结主键引用避免服务 commit 后 ORM 过期 `MissingGreenlet`；`intent_term` 约束测试改为真正非法组合（evaluative 带 category_id / category 缺 category_id / weight=0）。
+- 偏差/未验证（如实）：① 未单独跑搜索/首屏 k6 压测（搜索 P95 ≤800ms 留 M3 收口，TD-062）；② Playwright/真实浏览器交互 E2E 未补：WatchCta 点击提示、纠错表单真实浏览器提交仅由 SSR/代理 HTTP/后端测试覆盖；③ Chrome CDP 375×812 与 1280×812 已检查 `/search` verify/explore/fallback 与 `/product/2?from=search` 文档 `scrollWidth == innerWidth` 无横向溢出；④ Next 纠错代理直接透传浏览器 `x-forwarded-for` 用于应用层限流，未做可信代理解析加固；⑤ 独立审查未做（TD-015 已批准自审替代）。
+- 结论：自审 1 轮，Blocker 0 / Major 0 / Minor 3（已修）；后端全量 **324 passed**（新增 45）+ ruff check / format --check / mypy 全绿；前端 lint/typecheck/build 全绿；dev 容器 `alembic upgrade head`（0003）+ `search seed-terms`（60/29）后真库 API/SSR 冒烟与纠错代理 404 透传通过；PR #44 CI（run 51971992649）四 check 全绿并 squash 合并 `3fe1b18`；main 推送 CI（run 51972236381）success。一期未上线（层 3 未启动）。
 
 ## 特别约定
 
