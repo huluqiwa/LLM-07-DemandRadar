@@ -240,6 +240,7 @@ CLI：
 | `suggest_term` | 搜索联想词原始记录 | `(source, term, seed, fetched_date)` 唯一 |
 | `theme` | 抱怨主题（树形） | `code` 唯一 |
 | `theme_candidate` | 未命中主题的证据候选池（DR-021） | `evidence_id` 唯一；`status ∈ pending/resolved/ignored` |
+| `intent_term` | 搜索意图词表：评价词 + 品类别名（DR-034，迁移 `0003`） | `term_type ∈ evaluative/category`；`(term_type, term)` 唯一；`category` 必填 `category_id`、`evaluative` 必须为空；`weight ∈ (0,1]` |
 | `cluster` | 需求簇（前台展示对象） | `status` + `version` |
 | `cluster_evidence` | 簇与证据多对多 | 复合主键 |
 | `cluster_version` | 已发布簇的历史快照 | `(cluster_id, version)` 唯一 |
@@ -336,7 +337,7 @@ CREATE INDEX idx_cluster_status ON cluster (status, gap_score DESC NULLS LAST);
 CREATE INDEX idx_cluster_title_trgm ON cluster USING gin (title gin_trgm_ops);
 ```
 
-🟡 **其余 16 张表的权威 DDL 以 `backend/migrations/versions/0001_initial_schema.py` 与 `backend/app/models/` 为准**（DR-011 落盘）。要点：
+🟡 **其余表的权威 DDL 以 `backend/migrations/versions/0001_initial_schema.py`、`0003_intent_term.py` 与 `backend/app/models/` 为准**（DR-011 / DR-034 落盘）。要点：
 
 | 表 | 关键字段 / 约束 |
 | --- | --- |
@@ -344,6 +345,7 @@ CREATE INDEX idx_cluster_title_trgm ON cluster USING gin (title gin_trgm_ops);
 | `raw_review` | `payload JSONB`（只追加）；`(product_id, source_ref)` 唯一 |
 | `suggest_term` | `(source, term, seed, fetched_date)` 唯一 |
 | `theme` | 树形 `parent_id`；`keywords` / `regex_patterns` / `priority` 存库 |
+| `intent_term` | `id`、`term`、`term_type`、`category_id`（FK `category.id`）、`weight NUMERIC(4,2)`、`is_active`、`created_at/updated_at`；索引 `(term_type, is_active)`；初始 60 评价词 + 29 品类别名由 seed + CLI 幂等写入，运行期只读库 |
 | `cluster_evidence` | 复合主键 `(cluster_id, evidence_id)`；`cluster_id` 级联删除 |
 | `cluster_version` | `(cluster_id, version)` 唯一；`snapshot JSONB` |
 | `snapshot` | `(scope, scope_id, snapshot_date)` 唯一，**`NULLS NOT DISTINCT`**（PG15+），保证 `scope='global'` 也能去重 |
@@ -458,6 +460,22 @@ gap_score   = round(100 * gap_raw, 2)
 - **缓存**：详情仅后端 Redis 单层缓存 `demandradar:public:cluster:{cluster_id}` TTL 300s；Redis 超时/连接失败/坏 JSON 降级直查 DB，写缓存失败仅 warning；证据接口不缓存；无前端 HTML 缓存。发布/重发后无主动失效（TD-050）。
 - **前端**：`/cluster/[id]` 为 `force-dynamic` SSR；固定区块顺序 `顶部四块 → 反证 → 证据链 → 可切入角度 → 同赛道参照 → 页脚`；`?rating=1-5&page=n` 切换证据链，切换星级重置 `page=1`，翻页保留 `rating`；非法/草稿/不存在 ID 404；接口异常显示降级视图；摘要复用 `EvidenceSummary`（≤60 字），外链 `target="_blank" rel="noopener noreferrer"`；首页 `ClusterCard` 用原生 `<a href="/cluster/{id}">`（首页 HTML 缓存使用 `renderToStaticMarkup`，不能渲染 Next 客户端 `Link`）。
 
+### 4.8 搜索三分支（DR-034 落盘）
+
+模块：`backend/app/search_config.py`（读取并校验 `config/search.yaml`）、`search_templates.py`（读取并校验 `prompts/conclusion.md` 9 个分段与占位符白名单）、`search_terms.py`（`intent_term` 种子读取与校验）、`search_intent.py`（纯函数：NFKC + casefold 归一、产品名/品类别名/评价词/长度信号打分与并列优先级）、`repositories/public_search.py`（产品/品类/意图词/证据聚合/簇召回/纠错写 feedback 的 SQL）、`services/public_search.py`（三分支编排、模板渲染、日志与降级）、`services/search_terms.py`（幂等灌库）、`routers/public.py`（`GET /api/search`、`POST /api/search/corrections`）、`cli.py`（`search seed-terms`）；数据表 `intent_term`（迁移 `0003`）；配置 `config/search.yaml`、`config/intent_terms.seed.yaml`、`prompts/conclusion.md`。**在线不调大模型、搜索响应不缓存。**
+
+- **输入与意图判定**：`q` 去首尾空白后归一，长度 `1..100`（空→返回空态由前端处理/后端 422；>100 后端 422、前端不发请求直接显示超长提示）。信号分：产品名精确 `1.00` / 包含 `0.95` / 唯一前缀 `0.85`；品类别名精确 `0.90` / 包含 `0.85`；评价词基础 `0.90`，同时命中品类别名 `+0.10`；查询长度 `> 8` 字给 `0.65`；阈值 `min_score=0.55`，并列优先级 `product > verify_hypothesis > explore`。三类均低于阈值 → 默认走 `verify_hypothesis`，`intent_source='fallback'`、`intent_confidence=0`。
+- **查竞品（product）**：返回 `product{id,name}` 与 `redirect_url=/product/{id}?from=search`；`/search?q=` 服务端直接 HTTP 307 跳转；档案页仅在 `from=search` 时于 `profile-header` 前显示 `data-testid="search-theme-change-banner"` 横幅。
+- **验证假设（verify_hypothesis）**：窗口 = `[data_cutoff - 29 天, data_cutoff]`（默认 30 天，端口按全局 `max(evidence.review_date)`，不按服务器当天）；评论限定 `rating <= 3`、启用产品、已归类主题（未命中主题不参与数字聚合）。评价词经 `intent_term` 映射到主题；命中品类时限定品类，否则全品类。结论句与竞品格局句由 `prompts/conclusion.md` 的 `verify_with_category` / `verify_general` 与 `landscape_with_category` / `landscape_general` 分段模板渲染；数字来源：产品数 = 窗口内该主题有负面证据的产品数、证据数 = 窗口内该主题负面证据条数、Top 产品按条数降序（并列按 `product_id`）、格局分母 = 品类/全站启用产品数。
+- **最硬证据 3 条**：同窗口、同主题、`rating <= 3`、启用产品、`summary_60` 非空；排序 `rating ASC, review_date DESC, id DESC`；仅返回 `id/product_id/product_name/rating/review_date/summary_60/source_url`，不 SELECT `body`。
+- **宽泛探索（explore）**：品类别名/品类名命中 → 品类；返回品类信息、`track_judgment`（`explore_track` 分段模板：已发布簇数、最集中主题名与最高缺口分）、Top 3 已发布簇（`explore_cluster_limit=3`，按缺口分降序）。
+- **簇召回与兜底**：`pg_trgm` 相似度阈值 `0.30`、Top 50（`top_k=50`）在已发布簇标题/摘要上召回；`result_cluster_limit=5`、`closest_trgm_floor=0.10`、`fallback_cluster_limit=3`；向量仅在候选不足 3 条时补充（`embedding_timeout_ms=500`，超时/不可用/维度异常直接跳过，不重试），不参与数字聚合；结果仍为空 → `closest_clusters` 取最接近 3 个簇并按缺口分排序，页面不得显示"无法理解"或空白页。
+- **缺数据降级**：模板渲染所需数字缺失（无证据/无主题/无簇）→ `conclusion.fallback=true`，整句使用 `[fallback]` 文案“证据不足，请扩大搜索范围”（来自模板文件，不在 app 代码内拼文案）；`landscape` 可为 `null`。
+- **关注按钮与纠错选项**：`verify_hypothesis`（兜底/证据不足页）返回 `watch_cta_enabled=true`（点击仅提示登录后开放，不写 `watch`）；`correction_enabled=true` 且 `product_options` 为启用产品 Top 50（`product_option_limit=50`）。前端纠错表单用 `crypto.randomUUID()` 生成幂等键，经 Next 同源代理 `POST /api/search/corrections` 透传；后端校验产品存在（不存在 404）、query/product_id/idempotency_key 长度、写 `feedback(target_type='search')`（唯一约束防重，重复提交返回同一 `feedback_id`）；按 `ip_hash`（HMAC）限流 5 次/10 分钟，Redis 故障放行；不存原始 IP、日志不落原始 query 之外的敏感信息。
+- **档案 7 天新增主题变化**：`GET /api/products/{id}/profile` 返回 `recent_theme_changes_7d{window_start,window_end,previous_start,previous_end,items[{theme_id,theme_name,recent_count,previous_count}],text}`；窗口按 `data_cutoff` 向前 7 天 vs 再前 7 天；按 `recent_count DESC, theme_id ASC` 取最多 3 条 `recent_count > previous_count` 且 `recent_count > 0` 的主题；`text` 由档案模板拼装，无变化返回 `暂无新增主题变化`（前端不硬编码模板原句）；旧缓存缺该字段时重查。
+- **搜索日志**：每次 `/api/search` 写 `search_log`（`query/intent/result_count`；`user_id/ip_hash` 暂为 NULL），失败不阻断搜索主流程，只记 warning；90 天匿名化任务留 M4/层 3 前（TD-060）。
+- **实测（2026-12-26 dev 真库/真容器）**：`喵喵记账` → product 1.0 redirect `/product/2?from=search`，`/search` 307；`记账 广告` → verify 1.0，4 款产品 224 条、喵喵记账 128 条、3 条证据（1 星 2026-12-22）、5 个相关簇（32/9/30/88/1）、`data_cutoff=2026-12-22`；`记账` → explore 0.9，记账理财 10 个已发布簇、Top3 32/9/30、最高缺口分 51.95；`asdfgh` → fallback 0，3 个最接近簇、50 个产品 option；Chrome CDP 375×812 与 1280×812 文档 `scrollWidth == innerWidth`。
+
 ---
 
 ## 5. 接口契约
@@ -472,36 +490,39 @@ gap_score   = round(100 * gap_raw, 2)
 | GET | `/api/meta` | ✅ DR-031 已实现 | 最小口径：`{data_cutoff, published_cluster_count}`；各源覆盖情况后续功能点补 |
 | GET | `/api/clusters/{id}` | ✅ DR-033 已实现 | 需求卡详情：头部四块、反证、角度、同赛道参照、数据截止日；只认 published+最新 `cluster_version` 快照，草稿/归档/不存在/缺快照 404；Redis 300s 缓存；不返回 `scene_tags/audience_tags` |
 | GET | `/api/clusters/{id}/evidence?rating=1-5&page=&size=` | ✅ DR-033 已实现 | 需求卡证据链：按产品分组、星级过滤、分页（默认 20、上限 50）；仅返回 `summary_60` 等白名单字段，不 SELECT `body`；`rating_counts` 含 all 与 1..5；不缓存 |
-| GET | `/api/products/{id}/profile` | ✅ DR-032 已实现 | 竞品档案八块：头信息、状态一句话、主题堆叠条（含未归类残差）、原声 3 条、替代品流向、功能缺口、横向对照、覆盖区间声明；Redis 300s 缓存；不存在返回 404 |
+| GET | `/api/search?q=` | ✅ DR-034 已实现 | 三分支搜索：`intent ∈ product/verify_hypothesis/explore`；`q` 归一后 1–100 字（空/超长 422）；在线不调模型、不缓存响应；按意图返回对应字段，低分/兜底与降级见 §4.8 |
+| GET | `/api/products/{id}/profile` | ✅ DR-032 已实现（DR-034 扩展） | 竞品档案八块：头信息、状态一句话、主题堆叠条（含未归类残差）、原声 3 条、替代品流向、功能缺口、横向对照、覆盖区间声明；DR-034 新增 `recent_theme_changes_7d`（最近 7 天新增主题变化，缺字段旧缓存重查）；Redis 300s 缓存；不存在返回 404 |
 | GET | `/api/products/{id}/evidence?theme=<id\|unclassified>&rating=1-5&page=&size=` | ✅ DR-032 已实现 | 主题下钻证据分页（默认 20、上限 50）；支持星级过滤与 `unclassified`；仅返回 `summary_60` 与外链字段，不返回 `body`；不缓存 |
-| GET | `/api/search?q=` | 规划（DR-034） | 三分支搜索，返回 `intent` + 结果块 |
 
 🟡 统一错误体 `{code,message,trace_id}` + 响应头 `X-Trace-Id`；422/500 等由 `main.py` 统一处理，不暴露堆栈/SQL/连接串。
 
-`/api/search` 响应骨架：
+`/api/search` 响应骨架（实际契约，DR-034；三类意图公共字段 `query/intent/intent_confidence/intent_source/data_cutoff`）：
 
 ```json
 {
+  "query": "记账 广告",
   "intent": "verify_hypothesis",
-  "intent_confidence": 0.82,
-  "conclusion": {
-    "text": "近 30 天有 47 位用户在 6 款记账 App 下抱怨开屏广告，占这 6 款差评的 31%，其中「喵喵记账」最集中。",
-    "signal_level": "A",
-    "evidence_count": 47,
-    "product_count": 6,
-    "gap_score": 63.4
-  },
-  "top_evidence": [
-    {"id": 10231, "product": "喵喵记账", "rating": 1, "date": "2026-12-10", "summary": "开屏广告关了还会再弹，会员也去不掉", "source_url": "https://..."}
+  "intent_confidence": 1.0,
+  "intent_source": "scored",
+  "data_cutoff": "2026-12-22",
+  "conclusion": {"text": "近期记账理财品类中，4 款产品出现「开屏广告与会员墙」相关抱怨，共 224 条；抱怨最多的是「喵喵记账」（128 条）。", "fallback": false},
+  "landscape": {"text": "该品类 5 款在架产品中，有 4 款存在「开屏广告与会员墙」相关抱怨，其中「喵喵记账」最多（128 条）。"},
+  "evidence": [
+    {"id": 7, "product_id": 2, "product_name": "喵喵记账", "rating": 1, "review_date": "2026-12-22", "summary_60": "…", "source_url": "https://…"}
   ],
-  "landscape": "该赛道 12 款产品中 9 款存在广告/会员墙抱怨，尚无产品以「无广告」作为卖点。",
-  "expanded": {"clusters": [], "products": []}
+  "clusters": [],
+  "closest_clusters": [],
+  "correction_enabled": false,
+  "product_options": [],
+  "watch_cta_enabled": false
 }
 ```
 
-🟡 `conclusion.text` 由模板渲染，字段全部来自 SQL 结果；模板文件在 `prompts/conclusion.md`，占位符白名单固定为 `{product_count} {evidence_count} {theme_share} {top_product} {gap_score}`。
+- `intent='product'`：返回 `product{id,name}` 与 `redirect_url=/product/{id}?from=search`；`intent='explore'`：返回 `category{id,code,name}`、`track_judgment{text,fallback}`、`clusters`（Top 3）、`closest_clusters`；`verify_hypothesis` 兜底/降级时 `intent_source='fallback'`、`conclusion.fallback=true`、`closest_clusters` 给 3 个最接近簇、`correction_enabled/product_options/watch_cta_enabled` 开启。
+- `POST /api/search/corrections` 请求 `{query, product_id, idempotency_key}`（长度校验：query 1–100、product_id>0、key 8–64），响应 `{feedback_id, status}`；重复提交同一 key 返回同一 `feedback_id`，产品不存在 404，字段非法 422，超限 429。
+- `conclusion/landscape/track_judgment` 文案由 `prompts/conclusion.md` 的 9 个分段（`fallback`、`verify_with_category`、`verify_general`、`landscape_with_category`、`landscape_general`、`explore_track`、`recent_theme_changes`、`recent_theme_changes_empty`、`theme_change_item`）渲染；占位符白名单按分段定义在 `search_templates.ALLOWED_PLACEHOLDERS`（如 `category_name/product_count/theme_name/evidence_count/top_product/top_product_evidence_count/category_product_count/cluster_count/top_theme_name/top_gap_score/recent_days/items` 等），缺字段/空白值抛 `TemplateFieldMissing` 由服务层降级。
 
-### 5.2 需登录的写接口
+### 5.2 需登录的写接口（唯一游客例外：搜索纠错）
 
 | 方法 | 路径 | 幂等 | 说明 |
 | --- | --- | --- | --- |
@@ -511,6 +532,7 @@ gap_score   = round(100 * gap_raw, 2)
 | POST | `/api/favorites` | `Idempotency-Key` | 收藏需求卡 |
 | DELETE | `/api/favorites/{cluster_id}` | 自然幂等 | 取消收藏 |
 | POST | `/api/feedback` | `Idempotency-Key` | 反馈/纠错，进候选池 |
+| POST | `/api/search/corrections` | 请求体 `idempotency_key` | **游客例外（DR-034 K6）**：写 `feedback(target_type='search')` 候选池；字段白名单 + 产品存在性 404 + 幂等键唯一 + IP HMAC 哈希限流（5 次/10 分钟，Redis 故障放行）；Next 同源代理 `frontend/app/api/search/corrections/route.ts` 透传客户端 IP |
 
 ### 5.3 后台接口（`role='admin'`，内网）
 
@@ -525,9 +547,9 @@ gap_score   = round(100 * gap_raw, 2)
 | 路由 | 页面 | 渲染 |
 | --- | --- | --- |
 | `/` | 榜单首页：Top 20 需求簇 + 搜索框 + 数据截止日 | SSR（`force-dynamic`）+ 4 workers + 前端页面 HTML 缓存 300s + 后端 Redis 300s；关闭逐请求 gzip（TD-051） |
-| `/product/[id]` | 竞品档案页（八块固定顺序 + 同页主题/星级分页下钻） | DR-032 已实现：`force-dynamic` SSR + 后端 Redis 300s 单层缓存（无前端 HTML 缓存）；非法/不存在 ID 返回 404；接口异常显示降级视图 |
+| `/product/[id]` | 竞品档案页（八块固定顺序 + 同页主题/星级分页下钻） | DR-032 已实现：`force-dynamic` SSR + 后端 Redis 300s 单层缓存（无前端 HTML 缓存）；非法/不存在 ID 返回 404；接口异常显示降级视图；DR-034 扩展：`?from=search` 时在 `profile-header` 前显示 `search-theme-change-banner`（最近 7 天新增主题变化），直接访问不显示 |
 | `/cluster/[id]` | 需求卡页（顶部四块 + 反证 + 证据链 + 可切入角度 + 同赛道参照 + 页脚版本） | DR-033 已实现：`force-dynamic` SSR + 后端 Redis 300s 单层缓存（无前端 HTML 缓存）；同页 `?rating=1-5&page=n` 筛选/分页；非法/草稿/不存在 ID 返回 404；接口异常显示降级视图 |
-| `/search?q=` | 搜索结果页（三分支同页不同块） | DR-031 为占位页（展示关键词 + 建设中，TD-048）；DR-034 替换为 SSR 不缓存 |
+| `/search?q=` | 搜索结果页（三分支同页不同块） | ✅ DR-034 已实现：`force-dynamic` SSR、不缓存；空 `q` 显示 `search-empty`、`>100` 字前端不发请求显示 `search-too-long`（后端也 422）；product 服务端 307 到 `/product/{id}?from=search`；verify 首屏 `search-conclusion` → 3 条 `search-evidence-item`（外链 `target="_blank" rel="noopener noreferrer"`）→ `search-landscape` → 簇卡片；explore 显示 `search-track-judgment` + Top3；兜底显示 `search-conclusion-fallback` + `closest-clusters` + `watch-cta`（点击提示登录后开放）+ `search-correction` 表单（Next 同源代理 `/api/search/corrections`）；降级态不显示裸报错；页面不出现“今天/今日/无法理解”；`/search` 空白页已替换 TD-048 |
 | `/admin/*` | 运营后台 | SSR + 客户端交互，强制登录 |
 
 🔴 首屏必须出现结论，折叠区只放扩展结果。竞品档案页八块顺序固定：头信息 → 一句话状态 → 主题堆叠条 → 原声 3 条 → 替代品流向 → 功能缺口 → 横向对照 → 覆盖区间声明。
@@ -542,10 +564,10 @@ gap_score   = round(100 * gap_raw, 2)
 | --- | --- | --- |
 | 切块 | 不切块，一条评论一个证据单元 | `evidence.max_chars=300`（超长截断后嵌入） |
 | 嵌入 | bge-m3 1024 维，批大小 ≤ 8 | `BGE_M3_ENDPOINT`、超时 60s、重试 2 次 |
-| 召回 | 三路并集：① SQL 条件过滤（品类/产品/时间窗/主题）② `pg_trgm` 相似度 > 0.3 ③ pgvector 余弦 Top 50 | `retrieve.top_k=50`、`trgm.threshold=0.3` |
-| 重排序 | 规则排序：`级(证据强度) × 时间衰减(半衰期 30 天)`，不做模型重排 | `rank.weights` 在 `config/` |
-| 生成 | **不调模型**，模板渲染结论一句话 | `prompts/conclusion.md` |
-| 校验 | 模板字段必须能在 SQL 结果中找到对应值，缺失则整句降级为"证据不足，请扩大搜索范围" | 硬约束 |
+| 召回 | ① SQL 结构化过滤（品类/产品/时间窗/主题，**必走**）② `pg_trgm` 三元组召回（必走）③ pgvector 仅在候选不足 3 条时补充（超时 500ms/失败/维度异常直接跳过，不重试；查询嵌入不缓存） | `trgm.threshold=0.30`、`top_k=50`、`embedding_timeout_ms=500`、`closest_trgm_floor=0.10`（`config/search.yaml`） |
+| 重排序 | 规则排序：验证假设的证据按 `rating ASC, review_date DESC, id DESC`（1 星最硬优先）、簇按缺口分降序；不做模型重排、不做向量打分加权 | `config/search.yaml`；与旧公式差异见 ADR-14 |
+| 生成 | **不调模型**，模板渲染结论一句话 / 格局 / 赛道句 / 档案 7 天变化 | `prompts/conclusion.md`（9 分段 + 占位符白名单） |
+| 校验 | 启动时校验模板文件、分段齐全、占位符白名单；渲染时缺字段/空值抛 `TemplateFieldMissing`，结论整句降级为模板 `[fallback]`“证据不足，请扩大搜索范围”；数字全部来自 SQL，不调模型 | 硬约束 |
 
 🔴 与说明书 §5.3 的差异说明：说明书预留了"在线解释兜底链路（SSE + LLM）"，经 2026-12-15 决策**一期不启用**。原因：外部 MaaS 是公网 API，首 token P95 1.5s 不可控；每次搜索都产生成本；且一期在线链路无幻觉护栏的收益。SSE 接口位保留在 `/api/search/explain`，默认 404，二期再开。
 
@@ -560,12 +582,15 @@ gap_score   = round(100 * gap_raw, 2)
 | 浏览榜单/档案/需求卡 | ✅ | ✅ | ✅ |
 | 搜索 | ✅ | ✅ | ✅ |
 | 收藏、反馈 | ❌ | ✅ | ✅ |
+| 搜索纠错（搜索页“这其实是某产品”提交） | ✅（DR-034 K6 唯一游客写例外） | ✅ | ✅ |
 | 后台上传/合并/发布簇 | ❌ | ❌ | ✅ |
 | 主题词表、任务补跑 | ❌ | ❌ | ✅ |
 
 🔴 令牌：access 2h（内存/Cookie，`httpOnly`+`SameSite=Lax`）、refresh 7d 落 `user_session`（存 `token_hash`，支持撤销）。密码 `bcrypt cost=12`。`Secure` 标记由 `COOKIE_SECURE` 环境变量控制，本期默认 `false`（无 HTTPS），已在 `tech-debt.md` 登记。
 
 🟡 单租户、两角色，不做权限矩阵配置化。后台接口全部在 `/api/admin` 前缀下，中间件统一校验角色，禁止在业务函数里各写一遍。
+
+🟡 搜索纠错（`POST /api/search/corrections`）是权限矩阵唯一的游客写例外（DR-034 K6）：仅允许提交“搜索词→产品”纠错，字段白名单 + 产品存在性 + 幂等键 + IP HMAC 限流，写入 `feedback` 候选池待运营；不返回任何用户数据，不改变收藏/反馈（普通）需登录的规则。
 
 ---
 
@@ -596,9 +621,9 @@ gap_score   = round(100 * gap_raw, 2)
 | 层 | 位置 | 内容 | 改后生效 |
 | --- | --- | --- | --- |
 | 密钥与连接 | `.env` | `LLM_*`、`BGE_M3_ENDPOINT`、`DATABASE_URL`、`REDIS_URL`、`JWT_SECRET`、`ADMIN_INIT_*`、`COOKIE_SECURE`、`HOME_HTML_CACHE_TTL_MS`（默认 300000）、`FRONTEND_WORKERS`（默认 4，范围 1–16） | 重启 |
-| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；`config/api.yaml`（DR-031：`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`；DR-032：`profile_cache_ttl_seconds`、`profile_cache_prefix`、`profile_evidence_page_size`、`profile_evidence_max_page_size`、`profile_top_evidence_count`、`profile_feature_gap_count`、`profile_substitute_count`；DR-033：`cluster_cache_ttl_seconds`、`cluster_cache_prefix`、`cluster_evidence_page_size`、`cluster_evidence_max_page_size`、`cluster_reference_count`、`cluster_angle_config_file`）；`config/cluster_angles.yaml`（主题级方向提示，含 `default`） | 重启 |
-| 动态业务配置 | 数据库配置表 | 主题词表、意图词表、榜单阈值、**采集目录（品类与产品清单）** | 后台保存或 CLI 即生效 |
-| 提示词 | `prompts/*.md` | 摘要、簇定义、结论模板 | 下次调用 |
+| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；`config/api.yaml`（DR-031：`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`；DR-032：`profile_cache_ttl_seconds`、`profile_cache_prefix`、`profile_evidence_page_size`、`profile_evidence_max_page_size`、`profile_top_evidence_count`、`profile_feature_gap_count`、`profile_substitute_count`；DR-033：`cluster_cache_ttl_seconds`、`cluster_cache_prefix`、`cluster_evidence_page_size`、`cluster_evidence_max_page_size`、`cluster_reference_count`、`cluster_angle_config_file`）；`config/cluster_angles.yaml`（主题级方向提示，含 `default`）；DR-034：`config/search.yaml`（输入长度、意图阈值与权重/并列优先级、窗口天数、pg_trgm/向量/簇条数、7 天变化、纠错限流），`config/intent_terms.seed.yaml`（意图词初始种子，仅 `search seed-terms` 读取） | 重启 |
+| 动态业务配置 | 数据库配置表 | 主题词表、意图词表（`intent_term`）、榜单阈值、**采集目录（品类与产品清单）** | 后台保存或 CLI 即生效 |
+| 提示词 | `prompts/*.md` | 摘要、簇定义、`conclusion.md`（DR-034 结论/格局/赛道/7 天变化 9 分段模板） | 启动加载；下次调用/重启生效 |
 
 🔴 启动时校验 `.env` 必需键，缺键直接退出并打印缺失键名（A.2 第 1 条）。代码中不得出现供应商名、模型名、端点的字面量。
 
@@ -621,6 +646,7 @@ gap_score   = round(100 * gap_raw, 2)
 | ADR-11 | DR-031 首页性能：前端页面 HTML 缓存 300s + 4 workers + 关闭逐请求 gzip（TD-051） | 首次 200 VU 压测单 worker 无页面缓存 P95=4.23s/错误率 4.74% 不达标；追加后同口径 P95=1.12s、错误率 0%（见 `benchmarks/k6-home.md`）；页面缓存属 K2 预案，多 worker 与关闭 gzip 为压测驱动的实现取舍 | 低（可调 `FRONTEND_WORKERS`/TTL，恢复 gzip 改回配置并复测；压测报告已留档） |
 | ADR-12 | DR-032 档案页：只读最新产品快照 + SQL 明细、后端 Redis 300s 单层缓存、同页 query 参数下钻、共享 `EvidenceSummary` 60 字组件（K1–K6） | 不新增指标表/不实时重算，避免与 DR-023 指标口径分叉；档案页没有首页的 200 VU 压测瓶颈，单层缓存足够且发布后最坏 5 分钟可见；60 字只在一处收口，后续需求卡页复用；替代品与功能缺口均明确标注推断/主题级边界 | 低（缓存/条数均为 `config/api.yaml` 配置；需要实时性可减 TTL；替代品口径可后续替换） |
 | ADR-13 | DR-033 需求卡页：头部只读最新发布版本快照、证据读实时成员；四块永不隐藏；独立证据接口分页分组；角度走主题配置模板；同赛道参照用低缺口推断并固定免责；详情 Redis 300s 单层缓存（K1–K6） | 推进 TD-045（详情页读版本快照），避免未发布草稿外露；空字段兜底保证 GWT-1 四块完整；独立证据接口避免大簇一次返回过多；角度/参照不调模型、不编造事实，明确标注模板与推断边界；缓存与档案页/首页口径一致 | 低（角度模板与参照条数在配置中；证据成员未随版本冻结见 TD-056，发布失效钩子见 TD-050） |
+| ADR-14 | DR-034 搜索三分支：词表进库 + 打分排序；结论模板渲染不调模型；SQL+`pg_trgm` 必走、向量仅候选不足 3 条时 500ms 可降级补充；档案 7 天变化横幅只对 `from=search` 展示；关注按钮仅提示；游客可提交纠错写 `feedback`（幂等 + IP HMAC 限流 + Redis 故障放行）（K1–K6） | 意图词可由运营改库热修而不改代码；在线零模型延迟/成本/幻觉；避免为少量长尾口语查询增加向量服务耦合与首屏抖动；搜索入口的档案页需体现“最近 7 天变化”而不污染日常直接访问；关注能力等登录/监控上线后再落地；纠错进候选池让产品经理能低成本修正意图误判，同时用幂等/限流控刷写 | 中低（阈值/条数在 `config/search.yaml`，词表在 DB；上限不足可改配置/加缓存；补后台词表界面 TD-059、日志匿名化 TD-060、关注 TD-061、向量压测 TD-062） |
 
 ---
 
@@ -630,7 +656,7 @@ gap_score   = round(100 * gap_raw, 2)
 | --- | --- | --- |
 | 首屏渲染 | 浏览器发起请求 → LCP，含 SSR 与首屏数据 | P95 ≤ 1.5s |
 | 常规 API | 网关收到请求 → 响应头返回 | P95 ≤ 500ms |
-| 搜索 | 含三路召回与模板渲染 | P95 ≤ 800ms |
+| 搜索 | 含 SQL 结构化过滤 + `pg_trgm` 必走召回、候选不足时的可降级向量补充与模板渲染 | P95 ≤ 800ms |
 | 并发 | k6 200 VU 持续 5 分钟 | P95 ≤ 阈值 ×1.5，错误率 ≤ 0.5% |
 | 批处理 | daily_collect 全链路 | ≤ 40 分钟 |
 
@@ -641,6 +667,8 @@ gap_score   = round(100 * gap_raw, 2)
 🟢 DR-032 档案页：未单独跑 200 VU 压测（按 AGENTS §8.0 层 1 不做压测，留 M3 收口统一压测）；已通过本地真容器 SSR 冒烟与后端 Redis 300s 缓存测试（命中/TTL/坏 JSON/Redis 故障降级）。档案页只做后端单层缓存，无前端 HTML 缓存；首屏实测耗时未做正式统计，M3 收口按 k6/浏览器口径补测。
 
 🟢 DR-033 需求卡页：未单独跑 200 VU 压测（按 AGENTS §8.0 层 1 不做压测，留 M3 收口统一压测）；已通过真库测试覆盖详情 Redis 300s 缓存命中/TTL/坏 JSON/故障降级与证据接口不缓存；真容器 SSR 冒烟验证 375px 与 1280px 无横向溢出、四块首屏可见、渲染摘要最大 18 字（≤60）。需求卡详情只做后端单层缓存，无前端 HTML 缓存；首屏实测耗时未做正式统计，M3 收口按 k6/浏览器口径补测。
+
+🟢 DR-034 搜索：未单独跑 k6 压测，搜索 P95 ≤800ms 与首屏渲染 P95 ≤1.5s 留 M3 收口统一压测（已登记 TD-062）；已通过 dev 真容器功能冒烟（verify/explore/fallback/307 跳转/纠错 404 透传）与 Chrome CDP 375×812、1280×812 无横向溢出检查；搜索响应不缓存，在线不调模型，向量召回仅候选不足 3 条时补充且 500ms 超时可跳过（可能影响长尾口语查询召回，须在 M3 收口压测时观测）。
 
 ---
 
