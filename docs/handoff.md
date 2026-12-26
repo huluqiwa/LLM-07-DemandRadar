@@ -10,8 +10,8 @@
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行（global 1 / product 50 / cluster 4711；其中活跃 4700 + 已归档旧快照 11，TD-041）**；`task_run` 最新 #40（反证 #29–#40，metrics #28） |
 | 技术债 | **47 条**（TD-001~TD-047）：M2 收口逐条评审并处置；新增 TD-044~047；TD-004 按 B3 产品化口径更新；TD-025/038/041/043 等 M2 复查项已写明决策与去向；无未处置条目 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1；前端 next 16.5.3 / eslint-config-next 16.5.3 / postcss 8.5.23；本地容器 7 个 healthy |
-| 分支 | `main` 最新 `fd72991`（PR #32 后干净）；当前文档分支 `docs/20261226-dr031-design-brief`（新增 DR-031 设计简报与 M2 确认状态同步，待开 PR） |
-| 最近 CI | PR #32（纯文档）全绿 → squash 合并 `fd72991` → main 推送 CI（run 51833042862）success；前序 PR #31 → `e0c89ad`；代码门禁最近为 PR #30（后端 226 passed / ruff / format / mypy 全绿，main run 51831753813 success） |
+| 分支 | `main` 最新 `c5a6275`（PR #33 后干净）：DR-031 设计简报与 M2 确认状态同步已合并；**等待负责人确认 K1–K6**，确认前不建功能分支 |
+| 最近 CI | PR #33（纯文档）全绿（变更范围识别 / 密钥扫描 pass，前后端 skipping 属预期）→ squash 合并 `c5a6275` → main 推送 CI（run 51918702997）success；前序 PR #32 → `fd72991`（run 51833042862）；代码门禁最近为 PR #30（后端 226 passed / ruff / format / mypy 全绿，main run 51831753813 success） |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
