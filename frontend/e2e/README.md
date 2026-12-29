@@ -25,5 +25,7 @@ npx playwright test e2e/search.spec.ts           # 只跑某个文件
 
 - 用例不写死 dev 库 ID，运行时从公开 API 取；页面数字与文案必须与 API 返回一致。
 - 纠错表单会真实提交一次（写 `feedback` 候选池），幂等键固定带 `e2e-` 前缀，测试后按前缀清理。
+- `correction-proxy.spec.ts` 验证纠错代理的入站防护（非 JSON、冒充外站、超大请求体、非法 UTF-8 都在本地拒绝）；其中一条放行用例也会真实写一条 `e2e-proxy-` 前缀的候选池记录。一小时内反复跑全量会触发全站总闸（默认 30 次/小时），需要先清掉 Redis 里的 `demandradar:search:correction:*` 计数键。
+- 两个已知前提：① “请求体恰好等于上限”的用例从**运行测试的 shell** 读 `CORRECTION_MAX_BODY_BYTES`（默认 2048），而容器里的值来自 `.env`；如果在 `.env` 里改了它，跑 E2E 前要在 shell 里导出同名变量。② “主机名大小写”的用例把请求发到 `http://localhost:<端口>`，依赖本机 `localhost` 能解析到容器绑定的 `127.0.0.1`。
 - 外链点击用例把站外请求替换为假响应，只验证“新窗口打开的地址”，不依赖公网。
 - 失败时的 trace / 截图在 `frontend/test-results/`（已 gitignore）。

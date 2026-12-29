@@ -168,6 +168,8 @@ services:
       API_INTERNAL_BASE: ${API_INTERNAL_BASE:-http://api:8000}
       HOME_HTML_CACHE_TTL_MS: ${HOME_HTML_CACHE_TTL_MS:-300000}
       FRONTEND_WORKERS: ${FRONTEND_WORKERS:-4}
+      # 纠错代理的单次请求体上限（字节）
+      CORRECTION_MAX_BODY_BYTES: ${CORRECTION_MAX_BODY_BYTES:-2048}
       TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:3000"

@@ -22,5 +22,14 @@
 [recent_theme_changes_empty]
 最近 {recent_days} 天暂无新增主题变化
 
+[recent_theme_changes_stale]
+该产品评论数据止于 {coverage_end}，早于最近 {recent_days} 天的对比窗口，无法判断这段窗口内的新增主题变化
+
+[recent_theme_changes_short_items]
+最近 {recent_days} 天新增主题变化：{items}（该产品评论仅覆盖 {coverage_start} 至 {coverage_end}，天数不足，以上变化仅供参考）
+
+[recent_theme_changes_short_empty]
+该产品评论仅覆盖 {coverage_start} 至 {coverage_end}，天数不足，暂无法判断最近 {recent_days} 天是否有新增主题变化
+
 [theme_change_item]
 「{theme_name}」{recent_count} 条（上一周期 {previous_count} 条）

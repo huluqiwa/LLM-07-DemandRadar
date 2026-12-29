@@ -10,6 +10,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+#: PostgreSQL bigint 正数上限；路径与请求体里的 ID 一律不得超出。
+BIGINT_MAX = 9223372036854775807
+
 
 class ClusterListItem(BaseModel):
     """首页需求卡所需的单个已发布簇字段。"""
@@ -158,6 +161,10 @@ class RecentThemeChanges7d(BaseModel):
     previous_end: date | None = None
     items: list[ThemeChangeItem] = Field(default_factory=list)
     text: str = ""
+    #: 产品评论数据止于最近窗口之前：此时 items 恒为空，text 说明数据止于哪天。
+    coverage_stale: bool = False
+    #: 产品评论覆盖区间没有完整包住两个对比窗口：text 末尾带参考提示。
+    coverage_short: bool = False
 
 
 class ProductProfileResponse(BaseModel):
@@ -367,7 +374,7 @@ class SearchCorrectionRequest(BaseModel):
     """搜索纠错提交请求体。"""
 
     query: str = Field(min_length=1, max_length=100)
-    product_id: int = Field(gt=0)
+    product_id: int = Field(gt=0, le=BIGINT_MAX)
     idempotency_key: str = Field(min_length=8, max_length=64)
 
 

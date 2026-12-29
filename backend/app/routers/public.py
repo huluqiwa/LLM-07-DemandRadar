@@ -17,7 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api_config import ApiConfig, get_api_config
 from app.db import get_session
 from app.embedding import Embedder
+from app.rate_limit import resolve_client_address
 from app.schemas.public import (
+    BIGINT_MAX,
     ClusterDetailResponse,
     ClusterEvidenceResponse,
     ClusterListResponse,
@@ -27,6 +29,7 @@ from app.schemas.public import (
     SearchCorrectionResponse,
     ThemeEvidenceResponse,
 )
+from app.search_config import get_search_config
 from app.services.public_cluster_detail import (
     ClusterNotFoundError,
     get_public_cluster_detail,
@@ -64,17 +67,6 @@ def get_cache_client() -> CacheClient:
 def get_public_config() -> ApiConfig:
     """FastAPI 依赖：读取公开接口配置。"""
     return get_api_config()
-
-
-def _client_ip(request: Request) -> str:
-    """取客户端 IP 原文（仅用于服务内计算哈希，不落库）。"""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded.strip():
-        return forwarded.split(",")[0].strip()
-    real_ip = request.headers.get("x-real-ip", "")
-    if real_ip.strip():
-        return real_ip.strip()
-    return request.client.host if request.client is not None else ""
 
 
 @router.get("/clusters", response_model=ClusterListResponse)
@@ -117,7 +109,6 @@ async def public_meta(
     return await fetch_public_meta(session)
 
 
-_BIGINT_MAX = 9223372036854775807
 _POSITIVE_ID_PATTERN = re.compile(r"[1-9]\d{0,18}")
 
 
@@ -125,14 +116,14 @@ def _parse_theme_param(raw: str) -> int | Literal["unclassified"]:
     """校验主题下钻参数：仅接受正整数 theme_id（bigint 范围内）或 unclassified。"""
     if raw == "unclassified":
         return "unclassified"
-    if _POSITIVE_ID_PATTERN.fullmatch(raw) and int(raw) <= _BIGINT_MAX:
+    if _POSITIVE_ID_PATTERN.fullmatch(raw) and int(raw) <= BIGINT_MAX:
         return int(raw)
     raise HTTPException(status_code=422, detail="theme 参数不合法")
 
 
 @router.get("/products/{product_id}/profile", response_model=ProductProfileResponse)
 async def public_product_profile(
-    product_id: Annotated[int, Path(ge=1, le=_BIGINT_MAX)],
+    product_id: Annotated[int, Path(ge=1, le=BIGINT_MAX)],
     session: Annotated[AsyncSession, Depends(get_session)],
     cache: Annotated[Any, Depends(get_cache_client)],
 ) -> ProductProfileResponse:
@@ -155,7 +146,7 @@ async def public_product_profile(
 
 @router.get("/products/{product_id}/evidence", response_model=ThemeEvidenceResponse)
 async def public_product_evidence(
-    product_id: Annotated[int, Path(ge=1, le=_BIGINT_MAX)],
+    product_id: Annotated[int, Path(ge=1, le=BIGINT_MAX)],
     session: Annotated[AsyncSession, Depends(get_session)],
     theme: Annotated[str, Query(description="theme_id 或 unclassified")],
     rating: Annotated[int | None, Query(ge=1, le=5, description="星级过滤，可空")] = None,
@@ -189,7 +180,7 @@ async def public_product_evidence(
 
 @router.get("/clusters/{cluster_id}", response_model=ClusterDetailResponse)
 async def public_cluster_detail(
-    cluster_id: Annotated[int, Path(ge=1, le=_BIGINT_MAX)],
+    cluster_id: Annotated[int, Path(ge=1, le=BIGINT_MAX)],
     session: Annotated[AsyncSession, Depends(get_session)],
     cache: Annotated[Any, Depends(get_cache_client)],
 ) -> ClusterDetailResponse:
@@ -212,7 +203,7 @@ async def public_cluster_detail(
 
 @router.get("/clusters/{cluster_id}/evidence", response_model=ClusterEvidenceResponse)
 async def public_cluster_evidence(
-    cluster_id: Annotated[int, Path(ge=1, le=_BIGINT_MAX)],
+    cluster_id: Annotated[int, Path(ge=1, le=BIGINT_MAX)],
     session: Annotated[AsyncSession, Depends(get_session)],
     rating: Annotated[int | None, Query(ge=1, le=5, description="星级过滤，可空")] = None,
     page: Annotated[int, Query(ge=1, description="页码，从 1 开始")] = 1,
@@ -272,6 +263,12 @@ async def public_search_correction(
 ) -> SearchCorrectionResponse:
     """游客提交“这其实是某产品”纠错，写入候选池；同幂等键返回同一结果。
 
+    参数:
+        payload: 查询词、纠正为的产品 ID 与幂等键。
+        request: 原始请求，只用来取连接对端地址与转发头。
+        response: 用于写入 200（重放）或 201（新建）。
+        session: 数据库会话。
+        cache: Redis 客户端，用于防刷计数。
     异常:
         HTTPException 404: 产品不存在。
         HTTPException 422: 产品停用或请求参数不合法。
@@ -281,7 +278,11 @@ async def public_search_correction(
         outcome = await create_search_correction(
             session,
             payload,
-            client_ip=_client_ip(request),
+            client_address=resolve_client_address(
+                request.headers.get("x-forwarded-for"),
+                request.client.host if request.client is not None else None,
+                trusted_proxy_hops=get_search_config().correction_trusted_proxy_hops,
+            ),
             redis_client=cache,
         )
     except InvalidSearchQueryError as exc:

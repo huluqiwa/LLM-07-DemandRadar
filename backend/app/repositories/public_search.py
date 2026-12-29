@@ -570,9 +570,24 @@ async def get_explore_stats(session: AsyncSession, *, category_id: int) -> Explo
     )
 
 
-async def get_feedback_by_key(session: AsyncSession, idempotency_key: str) -> Feedback | None:
-    """按幂等键查已有纠错反馈。"""
+async def get_feedback_by_key(
+    session: AsyncSession,
+    idempotency_key: str,
+    *,
+    target_type: str | None = None,
+) -> Feedback | None:
+    """按幂等键查已有反馈；给定反馈类型时只在该类型内查找。
+
+    参数:
+        session: 数据库会话。
+        idempotency_key: 客户端幂等键。
+        target_type: 反馈类型（如 search）；为 None 时不限类型。
+    返回:
+        命中的反馈行；没有则返回 None。
+    """
     stmt = select(Feedback).where(Feedback.idempotency_key == idempotency_key)
+    if target_type is not None:
+        stmt = stmt.where(Feedback.target_type == target_type)
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
