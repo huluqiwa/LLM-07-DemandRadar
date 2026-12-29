@@ -1,4 +1,3 @@
-import Link from "next/link";
 
 import { EvidenceSummary } from "@/components/EvidenceSummary";
 import { buildClusterHref } from "@/lib/cluster-url";
@@ -56,26 +55,24 @@ export function ClusterEvidenceChain({
         role="navigation"
         aria-label="按星级过滤"
       >
-        <Link
+        <a
           href={buildClusterHref(clusterId, { rating: null, page: 1 })}
-          prefetch={false}
           data-testid="rating-filter-all"
           aria-current={activeRating === null ? "page" : undefined}
           className={filterClass(activeRating === null)}
         >
           全部{evidence ? ` (${allCount(evidence)})` : ""}
-        </Link>
+        </a>
         {RATING_OPTIONS.map((rating) => (
-          <Link
+          <a
             key={rating}
             href={buildClusterHref(clusterId, { rating, page: 1 })}
-            prefetch={false}
             data-testid={`rating-filter-${rating}`}
             aria-current={activeRating === rating ? "page" : undefined}
             className={filterClass(activeRating === rating)}
           >
             {rating}星{evidence ? ` (${ratingCount(evidence, String(rating))})` : ""}
-          </Link>
+          </a>
         ))}
       </div>
 
@@ -96,13 +93,12 @@ export function ClusterEvidenceChain({
           className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500"
         >
           <p>当前页没有更多证据</p>
-          <Link
+          <a
             href={buildClusterHref(clusterId, { rating: activeRating, page: 1 })}
-            prefetch={false}
             className="mt-2 inline-block font-medium text-sky-700 underline underline-offset-2"
           >
             回到第 1 页
-          </Link>
+          </a>
         </div>
       ) : (
         <>
@@ -169,16 +165,15 @@ export function ClusterEvidenceChain({
           className="mt-5 flex flex-wrap items-center justify-between gap-3 text-sm"
         >
           {evidence.page > 1 ? (
-            <Link
+            <a
               href={buildClusterHref(clusterId, {
                 rating: activeRating,
                 page: evidence.page - 1,
               })}
-              prefetch={false}
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-700 hover:border-slate-500"
             >
               上一页
-            </Link>
+            </a>
           ) : (
             <span className="rounded-lg border border-slate-200 px-3 py-1.5 text-slate-300">
               上一页
@@ -188,16 +183,15 @@ export function ClusterEvidenceChain({
             第 {evidence.page} / {evidence.total_pages} 页
           </span>
           {evidence.page < evidence.total_pages ? (
-            <Link
+            <a
               href={buildClusterHref(clusterId, {
                 rating: activeRating,
                 page: evidence.page + 1,
               })}
-              prefetch={false}
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-700 hover:border-slate-500"
             >
               下一页
-            </Link>
+            </a>
           ) : (
             <span className="rounded-lg border border-slate-200 px-3 py-1.5 text-slate-300">
               下一页

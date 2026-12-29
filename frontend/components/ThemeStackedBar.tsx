@@ -1,4 +1,3 @@
-import Link from "next/link";
 
 import { buildProfileHref } from "@/lib/profile-url";
 import type { ProfileTheme } from "@/lib/types";
@@ -68,10 +67,9 @@ export function ThemeStackedBar({
           const active = activeTheme === key;
           const widthPercent = Math.max(theme.share * 100, 0);
           return (
-            <Link
+            <a
               key={key}
               href={buildProfileHref(productId, { theme: key })}
-              prefetch={false}
               data-testid="theme-segment"
               data-theme={key}
               aria-label={`${theme.theme_name} 占 ${formatPercent(theme.share)}，点击查看证据`}
@@ -94,9 +92,8 @@ export function ThemeStackedBar({
           const active = activeTheme === key;
           return (
             <li key={key}>
-              <Link
+              <a
                 href={buildProfileHref(productId, { theme: key })}
-                prefetch={false}
                 data-testid="theme-legend-item"
                 data-theme={key}
                 aria-current={active ? "page" : undefined}
@@ -117,7 +114,7 @@ export function ThemeStackedBar({
                   {theme.gap_score !== null ? theme.gap_score.toFixed(2) : "—"}
                   {theme.gap_grade ? `（${theme.gap_grade}）` : ""}
                 </span>
-              </Link>
+              </a>
             </li>
           );
         })}

@@ -1,4 +1,3 @@
-import Link from "next/link";
 
 import type { ClusterReferenceProduct } from "@/lib/types";
 
@@ -39,12 +38,12 @@ export function ReferenceProducts({ items }: { items: ClusterReferenceProduct[] 
               data-testid="reference-item"
               className="rounded-xl border border-slate-200 bg-slate-50 p-4"
             >
-              <Link
+              <a
                 href={`/product/${item.product_id}`}
                 className="font-semibold text-slate-900 underline underline-offset-2 hover:text-sky-700"
               >
                 {item.name}
-              </Link>
+              </a>
               <dl className="mt-3 space-y-1 text-xs text-slate-600">
                 <div className="flex justify-between gap-2">
                   <dt>同主题</dt>

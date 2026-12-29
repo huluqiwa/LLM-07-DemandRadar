@@ -1,4 +1,3 @@
-import Link from "next/link";
 
 import { EvidenceSummary } from "@/components/EvidenceSummary";
 import { ThemeEvidencePanel } from "@/components/ProductEvidencePanel";
@@ -69,12 +68,12 @@ function PageHeader({ cutoff }: { cutoff: string | null }) {
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link
+          <a
             href="/"
             className="text-sm font-semibold tracking-wide text-slate-500 transition hover:text-slate-900"
           >
             需求雷达 Demand Radar
-          </Link>
+          </a>
           <span
             data-testid="data-cutoff"
             className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200"
@@ -135,9 +134,9 @@ export function ProductProfileView({
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         <nav aria-label="面包屑" className="text-xs text-slate-500">
-          <Link href="/" className="hover:text-slate-900">
+          <a href="/" className="hover:text-slate-900">
             榜单首页
-          </Link>
+          </a>
           <span className="mx-2">/</span>
           <span>竞品档案 · {product.name}</span>
         </nav>
@@ -350,12 +349,12 @@ export function ProductProfileView({
                     data-testid="substitute-item"
                     className="rounded-xl border border-slate-200 bg-slate-50 p-4"
                   >
-                    <Link
+                    <a
                       href={`/product/${item.product_id}`}
                       className="font-semibold text-slate-900 underline underline-offset-2 hover:text-sky-700"
                     >
                       {item.name}
-                    </Link>
+                    </a>
                     <dl className="mt-3 space-y-1 text-xs text-slate-600">
                       <div className="flex justify-between gap-2">
                         <dt>评分</dt>
@@ -392,9 +391,8 @@ export function ProductProfileView({
               <ol className="mt-4 space-y-2">
                 {profile.feature_gaps.map((gap, index) => (
                   <li key={gap.theme_id}>
-                    <Link
+                    <a
                       href={buildProfileHref(product.id, { theme: String(gap.theme_id) })}
-                      prefetch={false}
                       data-testid="feature-gap-item"
                       className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm transition hover:border-slate-400 hover:bg-slate-50"
                     >
@@ -413,7 +411,7 @@ export function ProductProfileView({
                         <span className="tabular-nums">占差评 {formatPercent(gap.share)}</span>
                         <span className="text-sky-700">查看证据 →</span>
                       </span>
-                    </Link>
+                    </a>
                   </li>
                 ))}
               </ol>
@@ -472,12 +470,12 @@ export function ProductProfileView({
                       className={row.is_current ? "bg-sky-50/70" : "bg-white"}
                     >
                       <td className="px-3 py-3 font-medium text-slate-900">
-                        <Link
+                        <a
                           href={`/product/${row.product_id}`}
                           className="underline underline-offset-2 hover:text-sky-700"
                         >
                           {row.name}
-                        </Link>
+                        </a>
                         {row.is_current ? (
                           <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800">
                             当前
@@ -568,12 +566,12 @@ export function ProductProfileDegraded() {
             暂时无法加载这个产品的档案，请稍后重试；你仍然可以使用搜索框。
           </p>
           <div className="mt-6">
-            <Link
+            <a
               href="/"
               className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-4 text-sm font-medium text-white transition hover:bg-slate-700"
             >
               返回榜单首页
-            </Link>
+            </a>
           </div>
         </section>
       </main>
