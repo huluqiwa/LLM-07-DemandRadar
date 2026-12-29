@@ -1,0 +1,24 @@
+# .gitleaks.toml — 仓库级密钥扫描配置（CI 的“密钥扫描”任务读取本文件）
+#
+# 在默认规则之上只加一条精确白名单：测试夹具里的固定幂等键（如
+#   idempotency_key="surrogate-key-001"、JSON 里的 "idempotency_key":"bad-utf8-key-01"）
+# 不是凭证，但字段名带 key、取值又有一定长度，会被 generic-api-key 规则误判为密钥。
+#
+# 白名单只对 generic-api-key 这一条规则生效，且只匹配这样一行：
+#   行内出现 idempotency_key 赋值，取值为 4–64 位字母/数字/下划线/连字符。
+# 这是本应用“幂等键”字段本来的形状（客户端生成的 UUID，上限 64 位），不是任何凭证的格式。
+# 注意：gitleaks 的 allowlist 条件之间是“或”的关系，所以这里**不能**再按目录放行——
+# 否则测试目录里的真实密钥也会被放过。现在真实密钥（不论在哪个目录）仍然会被拦下。
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+  [rules.allowlist]
+    description = "固定形状的幂等键（测试夹具）不是密钥"
+    regexTarget = "line"
+    regexes = [
+      '''idempotency_key["']?\s*[:=]\s*["'][A-Za-z0-9_-]{4,64}["']''',
+    ]
