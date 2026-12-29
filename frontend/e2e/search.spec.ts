@@ -155,6 +155,19 @@ test.describe("搜索三分支（DR-034）", () => {
     await expect(page.locator('[data-testid="search-theme-change-banner-text"]')).toHaveText(
       profile.recent_theme_changes_7d?.text ?? "",
     );
+    // 评论覆盖区间没包住两个对比窗口时，横幅标题旁给出“样本区间不足”；区间完整时不出现
+    const coverageBadge = page.locator('[data-testid="theme-change-coverage-badge"]');
+    if (profile.recent_theme_changes_7d?.coverage_short) {
+      await expect(coverageBadge).toHaveText("样本区间不足");
+    } else {
+      await expect(coverageBadge).toHaveCount(0);
+    }
+    // 评论数据止于最近窗口之前时，横幅不得写成“没有变化”
+    if (profile.recent_theme_changes_7d?.coverage_stale) {
+      await expect(page.locator('[data-testid="search-theme-change-banner-text"]')).not.toContainText(
+        "暂无新增",
+      );
+    }
     const bannerBox = await banner.boundingBox();
     const headerBox = await page.locator('[data-testid="profile-header"]').boundingBox();
     expect(bannerBox, "横幅应有布局盒").not.toBeNull();

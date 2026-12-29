@@ -414,13 +414,70 @@ def _empty_recent_theme_changes(
     )
 
 
+def _render_text(templates: ConclusionTemplates, section: str, values: dict[str, Any]) -> str:
+    """渲染模板段落；缺字段时返回空串，不让整个档案接口失败。
+
+    参数:
+        templates: 已校验的模板集合。
+        section: 段落键。
+        values: 占位符取值。
+    返回:
+        渲染后的文案；缺字段或取值为空时为空串。
+    """
+    try:
+        return templates.render(section, values)
+    except TemplateFieldMissing:
+        return ""
+
+
+def _coverage_flags(
+    *,
+    coverage_start: date | None,
+    coverage_end: date | None,
+    previous_start: date,
+    recent_start: date,
+    recent_end: date,
+) -> tuple[bool, bool]:
+    """判断产品评论覆盖区间相对两个对比窗口是否停滞、是否不足。
+
+    参数:
+        coverage_start: 该产品评论覆盖起点；未知时为 None。
+        coverage_end: 该产品评论覆盖终点；未知时为 None。
+        previous_start: 上一窗口起点。
+        recent_start: 最近窗口起点。
+        recent_end: 最近窗口终点。
+    返回:
+        (stale, short)。stale 表示数据止于最近窗口之前（没有可对比的新评论）；
+        short 表示两个窗口没有被覆盖区间完整包住。stale 优先于 short，两者互斥；
+        未知的那一侧边界不参与判定，两侧都未知时都不标记。
+    """
+    stale = coverage_end is not None and coverage_end < recent_start
+    short = not stale and (
+        (coverage_start is not None and coverage_start > previous_start)
+        or (coverage_end is not None and coverage_end < recent_end)
+    )
+    return stale, short
+
+
 async def _build_recent_theme_changes(
     session: AsyncSession,
     *,
     product_id: int,
     cutoff: date | None,
+    coverage_start: date | None,
+    coverage_end: date | None,
 ) -> RecentThemeChanges7d:
-    """组装产品档案最近一段窗口的新增主题变化与模板文案。"""
+    """组装产品档案最近一段窗口的新增主题变化与模板文案。
+
+    参数:
+        session: 数据库会话。
+        product_id: 产品 ID。
+        cutoff: 全局数据截止日；为空时不查库，只返回空态文案。
+        coverage_start: 该产品评论覆盖起点；未知时为 None。
+        coverage_end: 该产品评论覆盖终点；未知时为 None。
+    返回:
+        两个窗口的起止、新增主题列表与横幅文案；覆盖区间停滞或不足时带标记。
+    """
     cfg = get_search_config()
     templates = get_conclusion_templates()
     if cutoff is None:
@@ -432,6 +489,31 @@ async def _build_recent_theme_changes(
     recent_start = cutoff - timedelta(days=cfg.recent_days - 1)
     previous_end = recent_start - timedelta(days=1)
     previous_start = previous_end - timedelta(days=cfg.previous_days - 1)
+    windows: dict[str, Any] = {
+        "window_start": recent_start,
+        "window_end": recent_end,
+        "previous_start": previous_start,
+        "previous_end": previous_end,
+    }
+    stale, short = _coverage_flags(
+        coverage_start=coverage_start,
+        coverage_end=coverage_end,
+        previous_start=previous_start,
+        recent_start=recent_start,
+        recent_end=recent_end,
+    )
+    if stale:
+        return RecentThemeChanges7d(
+            **windows,
+            items=[],
+            text=_render_text(
+                templates,
+                "recent_theme_changes_stale",
+                {"coverage_end": str(coverage_end), "recent_days": str(cfg.recent_days)},
+            ),
+            coverage_stale=True,
+        )
+
     rows = await list_new_theme_changes(
         session,
         product_id=product_id,
@@ -442,11 +524,6 @@ async def _build_recent_theme_changes(
         excluded_theme_code=_GENERIC_RANT_CODE,
         limit=cfg.theme_change_limit,
     )
-    if not rows:
-        return _empty_recent_theme_changes(
-            cutoff=cutoff, templates=templates, recent_days=cfg.recent_days
-        )
-
     items = [
         ThemeChangeItem(
             theme_id=row.theme_id,
@@ -456,9 +533,10 @@ async def _build_recent_theme_changes(
         )
         for row in rows
     ]
-    try:
+    if items:
         parts = [
-            templates.render(
+            _render_text(
+                templates,
                 "theme_change_item",
                 {
                     "theme_name": item.theme_name,
@@ -468,20 +546,25 @@ async def _build_recent_theme_changes(
             )
             for item in items
         ]
-        text = templates.render(
+        text = _render_text(
+            templates,
             "recent_theme_changes",
             {"recent_days": str(cfg.recent_days), "items": "、".join(parts)},
         )
-    except TemplateFieldMissing:
-        text = ""
-    return RecentThemeChanges7d(
-        window_start=recent_start,
-        window_end=recent_end,
-        previous_start=previous_start,
-        previous_end=previous_end,
-        items=items,
-        text=text,
-    )
+    else:
+        text = _render_text(
+            templates,
+            "recent_theme_changes_empty",
+            {"recent_days": str(cfg.recent_days)},
+        )
+    if short:
+        # 直接传日期（可能为 None）：缺边界时模板渲染会失败并回空串，不会写出字面的 None。
+        text += _render_text(
+            templates,
+            "recent_theme_changes_short_coverage",
+            {"coverage_start": coverage_start, "coverage_end": coverage_end},
+        )
+    return RecentThemeChanges7d(**windows, items=items, text=text, coverage_short=short)
 
 
 async def fetch_public_product_profile(
@@ -500,7 +583,11 @@ async def fetch_public_product_profile(
 
     data_cutoff = await get_latest_review_date(session)
     recent_theme_changes = await _build_recent_theme_changes(
-        session, product_id=row.id, cutoff=data_cutoff
+        session,
+        product_id=row.id,
+        cutoff=data_cutoff,
+        coverage_start=row.coverage_start,
+        coverage_end=row.coverage_end,
     )
     metrics = row.metrics or {}
     evidence_count_30d = _to_int(metrics.get("evidence_count_30d"))

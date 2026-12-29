@@ -125,8 +125,9 @@ export function ProductProfileView({
       ? `评论覆盖 ${product.coverage_start} 至 ${product.coverage_end}（共 ${profile.coverage_days} 天）`
       : "评论覆盖区间待补充";
   const hasOtherProducts = profile.comparison.some((row) => !row.is_current);
-  const themeChangeText =
-    profile.recent_theme_changes_7d?.text?.trim() || "暂无新增主题变化";
+  const themeChanges = profile.recent_theme_changes_7d;
+  // 接口没给出文案时不能替它断言“没有变化”：数据可能只是没覆盖到这两个窗口。
+  const themeChangeText = themeChanges?.text?.trim() || "主题变化暂时无法给出";
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -147,9 +148,14 @@ export function ProductProfileView({
               data-testid="search-theme-change-banner"
               className="rounded-2xl border border-sky-200 bg-sky-50 px-5 py-4 shadow-sm sm:px-6"
             >
-              <p className="text-sm font-semibold text-sky-950">
-                该产品最近 7 天新增主题变化
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-sky-950">
+                  该产品最近 7 天新增主题变化
+                </p>
+                {themeChanges?.coverage_short ? (
+                  <SampleInsufficientBadge testId="theme-change-coverage-badge" />
+                ) : null}
+              </div>
               <p
                 data-testid="search-theme-change-banner-text"
                 className="mt-1 text-sm leading-relaxed text-sky-900"

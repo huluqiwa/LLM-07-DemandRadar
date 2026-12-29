@@ -114,6 +114,10 @@ export interface RecentThemeChanges7d {
   previous_end: string | null;
   items: ThemeChangeItem[];
   text: string;
+  /** 产品评论数据止于最近窗口之前：items 为空，text 说明数据止于哪天。 */
+  coverage_stale?: boolean;
+  /** 产品评论覆盖区间没有完整包住两个对比窗口：text 末尾带参考提示。 */
+  coverage_short?: boolean;
 }
 
 export interface ProductProfileResponse {

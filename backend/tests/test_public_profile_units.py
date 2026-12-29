@@ -7,6 +7,7 @@ from datetime import date
 from app.repositories.public_products import PeerProductRow
 from app.schemas.public import ProfileTheme
 from app.services.public_profile import (
+    _coverage_flags,
     build_comparison_rows,
     build_feature_gaps,
     build_status_line,
@@ -45,6 +46,44 @@ def test_coverage_days_is_inclusive_and_handles_missing() -> None:
     assert compute_coverage_days(date(2026, 11, 25), date(2026, 12, 12)) == 18
     assert compute_coverage_days(None, date(2026, 12, 12)) == 0
     assert compute_coverage_days(date(2026, 12, 12), None) == 0
+
+
+def test_coverage_flags_mark_stale_and_short_windows() -> None:
+    """横幅的覆盖区间前提：数据止于窗口前算停滞；窗口没被包住算不足；边界正好相接不算。"""
+    windows = {
+        "previous_start": date(2026, 12, 9),
+        "recent_start": date(2026, 12, 16),
+        "recent_end": date(2026, 12, 22),
+    }
+    full = dict(coverage_start=date(2026, 11, 1), coverage_end=date(2026, 12, 22))
+    assert _coverage_flags(**full, **windows) == (False, False)
+    # 覆盖区间正好等于两个窗口的并集：相接不算不足
+    exact = dict(coverage_start=date(2026, 12, 9), coverage_end=date(2026, 12, 22))
+    assert _coverage_flags(**exact, **windows) == (False, False)
+    # 停滞：覆盖终点早于最近窗口起点（差一天也算）
+    stale = dict(coverage_start=date(2026, 11, 1), coverage_end=date(2026, 12, 15))
+    assert _coverage_flags(**stale, **windows) == (True, False)
+    # 不足：覆盖起点晚于上一窗口起点
+    late_start = dict(coverage_start=date(2026, 12, 12), coverage_end=date(2026, 12, 22))
+    assert _coverage_flags(**late_start, **windows) == (False, True)
+    # 不足：数据在最近窗口内断掉
+    early_end = dict(coverage_start=date(2026, 11, 1), coverage_end=date(2026, 12, 18))
+    assert _coverage_flags(**early_end, **windows) == (False, True)
+    # 覆盖边界未知：不做任何标记
+    assert _coverage_flags(coverage_start=None, coverage_end=None, **windows) == (False, False)
+    assert _coverage_flags(coverage_start=None, coverage_end=date(2026, 12, 22), **windows) == (
+        False,
+        False,
+    )
+    # 只有一侧边界已知：该侧仍可触发标记，未知的一侧不参与判定
+    assert _coverage_flags(coverage_start=date(2026, 12, 12), coverage_end=None, **windows) == (
+        False,
+        True,
+    )
+    assert _coverage_flags(coverage_start=None, coverage_end=date(2026, 12, 18), **windows) == (
+        False,
+        True,
+    )
 
 
 def test_sample_sufficiency_returns_both_reasons_when_both_fail() -> None:

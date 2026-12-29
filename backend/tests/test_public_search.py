@@ -34,7 +34,7 @@ from app.search_terms import (
     SeedEvaluativeTerm,
 )
 from app.services import public_search as search_service
-from app.services.public_profile import get_public_product_profile
+from app.services.public_profile import _build_recent_theme_changes, get_public_product_profile
 from app.services.public_search import get_public_search
 from app.services.search_terms import seed_intent_terms
 
@@ -763,9 +763,70 @@ async def test_profile_contains_recent_theme_changes(
     assert "收费与会员订阅" in changes["text"]
     assert "闪退卡顿与耗电" in changes["text"]
     assert "今天" not in changes["text"] and "今日" not in changes["text"]
+    # 覆盖区间完整：没有任何覆盖不足或数据停滞的标记
+    assert changes["coverage_stale"] is False
+    assert changes["coverage_short"] is False
+    assert "数据止于" not in changes["text"]
+    assert "覆盖自" not in changes["text"]
     _assert_public_payload_safe(body)
     # 原有八块字段仍在
     assert {"product", "status_line", "themes", "top_evidence", "comparison"} <= set(body)
+
+
+async def test_profile_theme_change_marks_stale_coverage(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """产品数据止于窗口之前时不得写“暂无新增”，改为说明数据止于哪天（A.2.5 第 5 条）。"""
+    await session.execute(
+        text("UPDATE product SET coverage_end = :end WHERE id = :id"),
+        {"end": date(2026, 12, 5), "id": seeded["p1"].id},
+    )
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get(f"/api/products/{seeded['p1'].id}/profile")
+    assert resp.status_code == 200
+    changes = resp.json()["recent_theme_changes_7d"]
+    assert changes["coverage_stale"] is True
+    assert changes["coverage_short"] is False
+    assert changes["items"] == []
+    assert "2026-12-05" in changes["text"]
+    assert "暂无新增" not in changes["text"]
+
+
+async def test_profile_theme_change_flags_short_coverage(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """覆盖起点晚于上一窗口起点时保留新增项，但标注覆盖不足并给出覆盖起点。"""
+    await session.execute(
+        text("UPDATE product SET coverage_start = :start WHERE id = :id"),
+        {"start": date(2026, 12, 12), "id": seeded["p1"].id},
+    )
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get(f"/api/products/{seeded['p1'].id}/profile")
+    assert resp.status_code == 200
+    changes = resp.json()["recent_theme_changes_7d"]
+    assert changes["coverage_stale"] is False
+    assert changes["coverage_short"] is True
+    assert [item["theme_name"] for item in changes["items"]] == ["收费与会员订阅", "闪退卡顿与耗电"]
+    assert "2026-12-12" in changes["text"]
+    assert "最近 7 天新增主题变化" in changes["text"]
+
+
+async def test_profile_theme_change_flags_recent_window_gap(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """数据在最近窗口内就断了（但晚于窗口起点）：不算停滞，但最近窗口不完整，按覆盖不足标注。"""
+    await session.execute(
+        text("UPDATE product SET coverage_end = :end WHERE id = :id"),
+        {"end": date(2026, 12, 18), "id": seeded["p1"].id},
+    )
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get(f"/api/products/{seeded['p1'].id}/profile")
+    changes = resp.json()["recent_theme_changes_7d"]
+    assert changes["coverage_stale"] is False
+    assert changes["coverage_short"] is True
 
 
 async def test_profile_refetches_old_cache_without_new_field(
@@ -782,6 +843,46 @@ async def test_profile_refetches_old_cache_without_new_field(
     )
     assert profile.recent_theme_changes_7d.text.strip()
     assert "recent_theme_changes_7d" in cache.store[key]
+
+
+async def test_profile_theme_change_skips_note_when_boundary_unknown(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """覆盖起点未知时不写参考提示（不能写出字面的 None），但覆盖不足的标记仍在。"""
+    changes = await _build_recent_theme_changes(
+        session,
+        product_id=seeded["p1"].id,
+        cutoff=CUTOFF,
+        coverage_start=None,
+        coverage_end=date(2026, 12, 18),
+    )
+    assert changes.coverage_short is True
+    assert changes.coverage_stale is False
+    assert "None" not in changes.text
+    assert "最近 7 天新增主题变化" in changes.text
+    assert [item.theme_name for item in changes.items] == ["收费与会员订阅", "闪退卡顿与耗电"]
+
+
+async def test_profile_serves_cached_entry_without_coverage_flags(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """缓存里是旧结构（没有覆盖标记字段）时照常命中：标记按“无”处理，不重新查库。"""
+    from app.api_config import get_api_config
+
+    product_id = seeded["p1"].id
+    cache = FakeRedis()
+    await get_public_product_profile(session, product_id=product_id, redis_client=cache)
+    key = f"{get_api_config().profile_cache_prefix}:{product_id}"
+    cached = json.loads(cache.store[key])
+    for flag in ("coverage_stale", "coverage_short"):
+        cached["recent_theme_changes_7d"].pop(flag)
+    cached["status_line"] = "来自缓存的标记"
+    cache.store[key] = json.dumps(cached)
+
+    profile = await get_public_product_profile(session, product_id=product_id, redis_client=cache)
+    assert profile.status_line == "来自缓存的标记"
+    assert profile.recent_theme_changes_7d.coverage_stale is False
+    assert profile.recent_theme_changes_7d.coverage_short is False
 
 
 # ------------------------------------------------------------------ GWT-5 游客纠错
