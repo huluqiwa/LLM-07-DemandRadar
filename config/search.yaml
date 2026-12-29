@@ -49,6 +49,19 @@ recent_days: 7
 previous_days: 7
 theme_change_limit: 3
 
-# 纠错提交的 IP 哈希限流
+# 纠错提交防刷：两级计数闸（Redis 故障时放行）
+# 全站总闸：始终生效，用来兜住“待核实候选池”被刷的上限
+correction_global_limit: 30
+correction_global_window_seconds: 3600
+# 按客户端闸：只在 correction_per_client_enabled 为 true 时生效。
+# 当前部署没有反向代理，拿不到可信的客户端地址，保持关闭；否则所有人会共用一个桶。
+# 开启的前提：API 与前台只能经“会改写 x-forwarded-for”的可信网关访问（不能绕过网关直连），
+# 再把 correction_trusted_proxy_hops 设为“网关到本服务之间”的可信跳数。
+# 两道闸的额度都会被写满：全站总闸默认每小时 30 条，意味着有人恶意刷满后，
+# 一小时内其他访客的纠错也会被拒（页面提示稍后再试）。这是为守住候选池上限做的取舍。
+correction_per_client_enabled: false
 correction_rate_limit: 5
 correction_rate_window_seconds: 600
+correction_trusted_proxy_hops: 0
+# 候选池记录内容的最大长度
+correction_content_max_chars: 500

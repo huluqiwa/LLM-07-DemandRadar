@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import logging
 import math
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -24,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.embedding import DIMENSION, Embedder, EmbeddingClient
 from app.models.users import Feedback
+from app.rate_limit import window_allows
 from app.repositories import public_search as repo
 from app.repositories.clusters import PublicClusterRow, get_latest_review_date
 from app.schemas.public import (
@@ -49,7 +51,6 @@ from app.search_intent import (
     IntentEvaluation,
     ProductKey,
     ThemeKeyword,
-    compact_query,
     evaluate_intent,
     normalize_query,
 )
@@ -79,7 +80,7 @@ class CorrectionProductInactiveError(ValueError):
 
 
 class CorrectionRateLimitedError(RuntimeError):
-    """同一 IP 哈希在窗口内提交次数过多。"""
+    """同一来源或全站在窗口内提交次数过多。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -770,63 +771,124 @@ async def get_public_search(
     return response
 
 
-def _client_ip_hash(client_ip: str) -> str:
-    """用项目密钥对客户端 IP 做 HMAC 哈希，不保存原文。"""
+#: 纠错防刷的全站总闸计数键（始终生效）。
+CORRECTION_GLOBAL_LIMIT_KEY = "demandradar:search:correction:global"
+#: 按客户端闸的计数键前缀，后接客户端地址的 HMAC 哈希。
+_CLIENT_LIMIT_KEY_PREFIX = "demandradar:search:correction:"
+
+
+def _client_address_hash(client_address: str) -> str:
+    """用项目密钥对客户端地址做 HMAC 哈希；哈希只用作计数键，不保存原文。"""
     secret = get_settings().jwt_secret.encode("utf-8")
-    return hmac.new(secret, client_ip.encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.new(secret, client_address.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+#: 不能安全写入候选池的字符类别：控制字符，以及无法按 UTF-8 编码的孤立代理项。
+_UNSAFE_CATEGORIES = frozenset({"Cc", "Cs"})
+#: 会改变整段文字显示方向的双向控制符（嵌入与隔离），可用来伪装候选池里的纠错内容。
+_BIDI_CONTROL_CLASSES = frozenset({"LRE", "RLE", "PDF", "LRO", "RLO", "LRI", "RLI", "FSI", "PDI"})
+#: Unicode 标签字符（不可见），可把隐写文本带进候选池；查询词与幂等键里没有正当用途。
+_TAG_CHAR_RANGE = range(0xE0000, 0xE0080)
+
+
+def _has_unsafe_chars(text: str) -> bool:
+    """判断文本是否含不能安全入库或会伪装显示的字符。
+
+    参数:
+        text: 待检查文本（归一化后的查询词或幂等键原文）。
+    返回:
+        True 表示含控制字符、孤立代理项、双向控制符或标签字符。
+    """
+    return any(
+        unicodedata.category(ch) in _UNSAFE_CATEGORIES
+        or unicodedata.bidirectional(ch) in _BIDI_CONTROL_CLASSES
+        or ord(ch) in _TAG_CHAR_RANGE
+        for ch in text
+    )
 
 
 async def _enforce_correction_rate_limit(
-    redis_client: Any | None, *, client_ip: str, cfg: SearchConfig
+    redis_client: Any | None, *, client_address: str, cfg: SearchConfig
 ) -> None:
-    """按 IP 哈希做窗口计数限流；缓存故障降级放行并记 warning。"""
+    """游客纠错的两级防刷闸。
+
+    开启按客户端闸时先判它：单个来源超限的请求不占用全站额度，避免一个人把全站总闸抽干。
+    全站总闸始终生效，兜住候选池被刷的上限；按客户端闸只在配置开启且拿得到客户端
+    地址时生效（当前部署没有可信反向代理，默认关闭，避免所有人共用一个桶）。
+    缓存故障时两道闸都放行。被拒时由计数闸在每个窗口的第一次拒绝记一条只含闸门名的告警。
+
+    参数:
+        redis_client: Redis 客户端；为空表示不做计数（测试或无缓存部署）。
+        client_address: 解析出的客户端地址原文，仅用于内存中计算哈希。
+        cfg: 搜索配置。
+    异常:
+        CorrectionRateLimitedError: 任一道闸在窗口内超限。
+    """
     if redis_client is None:
         return
-    key = "demandradar:search:correction:" + _client_ip_hash(client_ip)
-    try:
-        count = await redis_client.incr(key)
-        if int(count) == 1:
-            await redis_client.expire(key, cfg.correction_rate_window_seconds)
-    except Exception as exc:  # noqa: BLE001 - 缓存故障不影响提交
-        logger.warning("search correction rate limiter degraded: %s", type(exc).__name__)
-        return
-    if int(count) > cfg.correction_rate_limit:
-        raise CorrectionRateLimitedError("too many correction requests")
+    gates: list[tuple[str, str, int, int]] = []
+    if cfg.correction_per_client_enabled and client_address:
+        gates.append(
+            (
+                "client",
+                _CLIENT_LIMIT_KEY_PREFIX + _client_address_hash(client_address),
+                cfg.correction_rate_limit,
+                cfg.correction_rate_window_seconds,
+            )
+        )
+    gates.append(
+        (
+            "global",
+            CORRECTION_GLOBAL_LIMIT_KEY,
+            cfg.correction_global_limit,
+            cfg.correction_global_window_seconds,
+        )
+    )
+    for gate, key, limit, window_seconds in gates:
+        if not await window_allows(
+            redis_client, key=key, limit=limit, window_seconds=window_seconds, gate=gate
+        ):
+            raise CorrectionRateLimitedError("too many correction requests")
 
 
 async def create_search_correction(
     session: AsyncSession,
     payload: SearchCorrectionRequest,
     *,
-    client_ip: str,
+    client_address: str,
     redis_client: Any | None = None,
     config: SearchConfig | None = None,
 ) -> CorrectionOutcome:
-    """记录一次游客搜索纠错；同一幂等键返回原记录。
+    """记录一次游客搜索纠错；同一幂等键返回原记录，且重复提交不消耗防刷额度。
 
     参数:
         session: 数据库会话。
         payload: 已通过长度校验的请求体。
-        client_ip: 客户端 IP 原文，仅用于内存中计算 HMAC 哈希。
-        redis_client: 用于窗口限流的 Redis 客户端；可空。
+        client_address: 解析出的客户端地址原文，仅用于内存中计算哈希。
+        redis_client: 用于防刷计数的 Redis 客户端；可空。
         config: 可选配置覆盖（测试用）。
     异常:
-        InvalidSearchQueryError: 归一化后查询词不合法。
+        InvalidSearchQueryError: 归一化后查询词不合法，或幂等键已被别种反馈占用。
         CorrectionProductNotFoundError: 产品不存在。
         CorrectionProductInactiveError: 产品已停用。
         CorrectionRateLimitedError: 窗口内提交次数过多。
     """
     cfg = config or get_search_config()
     normalized = _validate_query(payload.query, cfg)
+    if _has_unsafe_chars(normalized):
+        raise InvalidSearchQueryError("query contains unsafe characters")
     key = payload.idempotency_key.strip()
-    if not 8 <= len(key) <= 64:
+    if not 8 <= len(key) <= 64 or _has_unsafe_chars(key):
         raise InvalidSearchQueryError("invalid idempotency key")
 
-    existing = await repo.get_feedback_by_key(session, key)
+    existing = await repo.get_feedback_by_key(session, key, target_type="search")
     if existing is not None:
         return CorrectionOutcome(
             feedback_id=int(existing.id), status=str(existing.status), created=False
         )
+
+    # 先过防刷闸再查产品：无效的产品编号同样计入次数，不能借它绕过计数。
+    await _enforce_correction_rate_limit(redis_client, client_address=client_address, cfg=cfg)
 
     product = await repo.get_product_brief(session, payload.product_id)
     if product is None:
@@ -834,9 +896,9 @@ async def create_search_correction(
     if not product.is_active:
         raise CorrectionProductInactiveError(payload.product_id)
 
-    await _enforce_correction_rate_limit(redis_client, client_ip=client_ip, cfg=cfg)
-
-    content = (f"搜索纠错：搜索词「{normalized}」→ 产品「{product.name}」(ID {product.id})")[:500]
+    content = (f"搜索纠错：搜索词「{normalized}」→ 产品「{product.name}」(ID {product.id})")[
+        : cfg.correction_content_max_chars
+    ]
     feedback = Feedback(
         user_id=None,
         target_type="search",
@@ -848,22 +910,18 @@ async def create_search_correction(
     session.add(feedback)
     try:
         await session.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         await session.rollback()
-        existing = await repo.get_feedback_by_key(session, key)
+        existing = await repo.get_feedback_by_key(session, key, target_type="search")
         if existing is not None:
             return CorrectionOutcome(
                 feedback_id=int(existing.id), status=str(existing.status), created=False
             )
-        raise
+        # 幂等键在全表唯一：被别种反馈占用时不串号返回，按请求不合法处理。
+        raise InvalidSearchQueryError("idempotency key is taken by another feedback type") from exc
     except Exception:
         await session.rollback()
         raise
     return CorrectionOutcome(
         feedback_id=int(feedback.id), status=str(feedback.status), created=True
     )
-
-
-def is_query_short(query: str) -> bool:
-    """判断紧凑查询是否短于两字（供测试与内部辅助）。"""
-    return len(compact_query(query)) < 2

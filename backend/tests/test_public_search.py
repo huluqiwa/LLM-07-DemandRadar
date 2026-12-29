@@ -22,6 +22,7 @@ from app.main import app
 from app.models.catalog import Category, Evidence, Product
 from app.models.search import IntentTerm
 from app.models.theme import Cluster, ClusterEvidence, Theme
+from app.models.users import Feedback
 from app.repositories import public_search as search_repo
 from app.routers import public as public_router
 from app.schemas.public import SearchExploreResponse, SearchVerifyResponse
@@ -32,6 +33,7 @@ from app.search_terms import (
     SeedCategoryAlias,
     SeedEvaluativeTerm,
 )
+from app.services import public_search as search_service
 from app.services.public_profile import get_public_product_profile
 from app.services.public_search import get_public_search
 from app.services.search_terms import seed_intent_terms
@@ -40,10 +42,26 @@ SECRET_BODY = "这段评论正文绝对不允许出现在搜索或档案响应�
 SECRET_MARK = "绝对不允许出现"
 FALLBACK_PHRASE = "无法理解"
 CUTOFF = date(2026, 12, 22)
+#: 纠错防刷的全站总闸计数键（默认部署下唯一生效的闸）。
+CORRECTION_GLOBAL_KEY = "demandradar:search:correction:global"
+
+
+@asynccontextmanager
+async def _search_config(**overrides: Any):
+    """临时覆盖搜索配置（服务与路由两处同改），测试结束自动还原。"""
+    patched = get_search_config().model_copy(update=overrides)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(search_service, "get_search_config", lambda: patched)
+        monkeypatch.setattr(public_router, "get_search_config", lambda: patched)
+        yield patched
 
 
 class FakeRedis:
-    """内存版 Redis：缓存读写与窗口计数限流。"""
+    """内存版 Redis：缓存读写与窗口计数限流。
+
+    计数键与缓存键共用同一命名空间；`expire(nx=True)` 只在键还没有过期时间时设置，
+    与 Redis 7 的行为一致，用来验证“窗口不续期、但每次请求都会补上缺失的过期时间”。
+    """
 
     def __init__(self) -> None:
         self.store: dict[str, str] = {}
@@ -59,21 +77,41 @@ class FakeRedis:
         self.ttls[key] = ttl
         return True
 
+    async def set(
+        self, key: str, value: str, ex: int | None = None, nx: bool = False
+    ) -> bool | None:
+        """带 NX / EX 的 SET：nx 且键已存在时返回 None，不覆盖值与过期时间。"""
+        if nx and (key in self.store or key in self.counters):
+            return None
+        self.store[key] = value
+        if ex is not None:
+            self.ttls[key] = ex
+        return True
+
     async def incr(self, key: str) -> int:
         if self.fail_incr:
             raise ConnectionError("redis down")
         self.counters[key] = self.counters.get(key, 0) + 1
         return self.counters[key]
 
-    async def expire(self, key: str, ttl: int) -> bool:
+    async def expire(self, key: str, ttl: int, nx: bool = False) -> bool:
+        """带 NX 的 EXPIRE：nx 且键已有过期时间时不改动。"""
+        if nx and key in self.ttls:
+            return False
         self.ttls[key] = ttl
         return True
 
 
 class BrokenRateRedis(FakeRedis):
-    """限流读写都抛错的缓存，用于验证降级放行。"""
+    """计数与设置过期时间都抛错的缓存，用于验证降级放行。"""
+
+    async def set(self, key: str, value: str, ex: int | None = None, nx: bool = False) -> bool:
+        raise ConnectionError("redis down")
 
     async def incr(self, key: str) -> int:
+        raise ConnectionError("redis down")
+
+    async def expire(self, key: str, ttl: int, nx: bool = False) -> bool:
         raise ConnectionError("redis down")
 
 
@@ -786,10 +824,10 @@ async def test_correction_create_idempotent_and_stored(
     assert "喵喵记账" in row["content"]
     assert len(row["content"]) <= 500
     assert "10.0.0.9" not in row["content"]
-    # Redis 键里只有 HMAC 哈希，没有 IP 原文；TTL 为配置窗口
-    assert cache.counters
+    # 默认部署只走全站总闸：计数键不含任何地址原文，过期时间等于全站窗口
+    assert set(cache.counters) == {CORRECTION_GLOBAL_KEY}
     assert all("10.0.0.9" not in redis_key for redis_key in cache.counters)
-    assert set(cache.ttls.values()) == {600}
+    assert cache.ttls == {CORRECTION_GLOBAL_KEY: 3600}
 
 
 async def test_correction_rejects_missing_inactive_and_bad_input(
@@ -825,25 +863,188 @@ async def test_correction_rejects_missing_inactive_and_bad_input(
     assert count == 0
 
 
-async def test_correction_rate_limit_and_redis_degrade(
+async def _post_correction(
+    client: AsyncClient, base: dict[str, Any], key: str, forwarded_for: str | None = None
+) -> int:
+    """提交一次纠错，返回状态码；可附带伪造或真实的转发头。"""
+    headers = {"x-forwarded-for": forwarded_for} if forwarded_for is not None else {}
+    resp = await client.post(
+        "/api/search/corrections", json={**base, "idempotency_key": key}, headers=headers
+    )
+    return resp.status_code
+
+
+async def test_correction_global_bucket_bounds_spoofed_sources(
     session: AsyncSession, seeded: dict[str, Any]
 ) -> None:
-    """同一 IP 哈希超过 5 次返回 429；缓存故障时降级放行。"""
+    """伪造转发头不再产生新限流桶：默认只有全站总闸，换头也照样被拦。"""
+    cache = FakeRedis()
+    base = {"query": "asdfgh", "product_id": seeded["p1"].id}
+    async with (
+        _api_client(session, cache) as client,
+        _search_config(correction_global_limit=3, correction_global_window_seconds=120),
+    ):
+        statuses = []
+        for index in range(5):
+            resp = await client.post(
+                "/api/search/corrections",
+                json={**base, "idempotency_key": f"spoof-key-{index:03d}"},
+                headers={
+                    "x-forwarded-for": f"198.51.100.{index}",
+                    "x-real-ip": f"203.0.113.{index}",
+                },
+            )
+            statuses.append(resp.status_code)
+    assert statuses == [201, 201, 201, 429, 429]
+    assert set(cache.counters) == {CORRECTION_GLOBAL_KEY}
+    assert cache.ttls == {CORRECTION_GLOBAL_KEY: 120}
+
+
+async def test_correction_per_client_bucket_uses_trusted_hop_only(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """开启按客户端闸后只按可信代理那一跳计数：前面伪造的条目不产生新桶。"""
+    cache = FakeRedis()
+    base = {"query": "asdfgh", "product_id": seeded["p1"].id}
+    async with (
+        _api_client(session, cache) as client,
+        _search_config(
+            correction_per_client_enabled=True,
+            correction_rate_limit=2,
+            correction_rate_window_seconds=600,
+            correction_trusted_proxy_hops=1,
+            correction_global_limit=1000,
+        ),
+    ):
+        first = await _post_correction(client, base, "client-a-0001", "198.51.100.9, 10.9.9.1")
+        second = await _post_correction(client, base, "client-a-0002", "198.51.100.9, 10.9.9.1")
+        forged = await _post_correction(client, base, "client-a-0003", "203.0.113.77, 10.9.9.1")
+        other = await _post_correction(client, base, "client-b-0001", "198.51.100.9, 10.9.9.2")
+    assert [first, second, forged, other] == [201, 201, 429, 201]
+    # 全站桶 + 两个按客户端桶；键里不含任何地址原文
+    assert len(cache.counters) == 3
+    assert CORRECTION_GLOBAL_KEY in cache.counters
+    for redis_key in cache.counters:
+        assert "10.9.9.1" not in redis_key and "198.51.100.9" not in redis_key
+    assert cache.ttls[CORRECTION_GLOBAL_KEY] == 3600
+
+
+async def test_correction_per_client_ignores_forwarded_for_without_trusted_proxy(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """未配置可信代理时，即使开启按客户端闸也不看转发头：换头仍共用同一桶。"""
+    cache = FakeRedis()
+    base = {"query": "asdfgh", "product_id": seeded["p1"].id}
+    async with (
+        _api_client(session, cache) as client,
+        _search_config(
+            correction_per_client_enabled=True,
+            correction_rate_limit=2,
+            correction_trusted_proxy_hops=0,
+            correction_global_limit=1000,
+        ),
+    ):
+        statuses = [
+            await _post_correction(client, base, f"noproxy-{index:03d}", f"198.51.100.{index}")
+            for index in range(4)
+        ]
+    assert statuses == [201, 201, 429, 429]
+    # 全站桶 + 唯一的按对端地址桶
+    assert len(cache.counters) == 2
+
+
+async def test_correction_replay_does_not_consume_quota(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """同一幂等键重复提交不消耗额度；额度只被新的提交消耗。"""
+    cache = FakeRedis()
+    base = {"query": "asdfgh", "product_id": seeded["p1"].id}
+    async with (
+        _api_client(session, cache) as client,
+        _search_config(correction_global_limit=2),
+    ):
+        replays = [await _post_correction(client, base, "replay-key-0001") for _ in range(4)]
+        second_new = await _post_correction(client, base, "replay-key-0002")
+        third_new = await _post_correction(client, base, "replay-key-0003")
+    assert replays == [201, 200, 200, 200]
+    assert [second_new, third_new] == [201, 429]
+    count = (await session.execute(text("SELECT count(*) FROM feedback"))).scalar_one()
+    assert count == 2
+
+
+async def test_correction_rate_limit_precedes_product_lookup(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """额度用尽后，即使产品不存在也先返回 429，不能借无效产品绕过计数。"""
+    cache = FakeRedis()
+    base = {"query": "asdfgh", "product_id": seeded["p1"].id}
+    async with (
+        _api_client(session, cache) as client,
+        _search_config(correction_global_limit=1),
+    ):
+        first = await _post_correction(client, base, "exhaust-key-0001")
+        probing = await _post_correction(client, {**base, "product_id": 999999}, "exhaust-key-0002")
+    assert [first, probing] == [201, 429]
+
+
+async def test_correction_key_used_by_other_feedback_type_is_rejected(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """幂等键被其他类型反馈占用时返回 422，而不是串号返回别条记录或 500。"""
+    session.add(
+        Feedback(
+            user_id=None,
+            target_type="general",
+            target_id=1,
+            content="页面上别处的反馈",
+            idempotency_key="shared-key-0001",
+            status="pending",
+        )
+    )
+    await session.flush()
+    cache = FakeRedis()
+    payload = {
+        "query": "asdfgh",
+        "product_id": seeded["p1"].id,
+        "idempotency_key": "shared-key-0001",
+    }
+    async with _api_client(session, cache) as client:
+        resp = await client.post("/api/search/corrections", json=payload)
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "invalid_request"
+    count = (
+        await session.execute(text("SELECT count(*) FROM feedback WHERE target_type = 'search'"))
+    ).scalar_one()
+    assert count == 0
+
+
+async def test_correction_rejects_out_of_range_id_and_control_chars(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """超出 bigint 的产品编号与含控制字符的查询词都是 422，不落到 500。"""
     cache = FakeRedis()
     base = {"query": "asdfgh", "product_id": seeded["p1"].id}
     async with _api_client(session, cache) as client:
-        statuses = []
-        for index in range(6):
-            resp = await client.post(
-                "/api/search/corrections",
-                json={**base, "idempotency_key": f"rate-limit-key-{index:03d}"},
-                headers={"x-forwarded-for": "10.1.1.1"},
-            )
-            statuses.append(resp.status_code)
-    assert statuses[:5] == [201] * 5
-    assert statuses[5] == 429
+        huge = await client.post(
+            "/api/search/corrections",
+            json={**base, "product_id": 2**63, "idempotency_key": "huge-id-key-0001"},
+        )
+        control = await client.post(
+            "/api/search/corrections",
+            json={**base, "query": "ab\x00cd", "idempotency_key": "control-char-0001"},
+        )
+    assert huge.status_code == 422
+    assert control.status_code == 422
+    count = (await session.execute(text("SELECT count(*) FROM feedback"))).scalar_one()
+    assert count == 0
 
+
+async def test_correction_redis_failure_fails_open(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """缓存读写故障时防刷闸放行，不把基础设施故障变成对用户的拒绝。"""
     broken = BrokenRateRedis()
+    base = {"query": "asdfgh", "product_id": seeded["p1"].id}
     async with _api_client(session, broken) as client:
         resp = await client.post(
             "/api/search/corrections",
@@ -851,6 +1052,153 @@ async def test_correction_rate_limit_and_redis_degrade(
             headers={"x-forwarded-for": "10.2.2.2"},
         )
     assert resp.status_code == 201
+
+
+class _GlobalIncrFails(FakeRedis):
+    """只有全站总闸的计数会失败的缓存：验证按客户端闸通过后的降级。"""
+
+    async def incr(self, key: str) -> int:
+        if key == CORRECTION_GLOBAL_KEY:
+            raise ConnectionError("redis down")
+        return await super().incr(key)
+
+
+async def test_correction_global_counter_failure_fails_open(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """按客户端闸通过后全站计数出错：放行而不是报错。"""
+    cache = _GlobalIncrFails()
+    base = {"query": "asdfgh", "product_id": seeded["p1"].id}
+    async with (
+        _api_client(session, cache) as client,
+        _search_config(correction_per_client_enabled=True, correction_trusted_proxy_hops=1),
+    ):
+        status = await _post_correction(
+            client, base, "global-fail-key-01", "198.51.100.9, 10.9.9.1"
+        )
+    assert status == 201
+
+
+async def test_correction_client_gate_rejections_do_not_drain_global_bucket(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """单个来源超限后被拒的请求不占用全站额度：别的访客仍能用完全站额度。
+
+    可信跳数为 1 时按转发链最后一跳（网关写入的真实地址）计数，所以三个来源的最后一跳各不相同。
+    """
+    cache = FakeRedis()
+    base = {"query": "asdfgh", "product_id": seeded["p1"].id}
+    async with (
+        _api_client(session, cache) as client,
+        _search_config(
+            correction_per_client_enabled=True,
+            correction_rate_limit=1,
+            correction_trusted_proxy_hops=1,
+            correction_global_limit=2,
+        ),
+    ):
+        abuser = [
+            await _post_correction(
+                client, base, f"abuser-key-{index:04d}", "198.51.100.66, 10.9.9.66"
+            )
+            for index in range(3)
+        ]
+        assert abuser == [201, 429, 429]
+        assert cache.counters[CORRECTION_GLOBAL_KEY] == 1, "被拒的请求不应计入全站额度"
+        visitors = [
+            await _post_correction(
+                client, base, f"visitor-key-{index:04d}", f"203.0.113.5, 10.9.9.{index}"
+            )
+            for index in range(2)
+        ]
+    assert visitors == [201, 429]
+    assert cache.counters[CORRECTION_GLOBAL_KEY] == 3
+
+
+async def test_correction_per_client_two_trusted_hops(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """可信跳数为 2 时按倒数第二跳计数：最前面的伪造条目换多少个都是同一个桶。"""
+    cache = FakeRedis()
+    base = {"query": "asdfgh", "product_id": seeded["p1"].id}
+    async with (
+        _api_client(session, cache) as client,
+        _search_config(
+            correction_per_client_enabled=True,
+            correction_rate_limit=2,
+            correction_trusted_proxy_hops=2,
+            correction_global_limit=1000,
+        ),
+    ):
+        same_client = [
+            await _post_correction(
+                client,
+                base,
+                f"two-hop-key-{index:04d}",
+                f"198.51.100.{index}, 203.0.113.9, 10.9.9.1",
+            )
+            for index in range(3)
+        ]
+        other_client = await _post_correction(
+            client, base, "two-hop-key-0004", "198.51.100.9, 203.0.113.8, 10.9.9.1"
+        )
+    assert same_client == [201, 201, 429]
+    assert other_client == 201
+
+
+async def test_correction_rejects_unsafe_characters_without_server_error(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """孤立代理项、双向控制符进不了候选池（422 而非 500）；正常的 emoji 与阿拉伯文照常受理。"""
+    cache = FakeRedis()
+    product_id = seeded["p1"].id
+    json_headers = {"Content-Type": "application/json"}
+
+    def _ascii_body(**fields: Any) -> bytes:
+        # 孤立代理项无法按 UTF-8 发送：json.dumps 默认把它转义成 ASCII 安全的 \uXXXX
+        return json.dumps({"product_id": product_id, **fields}).encode("ascii")
+
+    async with _api_client(session, cache) as client:
+        surrogate = await client.post(
+            "/api/search/corrections",
+            content=_ascii_body(query="ab\ud800cd", idempotency_key="surrogate-key-001"),
+            headers=json_headers,
+        )
+        bidi = await client.post(
+            "/api/search/corrections",
+            content=_ascii_body(query="ab\u202ecd", idempotency_key="bidi-override-0001"),
+            headers=json_headers,
+        )
+        bad_key = await client.post(
+            "/api/search/corrections",
+            content=_ascii_body(query="asdfgh", idempotency_key="bad\ud800key-0001"),
+            headers=json_headers,
+        )
+        emoji = await client.post(
+            "/api/search/corrections",
+            json={
+                "query": "ok\U0001f469\u200d\U0001f4bb",
+                "product_id": product_id,
+                "idempotency_key": "emoji-seq-key-0001",
+            },
+        )
+        arabic = await client.post(
+            "/api/search/corrections",
+            json={
+                "query": "\u062a\u0637\u0628\u064a\u0642 \u062c\u064a\u062f",
+                "product_id": product_id,
+                "idempotency_key": "arabic-text-key-01",
+            },
+        )
+    assert [surrogate.status_code, bidi.status_code, bad_key.status_code] == [422, 422, 422]
+    for rejected in (surrogate, bidi, bad_key):
+        assert rejected.json()["code"] == "invalid_request"
+    assert [emoji.status_code, arabic.status_code] == [201, 201]
+    rows = (await session.execute(text("SELECT content FROM feedback ORDER BY id"))).scalars().all()
+    assert len(rows) == 2
+    assert all("\u202e" not in row and "\ud800" not in row for row in rows)
+    # 三个被拒的请求在防刷闸之前就返回，不消耗全站额度；只有两条合法提交计数
+    assert cache.counters == {CORRECTION_GLOBAL_KEY: 2}
 
 
 # ------------------------------------------------------------------ 搜索日志与降级

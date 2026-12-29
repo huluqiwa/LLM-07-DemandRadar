@@ -10,6 +10,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+#: PostgreSQL bigint 正数上限；路径与请求体里的 ID 一律不得超出。
+BIGINT_MAX = 9223372036854775807
+
 
 class ClusterListItem(BaseModel):
     """首页需求卡所需的单个已发布簇字段。"""
@@ -367,7 +370,7 @@ class SearchCorrectionRequest(BaseModel):
     """搜索纠错提交请求体。"""
 
     query: str = Field(min_length=1, max_length=100)
-    product_id: int = Field(gt=0)
+    product_id: int = Field(gt=0, le=BIGINT_MAX)
     idempotency_key: str = Field(min_length=8, max_length=64)
 
 

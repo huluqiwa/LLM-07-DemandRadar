@@ -56,8 +56,14 @@ class SearchConfig(BaseModel):
     previous_days: int = Field(ge=1, le=60)
     theme_change_limit: int = Field(ge=1, le=50)
 
+    # 游客纠错防刷：两级计数闸（全站总闸始终生效；按客户端闸默认关闭）
+    correction_global_limit: int = Field(ge=1, le=100_000)
+    correction_global_window_seconds: int = Field(ge=1, le=604_800)
+    correction_per_client_enabled: bool
     correction_rate_limit: int = Field(ge=1, le=1000)
     correction_rate_window_seconds: int = Field(ge=1, le=86400)
+    correction_trusted_proxy_hops: int = Field(ge=0, le=5)
+    correction_content_max_chars: int = Field(ge=50, le=2000)
 
     @model_validator(mode="after")
     def _validate_query_bounds(self) -> SearchConfig:
