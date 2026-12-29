@@ -321,7 +321,16 @@ async def test_cluster_metrics_signal_gap_trend_and_visibility(session: AsyncSes
         category_id=int(category.id),
         theme_id=int(theme.id),
         evidences=ev_p4 + ev_p5,
+        gap_score=Decimal("55.00"),
     )
+    # 已发布簇的数字在发布时冻结：给所有数值列预置与“现场重算”不同的哨兵值，
+    # 计算后必须逐列原样保留
+    c2.signal_level = "A"
+    c2.trend = "up"
+    c2.evidence_count = 999
+    c2.product_count = 9
+    c2.coverage_start = date(2020, 1, 1)
+    c2.coverage_end = date(2020, 1, 2)
 
     ev_p6 = [
         await _add_evidence(
@@ -365,10 +374,11 @@ async def test_cluster_metrics_signal_gap_trend_and_visibility(session: AsyncSes
     summary = await compute_metrics(session)
     assert summary.status == "success"
     assert summary.draft_clusters == 2 and summary.published_clusters == 1
-    assert summary.skipped_archived == 1 and summary.cluster_snapshots == 3
+    # 只改写草稿簇并只为草稿簇写簇级快照（c1 / c3）；已发布簇 c2 不再被每日任务改写（D17-P4）
+    assert summary.skipped_archived == 1 and summary.cluster_snapshots == 2
     assert summary.product_snapshots == 7 and summary.global_snapshots == 1
-    assert summary.snapshots_upserted == 1 + 7 + 3
-    assert sum(summary.grade_counts.values()) == 3
+    assert summary.snapshots_upserted == 1 + 7 + 2
+    assert sum(summary.grade_counts.values()) == 2
 
     ids = [int(c1.id), int(c2.id), int(c3.id), int(c4.id)]
     clusters = {
@@ -376,7 +386,14 @@ async def test_cluster_metrics_signal_gap_trend_and_visibility(session: AsyncSes
         for c in (await session.execute(select(Cluster).where(Cluster.id.in_(ids)))).scalars().all()
     }
     assert clusters[int(c1.id)].signal_level == "A"
-    assert clusters[int(c2.id)].signal_level == "B"
+    # 已发布簇 c2 的数字保持发布时冻结的值，不被现场重算覆盖（逐列哨兵值）
+    assert clusters[int(c2.id)].signal_level == "A"
+    assert clusters[int(c2.id)].gap_score == Decimal("55.00")
+    assert clusters[int(c2.id)].trend == "up"
+    assert clusters[int(c2.id)].evidence_count == 999
+    assert clusters[int(c2.id)].product_count == 9
+    assert clusters[int(c2.id)].coverage_start == date(2020, 1, 1)
+    assert clusters[int(c2.id)].coverage_end == date(2020, 1, 2)
     assert clusters[int(c3.id)].signal_level == "C"
     assert clusters[int(c4.id)].signal_level is None  # 归档簇未被计算
     assert clusters[int(c4.id)].gap_score is None
@@ -394,7 +411,20 @@ async def test_cluster_metrics_signal_gap_trend_and_visibility(session: AsyncSes
 
     rows = await _snapshots(session)
     cluster_rows = {int(r.scope_id): r for r in rows if r.scope == "cluster"}
+    assert set(cluster_rows) == {int(c1.id), int(c3.id)}
     assert int(c4.id) not in cluster_rows
+    # 分档统计与最高分也只统计草稿簇
+    draft_grades = {
+        assign_gap_grade(cluster_rows[int(c1.id)].metrics["gap_score"], cfg.grade_thresholds),
+        assign_gap_grade(cluster_rows[int(c3.id)].metrics["gap_score"], cfg.grade_thresholds),
+    }
+    assert {name for name, count in summary.grade_counts.items() if count} == draft_grades
+    assert summary.max_gap_score == pytest.approx(
+        max(
+            cluster_rows[int(c1.id)].metrics["gap_score"],
+            cluster_rows[int(c3.id)].metrics["gap_score"],
+        )
+    )
     m1 = cluster_rows[int(c1.id)].metrics
     assert m1["gap_score"] == pytest.approx(expected_c1)
     assert m1["gap_grade"] == assign_gap_grade(expected_c1, cfg.grade_thresholds)
@@ -405,11 +435,12 @@ async def test_cluster_metrics_signal_gap_trend_and_visibility(session: AsyncSes
     assert len(m1["products"]) == 3
     assert m1["coverage_start"] == "2026-12-11" and m1["coverage_end"] == "2026-12-22"
 
-    # 前台只读入口只返回已发布的 c2；草稿 c1/c3 与归档 c4 不可见
+    # 前台只读入口只返回已发布的 c2（读的是发布时冻结的列，与需求卡快照同源）；草稿与归档不可见
     published = await list_published_clusters(session)
     assert [int(c.id) for c in published] == [int(c2.id)]
-    assert published[0].signal_level == "B"
-    assert published[0].trend is None
+    assert published[0].signal_level == "A"
+    assert published[0].trend == "up"
+    assert published[0].evidence_count == 999
 
 
 async def test_gwt4_same_day_rerun_upserts_without_duplicates(session: AsyncSession) -> None:
@@ -508,6 +539,19 @@ async def test_gwt5_pure_sql_recheck_matches_and_no_llm_calls(
         theme_id=int(theme.id),
         evidences=evs,
     )
+    # 再放一个已发布簇：每日任务与复算 SQL 都不应再碰已发布簇
+    p3 = await _add_product(session, 9303, int(category.id), "sql-p3")
+    pub_ev = await _add_evidence(
+        session, int(p3.id), "sql-pub-0", review_date=D, theme_id=int(theme.id)
+    )
+    published_cluster = await _add_cluster(
+        session,
+        title="SQL 复算已发布簇",
+        status="published",
+        category_id=int(category.id),
+        theme_id=int(theme.id),
+        evidences=[pub_ev],
+    )
     await session.commit()
 
     await compute_metrics(session)
@@ -531,6 +575,7 @@ async def test_gwt5_pure_sql_recheck_matches_and_no_llm_calls(
     actual = {(str(r[0]), int(r[1]), int(r[2])): Decimal(str(r[3])) for r in result}
     assert actual == expected
     assert actual[("cluster", int(cluster.id), int(theme.id))] == Decimal("18.40")
+    assert ("cluster", int(published_cluster.id), int(theme.id)) not in actual
     assert not (tmp_path / "logs" / "llm_calls.jsonl").exists()
     # SQL 复算结果与 cluster 表写回值一致
     cluster_id = int(cluster.id)
