@@ -210,6 +210,22 @@
 - **PR / CI**：PR #47（`hotfix/DR-034-correction-guard`），实现提交 4 个（`bea6b0d` 防刷 / `896525f` 横幅 / `5e0d9ba` 代理 / `3df2162` 文档）+ `acd4b34`（密钥扫描白名单）+ 回填提交。首轮 CI 的“密钥扫描”误报 2 处：测试夹具里的固定幂等键（`idempotency_key="surrogate-key-001"` 等）被 `generic-api-key` 规则命中。修法：新增 `.gitleaks.toml`，只对 `generic-api-key` 规则、只对“行内为 `idempotency_key` 赋值且取值为 4–64 位字母数字下划线连字符”的行开白名单；**不按目录放行**（本地用同一版本 gitleaks 验证时发现 allowlist 条件之间是“或”，先按测试目录放行会让测试目录里的真实密钥漏网，已改成纯行级精确匹配；负向对照 3 个仿真实密钥——含测试目录里的 1 个——全部仍被拦下，PR 提交范围 0 命中），并在 workflow 里显式指定配置路径。修复后 CI run 52502736618 四 check 全绿（变更范围识别 / 前端门禁 / 后端门禁 / 密钥扫描）。
 - **合并前文案定稿（2026-12-29，负责人定稿 TD-071）**：负责人决定改说法——覆盖不足时不再用“暂无新增…仅供参考”的搭配：有新增项用 `[recent_theme_changes_short_items]`（“最近 N 天新增主题变化：…（该产品评论仅覆盖 X 至 Y，天数不足，以上变化仅供参考）”），无新增项用 `[recent_theme_changes_short_empty]`（“该产品评论仅覆盖 X 至 Y，天数不足，暂无法判断最近 N 天是否有新增主题变化”）；模板分段 11 → 12，占位符白名单同步；覆盖边界不完整时退回标准文案只留标记；补“覆盖不足且无新增项”的真库测试（无新主题的产品，覆盖 12-19 至 12-22）。负责人同日授权实现者合并 PR #47。
 
+## Hotfix B 独立审查（分支 `hotfix/DR-032-profile-consistency`，2026-12-29）
+
+- 审查方式：独立子 Agent 审查 `git diff --staged`（18 个文件，+389/−39），逐项核对 AGENTS §6.2 / §3.2 / §3.6 / §6.1.5、§6.1.7、§8.3 与 `docs/spec.md` D14 K2 修订、D15 修订、D17 P3/P4 的一致性；实跑 ruff / mypy / 后端全量 373 passed / 前端 lint 与 typecheck；对真库做只读核验（30 个已发布簇的 `cluster` 列与最新 `cluster_version` 快照 8 个字段全 0 差异；`recheck_metrics.sql` 输出 4670 行全部为草稿簇、`gap_score` 0 差异；50 款产品全部在架、无无品类产品），并只读请求接口与 SSR 页面确认 `comparison` 每行带 `is_active`、`inactive_label`。
+- **第 1 轮：Blocker 0 / Major 0 / Minor 9，结论“可合并”。** 9 条 Minor 的处置（全部修复）：
+  1. `_peer_from_profile_row` 没传 `is_active`：无品类且已停用的产品，对照表回退行会被误标为在架 → 补 `is_active=row.is_active`；新增真库测试“无品类 + 已停用产品档案页：`comparison` 单行带 `已停用`”。
+  2. `docs/spec.md` K4 仍写旧的两层排序 → 改为三层排序并指向 K2 修订。
+  3. 历史“`grade_counts` 只统计活跃簇”口径过期 → `spec.md` D15 修订、`design-briefs/DR-023.md` 附录、`docs/handoff.md` 旧条目分别补“只统计草稿簇”；`MetricsSummary.cluster_snapshots` = 草稿簇数。
+  4. 文档提前写“已完成”并引用了尚不存在的审查记录 → 本节补齐记录；D17 表与注记改为“已实现，PR 待合并”。
+  5. 已发布簇在发布前按草稿写入的簇级历史快照行保留不刷新未说明 → `design.md §2.7` 写明（无业务读取方，复算/比对只看草稿簇，同类残留见 TD-041）。
+  6. 已发布簇“不被改写”的断言不全 → 预置全部数值列哨兵（`gap_score=55.00`、`signal_level="A"`、`trend="up"`、`evidence_count=999`、`product_count=9`、`coverage 2020-01-01..02`）并逐列断言不变；另断言 `grade_counts`、`max_gap_score` 只覆盖草稿簇。
+  7. SQL 复算测试未验证“已发布簇被排除” → GWT-5 增加一个已发布簇并断言复算输出不含该簇。
+  8. 边缘用例缺口 → 补“候选全被排除时 `build_substitutes` 返回空列表”单测。
+  9. 每日任务两次加载簇表 → 移除 `fetch_active_clusters` / `ACTIVE_CLUSTER_STATUSES`，改用 `count_published_clusters` 计数查询（与 `count_archived_clusters` 同构）。
+- **未在浏览器实测的分支（如实）**：dev 库 50 款产品全部在架，“已停用（不参与排序）”的 UI 分支只有后端接口测试与代码审查兜底，Playwright 未在真实数据上触发；E2E 的逐行标注断言在 dev 数据上验证的是“样本充足 / 样本区间不足”两个分支。
+- **修复后**：按 AGENTS 8.3.7“只有 Minor 可修复后随汇报说明”，未再起独立复审轮次；修复内容为单行缺陷修复 + 文档/测试加强 + 查询简化，均由实现者自审并在完成汇报中列明。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。

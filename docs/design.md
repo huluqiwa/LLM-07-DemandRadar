@@ -204,9 +204,9 @@ CLI：
 
 - **业务日锚定（K1）**：`data_cutoff = max(evidence.review_date)`（不是系统当天）；近 30 日窗口 `[D-29, D]`。快照主键 `(scope, scope_id, snapshot_date)`，写入 `snapshot.metrics` JSONB（不改表、无新增迁移，K5）。
 - **产品×主题缺口分（K2）**：只统计窗口内 `rating <= 3` 的负面评论；`theme_share = 该主题负面条数 / 该产品近 30 日全部负面评论（含未归类）`；`volume = min(1, log10(1 + cnt_30d) / 3)`（1000 条封顶）；`freshness = 0.5 ^ (days_since_last / 14)`；`unresolved = 1.0`；`gap_raw = theme_share * volume * freshness * unresolved`；`gap_score = round_half_up(100 * gap_raw, 2)`。产品近 30 日全部证据（不限星级）< 30 条 → `sample_sufficient=false`（K3）。
-- **簇级（K6）**：只处理 `status IN ('draft','published')`；归档簇不更新、不写快照。`gap_score` = 簇内各产品同主题 gap_score（已保留两位）按该产品在簇内证据条数加权平均，再 ROUND_HALF_UP 两位；无 `theme_id` 或成员为空则 NULL。回写 `cluster.gap_score/signal_level/trend` 并同步 `evidence_count/product_count/coverage_start/coverage_end`，**不更新 `updated_at`**。
+- **簇级（K6）**：只处理 `status='draft'` 的草稿簇并只为草稿簇写簇级快照；已发布簇的数字在发布时冻结（`cluster` 列 + `cluster_version` 快照），每日任务不再改写（D17-P4，避免首页读的实时列与需求卡读的发布快照对不上）；归档簇不更新、不写快照。`gap_score` = 簇内各产品同主题 gap_score（已保留两位）按该产品在簇内证据条数加权平均，再 ROUND_HALF_UP 两位；无 `theme_id` 或成员为空则 NULL。回写 `cluster.gap_score/signal_level/trend` 并同步 `evidence_count/product_count/coverage_start/coverage_end`，**不更新 `updated_at`**。
 - **信号与趋势（K4）**：A：证据 ≥10 且产品 ≥3；B：5–9 条且 2–3 个产品；其余 C（按 design §4.3 字面口径，10 条/2 产品落 C）。趋势只数簇内成员：近 7 日 `[D-6, D]` 对比前 7 日 `[D-13, D-7]`；任一侧 <3 条 → NULL；变化率 >+10% 为 `up`、<-10% 为 `down`，其余 `flat`（Decimal 精确比较）。
-- **快照与幂等**：每业务日写 global 1 行、product 全部 50 款各 1 行、cluster 每个活跃簇 1 行；`INSERT ... ON CONFLICT (scope, scope_id, snapshot_date) DO UPDATE SET metrics=EXCLUDED.metrics`，同日重跑行数不增；`task_run` 记 `metrics_snapshot`，异常回滚并标 `failed`。不调用任何 LLM、不写 `logs/llm_calls.jsonl`（K8）。
+- **快照与幂等**：每业务日写 global 1 行、product 全部 50 款各 1 行、cluster 每个草稿簇 1 行（已发布簇不再写簇级快照，D17-P4）；发布前按草稿写入、如今已发布簇的簇级历史快照行保留不删也不再刷新（无业务读取方；复算/比对只看草稿簇，同类历史残留见 TD-041）；`INSERT ... ON CONFLICT (scope, scope_id, snapshot_date) DO UPDATE SET metrics=EXCLUDED.metrics`，同日重跑行数不增；`task_run` 记 `metrics_snapshot`，异常回滚并标 `failed`。不调用任何 LLM、不写 `logs/llm_calls.jsonl`（K8）。
 - **首页排序（K7）**：`list_published_clusters` 仍强制 `status='published'`，排序改为 `gap_score DESC NULLS LAST, evidence_count DESC NULLS LAST, updated_at DESC, id ASC`。
 - **真实数据实测（2026-12-26，dev 库 10500 条）**：`metrics compute --json` 9.2s（task_run #26）：`data_cutoff=2026-12-22`，快照 4762 行（global 1 / product 50 / cluster 4711，全为草稿，归档 0），最高 gap 57.73，分档 极高 0 / 高 63 / 中 41 / 低 325 / 观察 4282；同日重跑 9.57s（task_run #27），仍 4762 行。global：近 30 日证据 4717、负面 2332、产品 50、样本不足产品 10；产品快照 40 款样本充足、10 款不足。纯 SQL `scripts/recheck_metrics.sql` 与快照逐项比对 5011 行、0 不一致（M2 收口合并归档 + 发布后重跑：SQL 5000 行 = product×theme 300 + 活跃簇 4700，0 不一致，见 `docs/milestone-M2-closure.md` §2）。
 - **口径参数**：`config/metrics.yaml`（window_days=30、negative_max_rating=3、min_sample_evidence=30、volume_divisor=3.0、freshness_half_life_days=14.0、unresolved=1.0、trend_window_days=7、trend_min_side_count=3、trend_threshold=0.10、分档阈值 70/50/30/15、信号 A 10/3、B 5~9/2~3）。
@@ -439,11 +439,11 @@ gap_score   = round(100 * gap_raw, 2)
 
 数据源：`snapshot(scope='product')` 最新快照 + `product` / `evidence` 明细；不实时重算、不新增表、不调模型。`data_cutoff = max(evidence.review_date)`。
 
-- **样本充足判定**：`coverage_days < 30`（`coverage_lt_30d`）或快照 `sample_sufficient=false`（`evidence_lt_30`）任一成立即不足；横向对照中充足产品按缺口分降序在前，不足产品排最后并显示"样本区间不足"，不参与排名。
+- **样本充足判定**：`coverage_days < 30`（`coverage_lt_30d`）或快照 `sample_sufficient=false`（`evidence_lt_30`）任一成立即不足；横向对照排序：在架且样本充足（缺口分降序）→ 在架但样本不足（`sample_label="样本区间不足"`）→ 已停用（`is_active=false`、`inactive_label="已停用"`，即使样本充足也排最后），不可比行均不参与排名；停用行仍保留样本判定结果，前端优先展示停用原因（Hotfix B / D17-P3）。
 - **一句话状态**：确定性模板，取近 30 日评论数、负面数、Top1 主题占比与缺口分；样本不足时前缀"样本区间不足："；无快照/无数据返回空态句。
 - **主题分段**：取产品快照 `themes` 中 `cnt_30d > 0` 的主题，`share = cnt_30d / cnt_30d_total`，按 `gap_score` 降序；"未归类"残差段 = 总负面数 − 已归类负面数，占比 = 残差 / 总负面数；下钻用 `/product/{id}?theme=<id|unclassified>&rating=1-5&page=n`。
 - **原声 3 条**：近 30 日、`rating ≤ 3`、`summary_60` 非空，按 `rating ASC, review_date DESC, id DESC` 取 3 条；仅返回 `summary_60`，不 SELECT `body`；整卡外链 `source_url`（`target="_blank" rel="noopener noreferrer"`）。
-- **替代品流向**：同品类、同 Top 可行动主题（排除 `generic_rant`）、缺口分更低候选按缺口分升序取 3 条，页面固定声明"替代候选（同品类同主题缺口推断，不是真实用户迁移数据）"（TD-052）。
+- **替代品流向**：同品类、同 Top 可行动主题（排除 `generic_rant`）、缺口分更低候选按缺口分升序取 3 条；候选只从在架且样本充足的产品里选（停用、覆盖不足或快照样本不足的产品不作为替代候选，D17-P3）；页面固定声明"替代候选（同品类同主题缺口推断，不是真实用户迁移数据）"（TD-052）。
 - **功能缺口**：产品快照主题排除 `generic_rant` 且 `cnt_30d > 0`，按缺口分降序取 3 条，可下钻（TD-053）。
 - **证据下钻 API**：`GET /api/products/{id}/evidence?theme=<id|unclassified>&rating=1-5&page=&size=`，默认 `size=20`、上限 50，`theme` 仅允许 bigint 范围正整数或 `unclassified`；无快照/无数据返回 200 空块，产品不存在 404。
 - **缓存**：仅后端 Redis 单层缓存 `demandradar:public:profile:{product_id}` TTL 300s（`config/api.yaml`）；Redis 超时/连接失败/坏 JSON 降级直查 DB；不加前端页面缓存；证据下钻接口不缓存。缓存过期后运营发布不会主动失效（TD-050 扩展）。
@@ -491,7 +491,7 @@ gap_score   = round(100 * gap_raw, 2)
 | GET | `/api/clusters/{id}` | ✅ DR-033 已实现 | 需求卡详情：头部四块、反证、角度、同赛道参照、数据截止日；只认 published+最新 `cluster_version` 快照，草稿/归档/不存在/缺快照 404；Redis 300s 缓存；不返回 `scene_tags/audience_tags` |
 | GET | `/api/clusters/{id}/evidence?rating=1-5&page=&size=` | ✅ DR-033 已实现 | 需求卡证据链：按产品分组、星级过滤、分页（默认 20、上限 50）；仅返回 `summary_60` 等白名单字段，不 SELECT `body`；`rating_counts` 含 all 与 1..5；不缓存 |
 | GET | `/api/search?q=` | ✅ DR-034 已实现 | 三分支搜索：`intent ∈ product/verify_hypothesis/explore`；`q` 归一后 1–100 字（空/超长 422）；在线不调模型、不缓存响应；按意图返回对应字段，低分/兜底与降级见 §4.8 |
-| GET | `/api/products/{id}/profile` | ✅ DR-032 已实现（DR-034 扩展） | 竞品档案八块：头信息、状态一句话、主题堆叠条（含未归类残差）、原声 3 条、替代品流向、功能缺口、横向对照、覆盖区间声明；DR-034 新增 `recent_theme_changes_7d`（最近 7 天新增主题变化，缺字段旧缓存重查；Hotfix A 起带 `coverage_stale` / `coverage_short` 覆盖区间标记）；Redis 300s 缓存；不存在返回 404 |
+| GET | `/api/products/{id}/profile` | ✅ DR-032 已实现（DR-034 扩展） | 竞品档案八块：头信息、状态一句话、主题堆叠条（含未归类残差）、原声 3 条、替代品流向、功能缺口、横向对照、覆盖区间声明；DR-034 新增 `recent_theme_changes_7d`（最近 7 天新增主题变化，缺字段旧缓存重查；Hotfix A 起带 `coverage_stale` / `coverage_short` 覆盖区间标记）；Hotfix B 起替代候选只取在架且样本充足的产品、对照表逐行带 `is_active` / `inactive_label`（停用排最后）；Redis 300s 缓存；不存在返回 404 |
 | GET | `/api/products/{id}/evidence?theme=<id\|unclassified>&rating=1-5&page=&size=` | ✅ DR-032 已实现 | 主题下钻证据分页（默认 20、上限 50）；支持星级过滤与 `unclassified`；仅返回 `summary_60` 与外链字段，不返回 `body`；不缓存 |
 
 🟡 统一错误体 `{code,message,trace_id}` + 响应头 `X-Trace-Id`；422/500 等由 `main.py` 统一处理，不暴露堆栈/SQL/连接串。
