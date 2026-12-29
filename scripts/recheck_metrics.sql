@@ -2,7 +2,8 @@
 --
 -- 用途：不经过 Python 公式，直接用 SQL 按 docs/design.md §4 口径复算
 --   product scope：每个「产品 × 主题」的 gap_score；
---   cluster scope：每个活跃簇（draft/published）的加权 gap_score。
+--   cluster scope：每个草稿簇（draft）的加权 gap_score
+--     （已发布簇的数字在发布时冻结，每日任务不再改写，故不参与复算；D17-P4）。
 -- 用法：
 --   psql "$DATABASE_URL" -f scripts/recheck_metrics.sql
 --   或在当前会话先 `SET metrics.cutoff = 'YYYY-MM-DD';` 指定数据截止日；
@@ -71,7 +72,7 @@ active_cluster_members AS (
     FROM cluster_evidence ce
     JOIN evidence e ON e.id = ce.evidence_id
     JOIN cluster c ON c.id = ce.cluster_id
-    WHERE c.status IN ('draft', 'published')
+    WHERE c.status = 'draft'
     GROUP BY ce.cluster_id, e.product_id
 ),
 cluster_weights AS (

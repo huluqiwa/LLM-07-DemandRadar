@@ -18,7 +18,8 @@ from app.models.catalog import Evidence, Product
 from app.models.metrics import Snapshot
 from app.models.theme import Cluster, ClusterEvidence, Theme
 
-ACTIVE_CLUSTER_STATUSES = ("draft", "published")
+#: 每日指标任务只改写这些状态的簇并写簇级快照；已发布簇在发布时冻结（D17-P4）。
+METRICS_CLUSTER_STATUSES = ("draft",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,23 +151,27 @@ async def fetch_product_theme_rows(
     ]
 
 
-async def fetch_active_clusters(session: AsyncSession) -> list[Cluster]:
-    """只取 `draft` 与 `published` 的簇（归档簇不参与本次计算与快照）。"""
+async def fetch_metrics_clusters(session: AsyncSession) -> list[Cluster]:
+    """取本次指标计算要改写的簇：只有草稿簇（按 id 升序）。
+
+    已发布簇的数字在发布时冻结在 cluster 列与 cluster_version 快照里，每日任务不再改写，
+    否则首页读的实时列与需求卡读的发布快照会对不上（D17-P4）。
+    """
     stmt = (
         select(Cluster)
-        .where(Cluster.status.in_(ACTIVE_CLUSTER_STATUSES))
+        .where(Cluster.status.in_(METRICS_CLUSTER_STATUSES))
         .order_by(Cluster.id.asc())
     )
     return list((await session.execute(stmt)).scalars().all())
 
 
 async def fetch_cluster_members(session: AsyncSession) -> list[ClusterMemberRow]:
-    """取活跃簇的全部成员证据（按簇、证据 ID 排序，保证聚合确定性）。"""
+    """取草稿簇的全部成员证据（按簇、证据 ID 排序，保证聚合确定性）。"""
     stmt = (
         select(ClusterEvidence.cluster_id, Evidence.product_id, Evidence.review_date)
         .join(Evidence, Evidence.id == ClusterEvidence.evidence_id)
         .join(Cluster, Cluster.id == ClusterEvidence.cluster_id)
-        .where(Cluster.status.in_(ACTIVE_CLUSTER_STATUSES))
+        .where(Cluster.status.in_(METRICS_CLUSTER_STATUSES))
         .order_by(ClusterEvidence.cluster_id.asc(), ClusterEvidence.evidence_id.asc())
     )
     rows = (await session.execute(stmt)).all()
@@ -183,6 +188,14 @@ async def fetch_cluster_members(session: AsyncSession) -> list[ClusterMemberRow]
 async def count_archived_clusters(session: AsyncSession) -> int:
     """统计归档簇数量（用于任务摘要，说明跳过了多少行）。"""
     value = await session.scalar(select(func.count(Cluster.id)).where(Cluster.status == "archived"))
+    return int(value or 0)
+
+
+async def count_published_clusters(session: AsyncSession) -> int:
+    """统计已发布簇数量（只用于任务摘要与全局快照；已发布簇不参与每日计算）。"""
+    value = await session.scalar(
+        select(func.count(Cluster.id)).where(Cluster.status == "published")
+    )
     return int(value or 0)
 
 

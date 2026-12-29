@@ -141,6 +141,9 @@ class ComparisonRow(BaseModel):
     coverage_end: date | None = None
     sample_sufficient: bool = False
     sample_label: str | None = None
+    #: 产品是否在架；已停用的产品不作为替代候选，对照表逐行标注“已停用”并排最后。
+    is_active: bool = True
+    inactive_label: str | None = None
 
 
 class ThemeChangeItem(BaseModel):

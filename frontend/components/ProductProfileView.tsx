@@ -497,7 +497,11 @@ export function ProductProfileView({
                         {coverageRange(row)}
                       </td>
                       <td className="px-3 py-3 text-xs">
-                        {row.sample_sufficient ? (
+                        {row.is_active === false ? (
+                          <span className="text-amber-800">
+                            {row.inactive_label ?? "已停用"}（不参与排序）
+                          </span>
+                        ) : row.sample_sufficient ? (
                           <span className="text-emerald-700">样本充足</span>
                         ) : (
                           <span className="text-amber-800">

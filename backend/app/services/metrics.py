@@ -31,8 +31,9 @@ from app.repositories.metrics import (
     ProductThemeRow,
     SnapshotRecord,
     count_archived_clusters,
-    fetch_active_clusters,
+    count_published_clusters,
     fetch_cluster_members,
+    fetch_metrics_clusters,
     fetch_product_theme_rows,
     fetch_product_window_rows,
     get_data_cutoff,
@@ -150,7 +151,10 @@ async def compute_metrics(
     *,
     config: MetricsConfig | None = None,
 ) -> MetricsSummary:
-    """计算全部产品×主题与簇级指标，写回 cluster 并 upsert 每日快照。
+    """计算全部产品×主题与草稿簇的指标，写回草稿簇并 upsert 每日快照。
+
+    已发布簇的数字在发布时冻结（cluster 列与 cluster_version 快照），每日任务不再改写；
+    这样首页列表（读 cluster 列）与需求卡（读发布快照）始终一致（D17-P4）。
 
     参数:
         session: 异步会话（主流程单事务提交；异常回滚并将 task_run 标 failed）。
@@ -250,14 +254,14 @@ async def compute_metrics(
                 )
             )
 
-        active_clusters = await fetch_active_clusters(session)
+        metrics_clusters = await fetch_metrics_clusters(session)
         member_rows = await fetch_cluster_members(session)
         members_by_cluster: dict[int, list[ClusterMemberRow]] = defaultdict(list)
         for member in member_rows:
             members_by_cluster[member.cluster_id].append(member)
 
-        draft_clusters = sum(1 for c in active_clusters if c.status == "draft")
-        published_clusters = sum(1 for c in active_clusters if c.status == "published")
+        draft_clusters = len(metrics_clusters)
+        published_clusters = await count_published_clusters(session)
         skipped_archived = await count_archived_clusters(session)
 
         global_payload: dict[str, Any] = {
@@ -281,7 +285,7 @@ async def compute_metrics(
 
         grade_counts = _empty_grade_counts()
         max_gap_score: float | None = None
-        for cluster in active_clusters:
+        for cluster in metrics_clusters:
             members = members_by_cluster.get(cluster.id, [])
             evidence_count = len(members)
             weights = Counter(member.product_id for member in members)
@@ -368,7 +372,7 @@ async def compute_metrics(
         "snapshots_upserted": upserted,
         "global_snapshots": 1,
         "product_snapshots": len(product_ids),
-        "cluster_snapshots": len(active_clusters),
+        "cluster_snapshots": len(metrics_clusters),
         "draft_clusters": draft_clusters,
         "published_clusters": published_clusters,
         "skipped_archived": skipped_archived,
@@ -385,7 +389,7 @@ async def compute_metrics(
         snapshots_upserted=upserted,
         global_snapshots=1,
         product_snapshots=len(product_ids),
-        cluster_snapshots=len(active_clusters),
+        cluster_snapshots=len(metrics_clusters),
         draft_clusters=draft_clusters,
         published_clusters=published_clusters,
         skipped_archived=skipped_archived,

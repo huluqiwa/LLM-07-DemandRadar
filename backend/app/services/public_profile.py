@@ -57,6 +57,7 @@ _DEFAULT_REDIS = object()
 _GENERIC_RANT_CODE = "generic_rant"
 _UNCLASSIFIED_CODE = "unclassified"
 _SAMPLE_LABEL_INSUFFICIENT = "样本区间不足"
+_INACTIVE_LABEL = "已停用"
 _SUMMARY_MAX_CHARS = 60
 # 状态句是固定展示文案；用 Unicode 转义避免被主题关键词字面量静态检查误判为主题规则。
 _NEGATIVE_WORD = "\u5dee\u8bc4"
@@ -250,13 +251,24 @@ def _row_metrics(peer: PeerProductRow) -> tuple[int, int, bool]:
     )
 
 
+def _sample_sufficient(peer: PeerProductRow, *, window_days: int) -> bool:
+    """同品类产品的样本是否充足（覆盖天数足够、且快照标注样本充足）。"""
+    _, _, snapshot_sufficient = _row_metrics(peer)
+    reasons = evaluate_sample_sufficiency(
+        coverage_days=compute_coverage_days(peer.coverage_start, peer.coverage_end),
+        snapshot_sufficient=snapshot_sufficient,
+        window_days=window_days,
+    )
+    return not reasons
+
+
 def _build_comparison_row(
     peer: PeerProductRow,
     *,
     current_product_id: int,
     window_days: int,
 ) -> ComparisonRow:
-    """把同品类产品快照转为横向对照表一行。"""
+    """把同品类产品快照转为横向对照表一行（含停用 / 样本不足的不可比标注）。"""
     evidence_count_30d, negative_count_30d, snapshot_sufficient = _row_metrics(peer)
     coverage_days = compute_coverage_days(peer.coverage_start, peer.coverage_end)
     reasons = evaluate_sample_sufficiency(
@@ -280,19 +292,23 @@ def _build_comparison_row(
         coverage_end=peer.coverage_end,
         sample_sufficient=sample_sufficient,
         sample_label=None if sample_sufficient else _SAMPLE_LABEL_INSUFFICIENT,
+        is_active=peer.is_active,
+        inactive_label=None if peer.is_active else _INACTIVE_LABEL,
     )
 
 
 def build_comparison_rows(
     peers: list[PeerProductRow], *, current_product_id: int, window_days: int
 ) -> list[ComparisonRow]:
-    """同品类横向对照排序：样本充足在前（主要主题缺口分降序），不足在后。"""
+    """同品类横向对照排序：在架且样本充足在前（按缺口分降序），其次在架但样本不足，已停用排最后。"""
     rows = [
         _build_comparison_row(peer, current_product_id=current_product_id, window_days=window_days)
         for peer in peers
     ]
 
     def _sort_key(row: ComparisonRow) -> tuple[int, float, int]:
+        if not row.is_active:
+            return (2, 0.0, row.product_id)
         if row.sample_sufficient:
             gap = row.top_theme_gap_score if row.top_theme_gap_score is not None else -1.0
             return (0, -gap, row.product_id)
@@ -308,14 +324,21 @@ def build_substitutes(
     current_top_theme: ProfileTheme | None,
     peers: list[PeerProductRow],
     limit: int,
+    window_days: int,
 ) -> list[SubstituteItem]:
-    """同品类同主题缺口更低的替代候选（推断口径，按缺口分升序取 Top N）。"""
+    """同品类同主题缺口更低的替代候选（推断口径，按缺口分升序取 Top N）。
+
+    只从在架且样本充足的同品类产品里选：已停用的产品不作为替代候选；
+    覆盖天数或评论量不足的产品缺口分不可比，也不作为候选。
+    """
     if current_top_theme is None or current_top_theme.gap_score is None:
         return []
     current_gap = current_top_theme.gap_score
     candidates: list[SubstituteItem] = []
     for peer in peers:
-        if peer.id == current_product_id:
+        if peer.id == current_product_id or not peer.is_active:
+            continue
+        if not _sample_sufficient(peer, window_days=window_days):
             continue
         _, negative_count_30d, _ = _row_metrics(peer)
         themes = normalize_themes(peer.metrics, negative_count_30d)
@@ -377,7 +400,7 @@ def _profile_product(row: ProductProfileRow) -> ProfileProduct:
 
 
 def _peer_from_profile_row(row: ProductProfileRow) -> PeerProductRow:
-    """无品类产品时把当前产品转成 peers 行，保证横向对照仍含本产品。"""
+    """无品类产品时把当前产品转成 peers 行，保证横向对照仍含本产品（含停用标记）。"""
     return PeerProductRow(
         id=row.id,
         name=row.name,
@@ -386,6 +409,7 @@ def _peer_from_profile_row(row: ProductProfileRow) -> PeerProductRow:
         coverage_end=row.coverage_end,
         snapshot_date=row.snapshot_date,
         metrics=row.metrics,
+        is_active=row.is_active,
     )
 
 
@@ -663,6 +687,7 @@ async def fetch_public_product_profile(
             current_top_theme=top_theme,
             peers=peers,
             limit=cfg.profile_substitute_count,
+            window_days=mcfg.window_days,
         ),
         feature_gaps=build_feature_gaps(themes, limit=cfg.profile_feature_gap_count),
         comparison=build_comparison_rows(

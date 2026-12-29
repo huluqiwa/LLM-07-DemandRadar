@@ -2,16 +2,16 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-27 · M3 收口进行中：独立复审发现的 5 个问题正用 3 个修复包处理，Hotfix A 已开 PR #47、CI 全绿、待负责人合并）
+## 1. 当前状态（2026-12-29 · M3 收口进行中：Hotfix A 已合并 main（PR #47，`efdb3bc`）；Hotfix B 已开 PR #48、CI 全绿、待负责人合并；Hotfix C 待做）
 
 | 项 | 状态 |
 | --- | --- |
 | 当前阶段 | 阶段三 层 1：**M3 四个功能点已完成并合并 main**——DR-031 榜单首页（PR #35，`b6b6041`）、DR-032 竞品档案页（PR #38，`df225b4`）、DR-033 需求卡页（PR #41，`cb4dbde`）、**DR-034 搜索三分支（PR #44，`3fe1b18`）**；下一步进入 **M3 里程碑收口（层 2，不部署不上线）**；**2026-12-27 收口独立复审发现 5 个问题（1 Blocker / 4 Major / 30 Minor），负责人批准按建议修复，拆为 Hotfix A / B / C（见 §1.14 与 `docs/spec.md` D17）** |
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行（60 评价词 + 29 品类别名，迁移 0003 已应用并 seed）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
-| 技术债 | **72 条**（TD-001~TD-072）：DR-034 新增 TD-059（意图词表后台界面）、TD-060（搜索日志 90 天匿名化）、TD-061（关注按钮仅提示）、TD-062（在线向量补充召回可降级/未缓存/未压测调优）；Hotfix A 新增 TD-063~TD-072（见 §6；其中 TD-071 已于 2026-12-29 按负责人决定改说法并关闭）；关闭 TD-048（`/search` 占位页已替换），TD-010 标已完成（SQL+pg_trgm 必走+可降级向量）；无未处置条目 |
+| 技术债 | **73 条**（TD-001~TD-073）：DR-034 新增 TD-059（意图词表后台界面）、TD-060（搜索日志 90 天匿名化）、TD-061（关注按钮仅提示）、TD-062（在线向量补充召回可降级/未缓存/未压测调优）；Hotfix A 新增 TD-063~TD-072（见 §6；其中 TD-071 已于 2026-12-29 按负责人决定改说法并关闭）；Hotfix B 新增 TD-073（已发布簇分数冻结到重新发布，去向 DR-043）；关闭 TD-048（`/search` 占位页已替换），TD-010 标已完成（SQL+pg_trgm 必走+可降级向量）；无未处置条目 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 默认 4 workers） |
-| 分支 | `main` 最新 `f24d0d6`（PR #46 合并后）；Hotfix A 分支 `hotfix/DR-034-correction-guard`（PR #47，CI 全绿，待负责人合并）；其后的 Hotfix B / C 与 M3 收口文档分支都从合并 Hotfix A 后的 `main` 拉新 |
-| 最近 CI | main `f24d0d6` 推送 CI（run 51989867880）success；前序 PR #45 → `e2bab46`（DR-034 文档回填）、PR #46 → `f24d0d6`（M3 收口工具）；**Hotfix A PR #47 CI（run 52502736618）四 check 全绿**（变更范围识别 / 前端门禁 / 后端门禁 / 密钥扫描） |
+| 分支 | `main` 最新 `efdb3bc`（PR #47 合并后）；Hotfix B 分支 `hotfix/DR-032-profile-consistency`（PR #48，CI 全绿，待负责人合并）；Hotfix C 与 M3 收口文档分支都从合并 Hotfix B 后的 `main` 拉新 |
+| 最近 CI | main `efdb3bc`（PR #47 合并后）推送 CI（run 52506767633）success；**Hotfix B PR #48 CI（run 52511744979）四 check 全绿**（变更范围识别 / 前端门禁 / 后端门禁 / 密钥扫描）；前序 PR #47 CI（run 52506395730）全绿、已合并 |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
@@ -36,8 +36,18 @@
 | Hotfix A 范围（D17-P1 / P2） | 分支 `hotfix/DR-034-correction-guard`。**纠错防刷**：两级计数闸——全站总闸默认 30 次/小时始终生效；按客户端闸默认关闭（开启前提见 `config/search.yaml` 注释），可信跳数 `correction_trusted_proxy_hops` 决定是否采信 `x-forwarded-for` 及采信哪一跳；幂等键只在 `target_type='search'` 内判重；`product_id` 限 bigint；查询词与幂等键拒绝控制字符、孤立代理项、双向控制符；Next 代理转发前校验来源（403）、内容类型（415）、请求体上限 `CORRECTION_MAX_BODY_BYTES` 默认 2048 字节（413）。**档案横幅**：以评论覆盖区间为前提——数据止于窗口前标记 `coverage_stale`（不写“暂无新增”），窗口未被完整覆盖标记 `coverage_short`（附“仅供参考”，前端显示“样本区间不足”） |
 | Hotfix A 测试 / 门禁 | 后端全量 **369 passed**（新增 `test_correction_guard_units.py` 28 项；`test_public_search.py` 30 → 36 项；`test_public_profile_units.py` 10 项，增覆盖区间边界），关键包分支覆盖率 88%（门槛 85%），ruff / format / mypy 全绿；前端 lint / typecheck 通过；Playwright E2E **31 passed**（新增 `e2e/correction-proxy.spec.ts` 7 项：415 / 403 / 主机名大小写放行 / 非法 UTF-8 400 / 413 含分块发送 / 恰好等于上限 / 同源放行；`search.spec.ts` 增“标记与接口一致”断言）；真容器验证：伪造来源、纯文本、超大请求体、非法 UTF-8 均被代理在本地拒绝且不消耗内部计数，真实 Redis 里全站计数键带 1 小时倒计时 |
 | Hotfix A 独立审查 | 独立子 Agent 审查：第 1 轮 0 Blocker / 2 Major / 14 Minor → 全部修复或登记；第 2 轮 0 Blocker / 0 Major / 10 Minor，结论“可合并”→ 8 条修复、2 条登记（TD-071 已按负责人 2026-12-29 决定改说法并关闭；TD-072 待 M3 收口）；第 3 轮（只看增量）0 Blocker / 0 Major / 5 Minor，结论“可合并”→ 5 条已修；首轮 CI 密钥扫描误报 2 处（测试夹具幂等键）→ 新增 `.gitleaks.toml` 精确白名单（不按目录放行）后 CI 全绿；明细见 `docs/review-log.md` |
-| PR / CI | PR #47（`hotfix/DR-034-correction-guard`，7 个提交：防刷 / 横幅 / 代理 / 文档 / 密钥扫描白名单 / 回填 / 文案定稿）；CI 全绿；待负责人合并 |
-| Hotfix B / C（待做） | **Hotfix B**：替代品流向与横向对照排除已下架、样本不足的产品并逐行标注；指标任务不再改写已发布簇（D17-P3 / P4）。**Hotfix C**：数据库连接池可配置、等向量时释放连接、参考表进程内缓存、搜索日志后台写、API 多进程、档案/需求卡/搜索页可配置页面缓存，修完重跑 k6（D17-P5）。两者都从合并 Hotfix A 后的 `main` 拉新分支 |
+| PR / CI（Hotfix A） | PR #47（7 个提交：防刷 / 横幅 / 代理 / 文档 / 密钥扫描白名单 / 回填 / 文案定稿）已由负责人授权实现者 squash 合并 → `efdb3bc`；main 推送 CI（run 52506767633）success |
+| Hotfix B（进行中） | 替代品流向与横向对照排除已停用、样本不足的产品并逐行标注；指标任务只改写草稿簇、不再改写已发布簇（D17-P3 / P4）。分支 `hotfix/DR-032-profile-consistency` → **PR #48，CI 全绿，待负责人合并**；详见 §1.15 |
+| Hotfix C（待做） | 数据库连接池可配置、等向量时释放连接、参考表进程内缓存、搜索日志后台写、API 多进程、档案/需求卡/搜索页可配置页面缓存，修完重跑 k6（D17-P5）；从合并 Hotfix B 后的 `main` 拉新分支 |
+
+### 1.15 Hotfix B 做到哪了（2026-12-29，已开 PR #48，CI 全绿，待负责人合并）
+
+| 项 | 结果 |
+| --- | --- |
+| 范围（D17-P3 / P4） | **P3 替代品流向与横向对照**：替代候选只从在架且样本充足的同品类产品里选（停用、覆盖不足、快照样本不足一律排除）；横向对照表保留全部同品类产品，逐行标注不可比原因并排序——在架且样本充足（缺口分降序）→ 在架但样本不足（`sample_label="样本区间不足"`）→ 已停用（`is_active=false`、`inactive_label="已停用"`，排最后）；前端对照表“样本状态”列优先展示停用原因。**P4 指标任务只改写草稿簇**：`compute_metrics` 只重算并写回 `status='draft'` 的簇、只为草稿簇写簇级快照；已发布簇的数字发布时冻结（`cluster` 列 + `cluster_version`），首页列表与需求卡读同一份冻结数字；`scripts/recheck_metrics.sql` 的簇级复算只看草稿簇（D17-P4） |
+| 测试 / 门禁 | 后端全量 **375 passed**（新增 6 项：替代候选排除停用/样本不足、候选全排除返空、对照表停用标注与排序、无品类停用产品回退行、已发布簇哨兵列不被改写与分档/最高分只统计草稿簇、复算 SQL 排除已发布簇），关键包分支覆盖率 88%（门槛 85%），ruff / format / mypy 全绿；前端 lint / typecheck 通过；Playwright E2E **31 passed**（`profile.spec.ts` 增“对照表逐行标注与接口一致”断言）；独立审查 0 Blocker / 0 Major / 9 Minor（全部修复，见 `docs/review-log.md`“Hotfix B 独立审查”）；未在浏览器实测“已停用（不参与排序）”UI 分支（dev 无停用产品，只有接口测试与代码审查兜底） |
+| 新增技术债 | TD-073：已发布簇的分数冻结到下次重新发布（重新发布能力归 DR-043） |
+| PR / CI | PR #48（3 个提交：`27cbaad` 资料页 / `cb52e05` 指标 / `43e8e7e` 文档）；CI run 52511744979 四 check 全绿；待负责人合并 |
 
 ### 1.12 DR-033 做到哪了（2026-12-26，已合并 PR #41）
 
@@ -85,7 +95,7 @@
 | CLI / 排序 / 复算 | `python -m app.cli metrics compute [--json]`；`list_published_clusters` 排序改为 `gap_score DESC NULLS LAST, evidence_count DESC NULLS LAST, updated_at DESC, id ASC`；`scripts/recheck_metrics.sql` 纯 SQL 独立复算（当前参数写死默认值，TD-043） |
 | 测试 | 全量 199 passed（新增 38：纯函数 29 + 真库集成/业务场景/CLI 9）；ruff / format / mypy 全绿；GWT-1~5 + 空库 noop + 异常回滚 + 排序/草稿归档排除 |
 | 真实冒烟 | dev 库 10500 条：`metrics compute --json` 9.2s（task_run #26）→ `data_cutoff=2026-12-22`、快照 4762 行（global 1 / product 50 / cluster 4711 全草稿 / 归档 0）、最高 57.73、分档 极高 0 / 高 63 / 中 41 / 低 325 / 观察 4282；同日重跑 9.57s（#27）仍 4762 行；global 近 30 日证据 4717、负面 2332、样本不足产品 10；SQL 复算与快照比对 5011 行 0 不一致 |
-| 关键坑 / 偏差 | ① 简报中 `log10(21)/3=0.440686` 是笔误，实际 `0.440740`（GWT-1 最终仍 8.81）；② `_build_product_snapshot` 实现时未使用 `product_id` 参数已移除，简报列的 `fetch_snapshots` 未被服务使用因此未实现（无死代码）；③ 服务额外同步 cluster 的 `evidence_count/product_count/coverage_start/coverage_end` 但不改 `updated_at`；④ `grade_counts` 只统计活跃簇；⑤ 测试新增 38（简报预估约 55 为上限估算）；⑥ 真实低档 325（预演 326，因预演脚本未覆盖无分/零分细节） |
+| 关键坑 / 偏差 | ① 简报中 `log10(21)/3=0.440686` 是笔误，实际 `0.440740`（GWT-1 最终仍 8.81）；② `_build_product_snapshot` 实现时未使用 `product_id` 参数已移除，简报列的 `fetch_snapshots` 未被服务使用因此未实现（无死代码）；③ 服务额外同步 cluster 的 `evidence_count/product_count/coverage_start/coverage_end` 但不改 `updated_at`；④ `grade_counts` 只统计活跃簇（Hotfix B / D17-P4 后改为只统计草稿簇）；⑤ 测试新增 38（简报预估约 55 为上限估算）；⑥ 真实低档 325（预演 326，因预演脚本未覆盖无分/零分细节） |
 | 新登记 TD | TD-038 快照不补历史 / TD-039 产品×主题存 JSONB / TD-040 簇级加权二次舍入 / TD-041 草稿也写快照且不清理 / TD-042 样本不足只打标待前台消费 / TD-043 复算 SQL 参数写死默认值 |
 | 下一步 | **M2 里程碑收口（层 2）**：见 §7；不要把本点合并当成上线（一期仍未上线） |
 
@@ -303,12 +313,12 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 
 ## 6. 未处置技术债
 
-见 `docs/tech-debt.md`，共 **72 条**（TD-001~TD-072）。DR-034 新增 TD-059（意图词表后台增删/试跑界面未做，去向 DR-044/M4）、TD-060（搜索日志 90 天匿名化未实现，去向 M4/层 3 前）、TD-061（“我要关注这类问题”仅提示登录后开放，去向 M4 登录/监控）、TD-062（在线向量召回可降级/未缓存/未单独压测调优，去向 M3 收口）；Hotfix A 新增 TD-063（全站总闸可被单人用满，去向层 3 告警）、TD-064（Redis 故障时防刷放行，去向层 3 告警）、TD-065（按客户端闸默认关闭及开启前提，去向层 3 网关接入）、TD-066（横幅标题写死“7 天”，去向 M4 配置管理）、TD-067（限流哈希复用 `jwt_secret`、计数键前缀写死，去向层 3 安全硬化）、TD-068（`API_FETCH_TIMEOUT_MS` 未透传，去向 Hotfix C）、TD-069（前端无单元测试基建，去向层 3 前评估）、TD-070（代理本地错误体无 `trace_id`，去向层 3 可观测）、TD-071（横幅措辞：2026-12-29 负责人决定改说法，已改为覆盖不足专用分段并关闭）、TD-072（pytest-cov 对异步等待之后的代码漏记，去向 M3 收口复测）；TD-048 已完成关闭（`/search` 占位页已替换为搜索三分支页）；TD-010 标已完成（SQL+pg_trgm 必走 + 可降级向量，PR #44）；无未处置条目。
+见 `docs/tech-debt.md`，共 **73 条**（TD-001~TD-073）。DR-034 新增 TD-059（意图词表后台增删/试跑界面未做，去向 DR-044/M4）、TD-060（搜索日志 90 天匿名化未实现，去向 M4/层 3 前）、TD-061（“我要关注这类问题”仅提示登录后开放，去向 M4 登录/监控）、TD-062（在线向量召回可降级/未缓存/未单独压测调优，去向 M3 收口）；Hotfix A 新增 TD-063（全站总闸可被单人用满，去向层 3 告警）、TD-064（Redis 故障时防刷放行，去向层 3 告警）、TD-065（按客户端闸默认关闭及开启前提，去向层 3 网关接入）、TD-066（横幅标题写死“7 天”，去向 M4 配置管理）、TD-067（限流哈希复用 `jwt_secret`、计数键前缀写死，去向层 3 安全硬化）、TD-068（`API_FETCH_TIMEOUT_MS` 未透传，去向 Hotfix C）、TD-069（前端无单元测试基建，去向层 3 前评估）、TD-070（代理本地错误体无 `trace_id`，去向层 3 可观测）、TD-071（横幅措辞：2026-12-29 负责人决定改说法，已改为覆盖不足专用分段并关闭）、TD-072（pytest-cov 对异步等待之后的代码漏记，去向 M3 收口复测）；Hotfix B 新增 TD-073（已发布簇的分数冻结到下次重新发布，去向 DR-043）；TD-048 已完成关闭（`/search` 占位页已替换为搜索三分支页）；TD-010 标已完成（SQL+pg_trgm 必走 + 可降级向量，PR #44）；无未处置条目。
 
 ## 7. 下一步
 
-1. **先完成三个修复包**（都走层 1 门禁，合并由负责人执行）：Hotfix A（纠错防刷 + 档案横幅覆盖区间，分支 `hotfix/DR-034-correction-guard`，实现与自测完成，待开 PR / CI / 合并）→ Hotfix B（替代品流向与横向对照排除下架/样本不足产品；指标任务不改写已发布簇）→ Hotfix C（连接池、连接释放、参考表缓存、后台写日志、API 多进程、页面缓存；修完重建镜像重跑 k6 四个不达标场景并更新 `benchmarks/k6-m3.md`）。
-2. **再做 M3 里程碑收口（层 2，不部署不上线）**：按 `docs/milestone.md` 逐项核对 DR-031~DR-034 验收证据；产出验收记录；把独立复审的 30 条 Minor 逐条处置（登记技术债或写明不修的理由）；逐条评审 72 条技术债；全量 E2E 与压测复跑；等负责人确认。
+1. **先完成三个修复包**（都走层 1 门禁）：Hotfix A（PR #47，已合并 `efdb3bc`）→ Hotfix B（替代品流向与横向对照排除停用/样本不足产品；指标任务只改草稿簇；分支 `hotfix/DR-032-profile-consistency`，实现与自测完成待开 PR，合并由负责人执行）→ Hotfix C（连接池、连接释放、参考表缓存、后台写日志、API 多进程、页面缓存；修完重建镜像重跑 k6 四个不达标场景并更新 `benchmarks/k6-m3.md`）。
+2. **再做 M3 里程碑收口（层 2，不部署不上线）**：按 `docs/milestone.md` 逐项核对 DR-031~DR-034 验收证据；产出验收记录；把独立复审的 30 条 Minor 逐条处置（登记技术债或写明不修的理由）；逐条评审 73 条技术债；全量 E2E 与压测复跑；等负责人确认。
 3. M3 收口需重点处理/复核：TD-062（向量补充召回冷启动/超时跳过率与是否需要缓存/调参）、TD-059（意图词表后台界面归 M4）、TD-060（搜索日志 90 天匿名化）、TD-061（关注按钮真正落 watch 归 M4）、TD-050（发布后缓存无主动失效，DR-043 统一处理）、TD-055（档案/需求卡/搜索 SEO 未做，层 3 前）。
 4. 其他已知不阻塞 M3 的差距：28 个已发布簇缺 `one_liner`（TD-034）、4362 个单条簇碎片化（TD-031）、归档快照 11 条残留（TD-041）、发布仅最小 CLI（TD-044~047）、B3 通知接入尚未实现（TD-004）、需求卡证据成员未随版本冻结（TD-056）、切入角度不能后台编辑（TD-057）、同赛道参照无功能清单（TD-058）。
 5. 未关闭外部输入：B1（服务器规格）、B2（域名证书）不阻塞 M3 收口，层 3 前必须关闭；B3 已关闭（口径见 `docs/spec.md` D12）。**一期未上线**（层 3 未启动）。
