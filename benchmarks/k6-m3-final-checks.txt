@@ -1,0 +1,75 @@
+Hotfix C 最终复测校验摘要（benchmarks/k6-m3.md §7 的原始数据摘录）
+生成时间：2026-12-30（CST）；被测镜像：Hotfix C 最终构建（复审 R1–R5 修复后）
+脚本：benchmarks/k6-m3.js；复现：bash benchmarks/k6-m3-rerun.sh；原始 k6 汇总 JSON 已由 .gitignore 忽略，本机留档。
+
+## 1. 五场景 200 VU × 5 分钟压测（DISCARD_BODIES=1，状态码/意图断言）
+scenario | reqs | req/s | http_req_failed | p50_ms | p95_ms | p99_ms | max_ms | checks_pass | checks_fail | 阈值
+home | 58206 | 193.4 | 0.0000 | 20.0 | 89.4 | 146.4 | 549.1 | 116412 | 0 | P95<=1500ms；错误率<=0.5%
+profile | 56007 | 186.1 | 0.0000 | 59.7 | 196.3 | 300.3 | 461.9 | 112014 | 0 | P95<=1500ms；错误率<=0.5%
+cluster | 55914 | 185.8 | 0.0000 | 62.5 | 193.3 | 264.3 | 348.5 | 111828 | 0 | P95<=1500ms；错误率<=0.5%
+search_ssr | 51659 | 171.6 | 0.0000 | 135.7 | 432.6 | 899.8 | 2175.8 | 103318 | 0 | P95<=1500ms；错误率<=0.5%
+search_api | 57922 | 192.4 | 0.0000 | 19.9 | 72.7 | 199.3 | 3084.6 | 231688 | 0 | P95<=800ms；错误率<=0.5%
+
+搜索 API 按意图 P95（阈值 ≤800ms）：
+  search_explore: p50=15.9ms p95=50.8ms
+  search_fallback: p50=15.2ms p95=48.5ms
+  search_verify: p50=31.6ms p95=109.6ms
+
+## 2. 低并发内容冒烟（VUS=2 × 8s，带响应体；校验：收到响应/200/内容标记/无降级标记）
+home | reqs=16 | checks_pass=64 checks_fail=0 | p95=20.9ms
+profile | reqs=16 | checks_pass=64 checks_fail=0 | p95=54.5ms
+cluster | reqs=16 | checks_pass=64 checks_fail=0 | p95=84.2ms
+search_ssr | reqs=16 | checks_pass=64 checks_fail=0 | p95=55.6ms
+search_api | reqs=16 | checks_pass=64 checks_fail=0 | p95=101.6ms
+
+## 3. 200 VU × 30s 带响应体内容断言（高并发下页面未降级；每请求 4 项校验）
+  home: 收到响应 + 200 + cluster-card + data-cutoff
+  profile: 收到响应 + 200 + profile-header + 无 theme-evidence-degraded（奇数迭代访问 ?theme=unclassified 下钻页）
+  cluster: 收到响应 + 200 + cluster-top-blocks + 无 evidence-degraded
+  search_ssr: 收到响应 + 200 + 意图内容标记 + 无 search-degraded
+home | reqs=5844 | p95=141.1ms | checks_pass=23376 checks_fail=0
+profile | reqs=5544 | p95=279.9ms | checks_pass=22176 checks_fail=0
+cluster | reqs=5430 | p95=300.7ms | checks_pass=21720 checks_fail=0
+search_ssr | reqs=5539 | p95=279.6ms | checks_pass=22156 checks_fail=0
+
+## 4. 逐阶段错误日志计数（docker compose logs --since/--until 每阶段时间窗）
+phase | scenario | start(UTC) | end(UTC) | frontend_errors(api status=/api error=/unexpected shape/degraded) | api_errors(500/Traceback/QueuePool)
+smoke | home | 2026-12-29T20:14:53Z | 2026-12-29T20:15:03Z | 0 | 0
+smoke | profile | 2026-12-29T20:15:04Z | 2026-12-29T20:15:15Z | 0 | 0
+smoke | cluster | 2026-12-29T20:15:17Z | 2026-12-29T20:15:27Z | 0 | 0
+smoke | search_ssr | 2026-12-29T20:15:28Z | 2026-12-29T20:15:39Z | 0 | 0
+smoke | search_api | 2026-12-29T20:15:40Z | 2026-12-29T20:15:50Z | 0 | 0
+perf | home | 2026-12-29T20:15:51Z | 2026-12-29T20:20:54Z | 0 | 0
+perf | profile | 2026-12-29T20:20:55Z | 2026-12-29T20:25:58Z | 0 | 0
+perf | cluster | 2026-12-29T20:25:59Z | 2026-12-29T20:31:02Z | 0 | 0
+perf | search_ssr | 2026-12-29T20:31:03Z | 2026-12-29T20:36:06Z | 0 | 0
+perf | search_api | 2026-12-29T20:36:08Z | 2026-12-29T20:41:11Z | 0 | 0
+load-content | home | 2026-12-29T20:41:12Z | 2026-12-29T20:41:45Z | 0 | 0
+load-content | profile | 2026-12-29T20:41:47Z | 2026-12-29T20:42:20Z | 0 | 0
+load-content | cluster | 2026-12-29T20:42:21Z | 2026-12-29T20:42:54Z | 0 | 0
+load-content | search_ssr | 2026-12-29T20:42:56Z | 2026-12-29T20:43:29Z | 0 | 0
+
+## 5. 资源占用（benchmarks/k6-m3-docker-stats-final.csv，约每 5–7 秒一次 docker stats，取各场景时间窗）
+scenario | container | samples | mem_max_MiB | cpu_avg_% | cpu_max_%
+home | frontend | 40 | 326 | 164.6 | 209.1
+home | api | 40 | 671 | 4.3 | 36.6
+home | postgres | 40 | 182 | 1.4 | 27.9
+home | embeddings | 40 | 3338 | 1.7 | 6.1
+profile | frontend | 40 | 394 | 182.6 | 279.4
+profile | api | 40 | 671 | 2.5 | 7.5
+profile | postgres | 40 | 149 | 0.9 | 7.7
+profile | embeddings | 40 | 3338 | 1.6 | 2.1
+cluster | frontend | 40 | 418 | 167.8 | 220.4
+cluster | api | 40 | 682 | 6.7 | 37.8
+cluster | postgres | 40 | 152 | 0.6 | 6.0
+cluster | embeddings | 40 | 3339 | 2.8 | 6.9
+search_ssr | frontend | 39 | 417 | 217.8 | 491.3
+search_ssr | api | 39 | 678 | 2.8 | 8.1
+search_ssr | postgres | 39 | 158 | 0.9 | 11.6
+search_ssr | embeddings | 39 | 3338 | 2.3 | 8.1
+search_api | frontend | 38 | 315 | 0.2 | 3.7
+search_api | api | 38 | 761 | 240.2 | 445.6
+search_api | postgres | 38 | 392 | 94.5 | 238.0
+search_api | embeddings | 38 | 3338 | 2.0 | 6.3
+redis: 内存约 9–10 MiB，CPU < 2%（各场景均同）
+加权抽样：无容器 OOM/重启（yml 限额：frontend 768MiB / api 1536MiB / postgres 3GiB / embeddings 3584MiB）
