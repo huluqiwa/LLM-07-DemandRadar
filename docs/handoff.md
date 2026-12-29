@@ -2,7 +2,7 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-29 · M3 收口进行中：Hotfix A 已合并 main（PR #47，`efdb3bc`）；Hotfix B 实现与自测完成、待开 PR；Hotfix C 待做）
+## 1. 当前状态（2026-12-29 · M3 收口进行中：Hotfix A 已合并 main（PR #47，`efdb3bc`）；Hotfix B 已开 PR #48、CI 全绿、待负责人合并；Hotfix C 待做）
 
 | 项 | 状态 |
 | --- | --- |
@@ -10,8 +10,8 @@
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行（60 评价词 + 29 品类别名，迁移 0003 已应用并 seed）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
 | 技术债 | **73 条**（TD-001~TD-073）：DR-034 新增 TD-059（意图词表后台界面）、TD-060（搜索日志 90 天匿名化）、TD-061（关注按钮仅提示）、TD-062（在线向量补充召回可降级/未缓存/未压测调优）；Hotfix A 新增 TD-063~TD-072（见 §6；其中 TD-071 已于 2026-12-29 按负责人决定改说法并关闭）；Hotfix B 新增 TD-073（已发布簇分数冻结到重新发布，去向 DR-043）；关闭 TD-048（`/search` 占位页已替换），TD-010 标已完成（SQL+pg_trgm 必走+可降级向量）；无未处置条目 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 默认 4 workers） |
-| 分支 | `main` 最新 `efdb3bc`（PR #47 合并后）；Hotfix B 分支 `hotfix/DR-032-profile-consistency`（实现与自测完成，待开 PR）；Hotfix C 与 M3 收口文档分支都从合并 Hotfix B 后的 `main` 拉新 |
-| 最近 CI | main `efdb3bc`（PR #47 合并后）推送 CI（run 52506767633）success；前序 PR #47 CI（run 52506395730）四 check 全绿（变更范围识别 / 前端门禁 / 后端门禁 / 密钥扫描）、PR #46 → `f24d0d6`（M3 收口工具）、PR #45 → `e2bab46`（DR-034 文档回填） |
+| 分支 | `main` 最新 `efdb3bc`（PR #47 合并后）；Hotfix B 分支 `hotfix/DR-032-profile-consistency`（PR #48，CI 全绿，待负责人合并）；Hotfix C 与 M3 收口文档分支都从合并 Hotfix B 后的 `main` 拉新 |
+| 最近 CI | main `efdb3bc`（PR #47 合并后）推送 CI（run 52506767633）success；**Hotfix B PR #48 CI（run 52511744979）四 check 全绿**（变更范围识别 / 前端门禁 / 后端门禁 / 密钥扫描）；前序 PR #47 CI（run 52506395730）全绿、已合并 |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
@@ -37,16 +37,17 @@
 | Hotfix A 测试 / 门禁 | 后端全量 **369 passed**（新增 `test_correction_guard_units.py` 28 项；`test_public_search.py` 30 → 36 项；`test_public_profile_units.py` 10 项，增覆盖区间边界），关键包分支覆盖率 88%（门槛 85%），ruff / format / mypy 全绿；前端 lint / typecheck 通过；Playwright E2E **31 passed**（新增 `e2e/correction-proxy.spec.ts` 7 项：415 / 403 / 主机名大小写放行 / 非法 UTF-8 400 / 413 含分块发送 / 恰好等于上限 / 同源放行；`search.spec.ts` 增“标记与接口一致”断言）；真容器验证：伪造来源、纯文本、超大请求体、非法 UTF-8 均被代理在本地拒绝且不消耗内部计数，真实 Redis 里全站计数键带 1 小时倒计时 |
 | Hotfix A 独立审查 | 独立子 Agent 审查：第 1 轮 0 Blocker / 2 Major / 14 Minor → 全部修复或登记；第 2 轮 0 Blocker / 0 Major / 10 Minor，结论“可合并”→ 8 条修复、2 条登记（TD-071 已按负责人 2026-12-29 决定改说法并关闭；TD-072 待 M3 收口）；第 3 轮（只看增量）0 Blocker / 0 Major / 5 Minor，结论“可合并”→ 5 条已修；首轮 CI 密钥扫描误报 2 处（测试夹具幂等键）→ 新增 `.gitleaks.toml` 精确白名单（不按目录放行）后 CI 全绿；明细见 `docs/review-log.md` |
 | PR / CI（Hotfix A） | PR #47（7 个提交：防刷 / 横幅 / 代理 / 文档 / 密钥扫描白名单 / 回填 / 文案定稿）已由负责人授权实现者 squash 合并 → `efdb3bc`；main 推送 CI（run 52506767633）success |
-| Hotfix B（进行中） | 替代品流向与横向对照排除已停用、样本不足的产品并逐行标注；指标任务只改写草稿簇、不再改写已发布簇（D17-P3 / P4）。分支 `hotfix/DR-032-profile-consistency`，实现与自测完成，待开 PR；详见 §1.15 |
+| Hotfix B（进行中） | 替代品流向与横向对照排除已停用、样本不足的产品并逐行标注；指标任务只改写草稿簇、不再改写已发布簇（D17-P3 / P4）。分支 `hotfix/DR-032-profile-consistency` → **PR #48，CI 全绿，待负责人合并**；详见 §1.15 |
 | Hotfix C（待做） | 数据库连接池可配置、等向量时释放连接、参考表进程内缓存、搜索日志后台写、API 多进程、档案/需求卡/搜索页可配置页面缓存，修完重跑 k6（D17-P5）；从合并 Hotfix B 后的 `main` 拉新分支 |
 
-### 1.15 Hotfix B 做到哪了（2026-12-29，分支 `hotfix/DR-032-profile-consistency`，待开 PR）
+### 1.15 Hotfix B 做到哪了（2026-12-29，已开 PR #48，CI 全绿，待负责人合并）
 
 | 项 | 结果 |
 | --- | --- |
 | 范围（D17-P3 / P4） | **P3 替代品流向与横向对照**：替代候选只从在架且样本充足的同品类产品里选（停用、覆盖不足、快照样本不足一律排除）；横向对照表保留全部同品类产品，逐行标注不可比原因并排序——在架且样本充足（缺口分降序）→ 在架但样本不足（`sample_label="样本区间不足"`）→ 已停用（`is_active=false`、`inactive_label="已停用"`，排最后）；前端对照表“样本状态”列优先展示停用原因。**P4 指标任务只改写草稿簇**：`compute_metrics` 只重算并写回 `status='draft'` 的簇、只为草稿簇写簇级快照；已发布簇的数字发布时冻结（`cluster` 列 + `cluster_version`），首页列表与需求卡读同一份冻结数字；`scripts/recheck_metrics.sql` 的簇级复算只看草稿簇（D17-P4） |
 | 测试 / 门禁 | 后端全量 **375 passed**（新增 6 项：替代候选排除停用/样本不足、候选全排除返空、对照表停用标注与排序、无品类停用产品回退行、已发布簇哨兵列不被改写与分档/最高分只统计草稿簇、复算 SQL 排除已发布簇），关键包分支覆盖率 88%（门槛 85%），ruff / format / mypy 全绿；前端 lint / typecheck 通过；Playwright E2E **31 passed**（`profile.spec.ts` 增“对照表逐行标注与接口一致”断言）；独立审查 0 Blocker / 0 Major / 9 Minor（全部修复，见 `docs/review-log.md`“Hotfix B 独立审查”）；未在浏览器实测“已停用（不参与排序）”UI 分支（dev 无停用产品，只有接口测试与代码审查兜底） |
 | 新增技术债 | TD-073：已发布簇的分数冻结到下次重新发布（重新发布能力归 DR-043） |
+| PR / CI | PR #48（3 个提交：`27cbaad` 资料页 / `cb52e05` 指标 / `43e8e7e` 文档）；CI run 52511744979 四 check 全绿；待负责人合并 |
 
 ### 1.12 DR-033 做到哪了（2026-12-26，已合并 PR #41）
 

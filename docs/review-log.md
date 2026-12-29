@@ -225,6 +225,7 @@
   9. 每日任务两次加载簇表 → 移除 `fetch_active_clusters` / `ACTIVE_CLUSTER_STATUSES`，改用 `count_published_clusters` 计数查询（与 `count_archived_clusters` 同构）。
 - **未在浏览器实测的分支（如实）**：dev 库 50 款产品全部在架，“已停用（不参与排序）”的 UI 分支只有后端接口测试与代码审查兜底，Playwright 未在真实数据上触发；E2E 的逐行标注断言在 dev 数据上验证的是“样本充足 / 样本区间不足”两个分支。
 - **修复后**：按 AGENTS 8.3.7“只有 Minor 可修复后随汇报说明”，未再起独立复审轮次；修复内容为单行缺陷修复 + 文档/测试加强 + 查询简化，均由实现者自审并在完成汇报中列明。
+- **PR / CI**：PR #48（`hotfix/DR-032-profile-consistency`，3 个提交：`27cbaad` 资料页 / `cb52e05` 指标 / `43e8e7e` 文档）四 check 全绿（run 52511744979：变更范围识别 / 前端门禁 / 后端门禁 / 密钥扫描）；待负责人合并。
 
 ## 特别约定
 
