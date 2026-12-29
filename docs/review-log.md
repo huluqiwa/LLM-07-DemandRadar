@@ -251,7 +251,8 @@
   - **R7** 文档与测试数未对齐、staged 与工作树不一致：最终全量测试数以 `pytest -q` 输出为准统一（Hotfix C 新增 15 项 → 390 passed；其中 `test_public_search.py` 新增 12 项、`test_config.py` 新增 3 项），提交前统一重新 `git add` 全部文档并核对；`review-log` 引用的证据文件改为实际入库的 `benchmarks/k6-m3-final-checks.txt` 与 `benchmarks/k6-m3-rerun.tsv`。
   - **R8** design/简报旧句未标注 Hotfix C 修订：`design.md` ADR-12/13 与 §4.6/§4.7 旧状态段、`DR-032`/`DR-033` 简报旧句补“Hotfix C 已修订”指针；`DR-034` 附记补 TD-076 归属说明。
 - **复审后最终验证（实现者执行，2026-12-30）**：后端全量 `pytest -q` **390 passed**、关键包分支覆盖率 **89%**、ruff/format/mypy 通过；前端 lint/typecheck/`test:cache`（10 项）/build 通过；Playwright E2E **31 passed**（最终镜像）；最终构建五场景 200 VU × 5 分钟 P95 89/196/193/433/73 ms、错误率 0%，200 VU × 30s 带响应体内容断言全部通过，14 个阶段前后端错误日志 0 命中（`benchmarks/k6-m3.md §7`、`benchmarks/k6-m3-final-checks.txt`、`benchmarks/k6-m3-rerun.tsv`）；`docker compose config --quiet` 通过；测试/压测数据已清理（`search_log` 271 行基线、`feedback` e2e 0 行、Redis 总闸键已清）。
-- **未验证/如实记录**：复审者（独立子 Agent）只跑了 `pytest --collect-only`、`npm run test:cache` 与针对新文件的 ESLint，未复跑全量测试/构建/E2E；**Node 22 CI 首次执行 `test:cache` 需在 PR CI 验证**（本机 Node 24.11 验证通过，`.nvmrc` 为 22 且 GitHub Actions 取最新 22.x，依赖 Node ≥22.18 原生类型剥离）；F4 压测报告在复审后由实现者回填，复审轮次内未复核数字。
+- **PR / CI**：PR #49（`hotfix/D17-performance`，5 个提交：后端 / 前端 / 部署配置 / 压测证据 / 文档）四 check 全绿（run 52610410235：变更范围识别 / 前端门禁含 `test:cache` / 后端门禁 / 密钥扫描）；待负责人授权合并。
+- **未验证/如实记录**：复审者（独立子 Agent）只跑了 `pytest --collect-only`、`npm run test:cache` 与针对新文件的 ESLint，未复跑全量测试/构建/E2E；**Node 22 上 `test:cache` 已在 PR #49 CI 的前端门禁中通过**（本机 Node 24.11 验证通过，`.nvmrc` 为 22 且 GitHub Actions 取最新 22.x，依赖 Node ≥22.18 原生类型剥离）；F4 压测报告在复审后由实现者回填，复审轮次内未复核数字；CI 只覆盖 lint/typecheck/test:cache/build 与后端全量，不包含 k6/E2E（E2E 与 k6 由本地最终镜像执行）。
 - **新增技术债**：TD-074 改写、TD-075、TD-076；TD-069 更新（缓存模块已有 node:test 单测）。
 
 ## 特别约定

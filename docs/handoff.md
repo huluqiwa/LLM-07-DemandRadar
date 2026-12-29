@@ -2,16 +2,16 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-30 · M3 收口进行中：Hotfix A（PR #47）与 Hotfix B（PR #48）已合并 main；Hotfix C 完成两轮独立审查（第 2 轮可合并）、最终构建复测与门禁，已原子提交，待 push/PR）
+## 1. 当前状态（2026-12-30 · M3 收口进行中：Hotfix A（PR #47）与 Hotfix B（PR #48）已合并 main；Hotfix C 已提交 **PR #49**，CI 四 check 全绿，待负责人授权合并）
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：**M3 四个功能点已完成并合并 main**——DR-031 榜单首页（PR #35，`b6b6041`）、DR-032 竞品档案页（PR #38，`df225b4`）、DR-033 需求卡页（PR #41，`cb4dbde`）、DR-034 搜索三分支（PR #44，`3fe1b18`）；**M3 收口独立复审发现 5 个问题（1 Blocker / 4 Major / 30 Minor），负责人批准按建议修复，拆为 Hotfix A / B / C（见 §1.14 与 `docs/spec.md` D17）：A、B 已合并，C 已实现并通过五场景 k6 复测（P95 全达标、0 错误），待本地门禁/E2E/独立审查/PR；修完后进入 M3 里程碑收口（层 2，不部署不上线）** |
+| 当前阶段 | 阶段三 层 1：**M3 四个功能点已完成并合并 main**——DR-031 榜单首页（PR #35，`b6b6041`）、DR-032 竞品档案页（PR #38，`df225b4`）、DR-033 需求卡页（PR #41，`cb4dbde`）、DR-034 搜索三分支（PR #44，`3fe1b18`）；**M3 收口独立复审发现 5 个问题（1 Blocker / 4 Major / 30 Minor），负责人批准按建议修复，拆为 Hotfix A / B / C（见 §1.14 与 `docs/spec.md` D17）：A、B 已合并，C 已实现、两轮独立审查通过、最终构建压测/门禁/E2E 全过，**PR #49 CI 全绿待负责人授权合并**；合并后进入 M3 里程碑收口（层 2，不部署不上线）** |
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行（60 评价词 + 29 品类别名，迁移 0003 已应用并 seed）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
 | 技术债 | **76 条**（TD-001~TD-076）：DR-034 新增 TD-059~TD-062；Hotfix A 新增 TD-063~TD-072（TD-071 已关闭、TD-072 去向 M3 收口）；Hotfix B 新增 TD-073；Hotfix C 新增 TD-074（搜索日志进程内缓冲 + 定时落库 + `synchronous_commit=off` 的丢失边界）、TD-075（意图参考表 30s 进程内缓存）、TD-076（参考表重建锁无超时/ reset 仅测试），TD-068 已完成关闭、TD-069 更新（前端缓存单测已补）；无未处置条目 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 4 workers；api 8 进程；postgres max_connections=200） |
-| 分支 | `main` 最新 `8fc0d3a`（PR #48 合并后）；Hotfix C 分支 `hotfix/D17-performance`（4 个提交：后端 / 前端 / 部署配置 / 文档与压测证据，待 push/PR）；M3 收口文档分支在 Hotfix C 合并后从 `main` 拉 |
-| 最近 CI | main `8fc0d3a`（PR #48 合并后）推送 CI（run 52567936144）success；PR #47 CI（run 52506395730）与 PR #48 CI（run 52511744979）均四 check 全绿；Hotfix C 尚未 push/开 PR（CI 待开 PR 后触发） |
+| 分支 | `main` 最新 `8fc0d3a`（PR #48 合并后）；Hotfix C 分支 `hotfix/D17-performance`（**PR #49**，5 个提交：后端 / 前端 / 部署配置 / 压测证据 / 文档；CI 全绿待合并）；M3 收口文档分支在 Hotfix C 合并后从 `main` 拉 |
+| 最近 CI | **Hotfix C PR #49 CI（run 52610410235）四 check 全绿**（变更范围识别 / 前端门禁含 `test:cache` / 后端门禁 / 密钥扫描）；main 最新 `8fc0d3a`（PR #48 合并后）推送 CI（run 52567936144）success；PR #47 CI（run 52506395730）与 PR #48 CI（run 52511744979）均四 check 全绿；Hotfix C 合并后需确认 main 推送 CI |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
@@ -38,7 +38,7 @@
 | Hotfix A 独立审查 | 独立子 Agent 审查：第 1 轮 0 Blocker / 2 Major / 14 Minor → 全部修复或登记；第 2 轮 0 Blocker / 0 Major / 10 Minor，结论“可合并”→ 8 条修复、2 条登记（TD-071 已按负责人 2026-12-29 决定改说法并关闭；TD-072 待 M3 收口）；第 3 轮（只看增量）0 Blocker / 0 Major / 5 Minor，结论“可合并”→ 5 条已修；首轮 CI 密钥扫描误报 2 处（测试夹具幂等键）→ 新增 `.gitleaks.toml` 精确白名单（不按目录放行）后 CI 全绿；明细见 `docs/review-log.md` |
 | PR / CI（Hotfix A） | PR #47（7 个提交：防刷 / 横幅 / 代理 / 文档 / 密钥扫描白名单 / 回填 / 文案定稿）已由负责人授权实现者 squash 合并 → `efdb3bc`；main 推送 CI（run 52506767633）success |
 | Hotfix B（已合并） | 替代品流向与横向对照排除已停用、样本不足的产品并逐行标注；指标任务只改写草稿簇（D17-P3 / P4）。分支 `hotfix/DR-032-profile-consistency` → **PR #48 已由负责人授权合并（squash `8fc0d3a`）**，main 推送 CI（run 52567936144）success；详见 §1.15 |
-| Hotfix C（两轮审查通过，最终复测完成，已提交待 PR） | 数据库连接池可配置并校验、等待向量前释放连接、参考表进程内缓存 30s 单飞、搜索日志后台批量写 + lifespan 定时落库、API 8 进程、档案/需求卡页面 HTML 缓存 300s（含降级判定）、元数据缓存 30s、搜索页结果缓存 30s；第 1 轮 5 Major / 4 Minor、第 2 轮 0 Blocker / 0 Major / 8 Minor 均已修复；详见 §1.16；分支 `hotfix/D17-performance` |
+| Hotfix C（两轮审查通过，**PR #49 CI 全绿待合并**） | 数据库连接池可配置并校验、等待向量前释放连接、参考表进程内缓存 30s 单飞、搜索日志后台批量写 + lifespan 定时落库、API 8 进程、档案/需求卡页面 HTML 缓存 300s（含降级判定）、元数据缓存 30s、搜索页结果缓存 30s；第 1 轮 5 Major / 4 Minor、第 2 轮 0 Blocker / 0 Major / 8 Minor 均已修复；详见 §1.16；分支 `hotfix/D17-performance` → PR #49（run 52610410235 全绿） |
 
 ### 1.15 Hotfix B 做到哪了（2026-12-29，已合并 PR #48）
 
@@ -49,7 +49,7 @@
 | 新增技术债 | TD-073：已发布簇的分数冻结到下次重新发布（重新发布能力归 DR-043） |
 | PR / CI | PR #48（3 个提交：`27cbaad` 资料页 / `cb52e05` 指标 / `43e8e7e` 文档）；CI run 52511744979 四 check 全绿；已由负责人授权 squash 合并 → `8fc0d3a`，main 推送 CI（run 52567936144）success |
 
-### 1.16 Hotfix C 做到哪了（2026-12-30，两轮审查通过，最终复测完成，已提交待 PR）
+### 1.16 Hotfix C 做到哪了（2026-12-30，两轮审查通过，PR #49 CI 全绿，待负责人授权合并）
 
 | 项 | 结果 |
 | --- | --- |
@@ -59,7 +59,7 @@
 | 压测复测 | 最终构建（复审 R1–R5 修复后）200 VU × 5 分钟：首页 P95 **89ms**、档案页 **196ms**、需求卡页 **193ms**、搜索页 **433ms**、搜索 API **73ms**（verify 110 / explore 51 / fallback 49ms），五场景错误率 **0%**；低并发带响应体冒烟五场景 64/64 checks；200 VU × 30s 带响应体内容断言首页/档案/需求卡/搜索页 checks 全部通过（无降级页）；14 个阶段前后端错误日志计数全为 0（`benchmarks/k6-m3.md §7`、`benchmarks/k6-m3-final-checks.txt`、`benchmarks/k6-m3-rerun.tsv`） |
 | 新增技术债 | TD-074（日志缓冲 + 定时落库 + `synchronous_commit=off` 的丢失边界与计数）、TD-075（参考表 30s 每进程缓存）、TD-076（参考表锁无超时 / reset 仅测试）；TD-068 已完成；TD-069 更新（缓存单测已补） |
 | 清理 | 压测/E2E 写出的测试行与 Redis 纠错总闸键每次跑后清理（`search_log` 基线 271 行、`feedback` `e2e-` 0 行） |
-| 待办 | push 功能分支 `hotfix/D17-performance` → 开 PR（附两轮审查摘要）→ 跟踪 CI → 请负责人授权合并 → 合并后回填 D17 P5、review-log、handoff 与 main CI |
+| 待办 | PR #49 已开、CI 全绿（run 52610410235），**等负责人授权合并**（实现者未获合并授权）；合并后回填 D17 P5、review-log、handoff 与 main 推送 CI 结果 |
 
 ### 1.12 DR-033 做到哪了（2026-12-26，已合并 PR #41）
 
