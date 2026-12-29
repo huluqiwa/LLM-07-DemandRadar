@@ -15,6 +15,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-demandradar}
       POSTGRES_DB: ${POSTGRES_DB:-demand_radar}
       TZ: ${TZ:-Asia/Shanghai}
+    # 多进程 API + worker/scheduler 各自有连接池，默认 100 个连接不够用（Hotfix C）
+    command: ["postgres", "-c", "max_connections=${POSTGRES_MAX_CONNECTIONS:-200}"]
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
     volumes:
@@ -85,11 +87,14 @@ services:
     env_file: .env
     environment:
       APP_ENV: ${APP_ENV:-dev}
+      API_WORKERS: ${API_WORKERS:-8}
     volumes:
       - ./config:/config:ro
       - ./prompts:/prompts:ro
       - ./logs:/app/logs
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    # 多进程 uvicorn：搜索场景单进程只能吃满一个核（GIL），200 并发下排队超时（Hotfix C）；
+    # 默认 8 个进程（连接池总连接数 = API_WORKERS × (DB_POOL_SIZE + DB_MAX_OVERFLOW)）
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${API_WORKERS:-8}"]
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
     depends_on:
@@ -167,6 +172,18 @@ services:
       # 服务端渲染必须走容器内网地址，否则容器里访问 127.0.0.1 会打到自己
       API_INTERNAL_BASE: ${API_INTERNAL_BASE:-http://api:8000}
       HOME_HTML_CACHE_TTL_MS: ${HOME_HTML_CACHE_TTL_MS:-300000}
+      # 档案页 / 需求卡页面级 HTML 缓存、搜索页接口结果缓存（毫秒；0 关闭）
+      PROFILE_HTML_CACHE_TTL_MS: ${PROFILE_HTML_CACHE_TTL_MS:-300000}
+      CLUSTER_HTML_CACHE_TTL_MS: ${CLUSTER_HTML_CACHE_TTL_MS:-300000}
+      # 需求卡页 generateMetadata 的接口结果缓存（毫秒，默认 30000；0 关闭）
+      CLUSTER_META_CACHE_TTL_MS: ${CLUSTER_META_CACHE_TTL_MS:-30000}
+      # 页面 HTML 缓存条数上限与降级页缓存时长（毫秒）；SSR 数据缓存条数上限
+      PAGE_HTML_CACHE_MAX_ENTRIES: ${PAGE_HTML_CACHE_MAX_ENTRIES:-64}
+      PAGE_HTML_CACHE_DEGRADED_TTL_MS: ${PAGE_HTML_CACHE_DEGRADED_TTL_MS:-5000}
+      SSR_DATA_CACHE_MAX_ENTRIES: ${SSR_DATA_CACHE_MAX_ENTRIES:-256}
+      SEARCH_RESULT_CACHE_TTL_MS: ${SEARCH_RESULT_CACHE_TTL_MS:-30000}
+      # 前端服务端渲染调内部 API 的超时（毫秒）
+      API_FETCH_TIMEOUT_MS: ${API_FETCH_TIMEOUT_MS:-3000}
       FRONTEND_WORKERS: ${FRONTEND_WORKERS:-4}
       # 纠错代理的单次请求体上限（字节）
       CORRECTION_MAX_BODY_BYTES: ${CORRECTION_MAX_BODY_BYTES:-2048}
