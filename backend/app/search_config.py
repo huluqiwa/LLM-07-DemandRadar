@@ -56,6 +56,16 @@ class SearchConfig(BaseModel):
     previous_days: int = Field(ge=1, le=60)
     theme_change_limit: int = Field(ge=1, le=50)
 
+    # 参考表（产品/品类/意图词/主题 + 数据截止日）的进程内缓存秒数；0 表示不缓存
+    reference_cache_ttl_seconds: float = Field(ge=0, le=3600)
+
+    # 搜索日志后台批量落库（Hotfix C）：每批最多条数、定时/间隔刷新秒数、进程内缓冲上限、
+    # 定时任务每次最多连续写的批数
+    search_log_flush_batch: int = Field(ge=1, le=10_000)
+    search_log_flush_interval_seconds: float = Field(gt=0, le=60)
+    search_log_max_buffer: int = Field(ge=1, le=1_000_000)
+    search_log_flush_max_batches_per_tick: int = Field(ge=1, le=100)
+
     # 游客纠错防刷：两级计数闸（全站总闸始终生效；按客户端闸默认关闭）
     correction_global_limit: int = Field(ge=1, le=100_000)
     correction_global_window_seconds: int = Field(ge=1, le=604_800)

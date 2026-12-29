@@ -354,6 +354,7 @@ def test_search_config_loads_expected_defaults() -> None:
     assert cfg.min_score == 0.55
     assert cfg.embedding_timeout_ms == 500
     assert cfg.tie_priority == ["product", "verify_hypothesis", "explore"]
+    assert cfg.reference_cache_ttl_seconds == 30
 
 
 def test_search_config_rejects_bad_tie_priority() -> None:

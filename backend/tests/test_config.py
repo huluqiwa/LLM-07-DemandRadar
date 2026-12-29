@@ -57,3 +57,64 @@ def test_settings_loaded_when_complete() -> None:
     assert settings.access_token_minutes == 120
     assert settings.refresh_token_days == 7
     assert settings.cookie_secure is False
+
+
+def test_db_pool_settings_defaults_and_engine_uses_them() -> None:
+    """连接池大小、溢出与等待超时来自配置（默认 8 / 8 / 5 秒），并在创建引擎时生效。"""
+    from app import config as config_module
+    from app import db as db_module
+
+    config_module.get_settings.cache_clear()
+    settings = config_module.get_settings()
+    assert settings.db_pool_size == 8
+    assert settings.db_max_overflow == 8
+    assert settings.db_pool_timeout_seconds == 5.0
+
+    db_module.reset_engine()
+    engine = db_module.get_engine()
+    try:
+        assert engine.pool.size() == 8  # type: ignore[attr-defined]
+        assert engine.pool._max_overflow == 8  # noqa: SLF001
+        assert engine.pool._timeout == 5.0  # noqa: SLF001
+    finally:
+        db_module.reset_engine()
+
+
+def test_db_pool_settings_override_via_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """连接池参数可由环境变量覆盖（DB_POOL_SIZE / DB_MAX_OVERFLOW / DB_POOL_TIMEOUT_SECONDS）。"""
+    from app import config as config_module
+
+    monkeypatch.setenv("DB_POOL_SIZE", "12")
+    monkeypatch.setenv("DB_MAX_OVERFLOW", "4")
+    monkeypatch.setenv("DB_POOL_TIMEOUT_SECONDS", "2.5")
+    config_module.get_settings.cache_clear()
+    try:
+        settings = config_module.get_settings()
+        assert settings.db_pool_size == 12
+        assert settings.db_max_overflow == 4
+        assert settings.db_pool_timeout_seconds == 2.5
+    finally:
+        config_module.get_settings.cache_clear()
+
+
+def test_db_pool_settings_reject_invalid_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    """连接池参数越界（0 / 负数 / 过小超时）在读取配置时就报错，不带病启动。"""
+    from pydantic import ValidationError
+
+    from app import config as config_module
+
+    bad_cases = [
+        ("DB_POOL_SIZE", "0"),
+        ("DB_POOL_SIZE", "65"),
+        ("DB_MAX_OVERFLOW", "-1"),
+        ("DB_POOL_TIMEOUT_SECONDS", "0"),
+    ]
+    for key, value in bad_cases:
+        monkeypatch.setenv(key, value)
+        config_module.get_settings.cache_clear()
+        try:
+            with pytest.raises(ValidationError):
+                config_module.get_settings()
+        finally:
+            config_module.get_settings.cache_clear()
+            monkeypatch.delenv(key, raising=False)

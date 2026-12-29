@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
@@ -17,10 +19,33 @@ from app.config import get_settings
 from app.routers import public as public_router
 from app.search_config import get_search_config
 from app.search_templates import get_conclusion_templates
+from app.services import public_search as search_service
 
 logger = logging.getLogger("demand_radar")
 
-app = FastAPI(title="需求雷达 Demand Radar", version="0.1.0", docs_url="/api/docs")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """启动搜索日志定时落库任务；停机时取消任务并把缓冲里剩余的日志写完（尽力而为）。"""
+    flush_task = asyncio.create_task(search_service.search_log_flush_loop())
+    try:
+        yield
+    finally:
+        flush_task.cancel()
+        try:
+            with suppress(asyncio.CancelledError):
+                await flush_task
+        except Exception as exc:  # noqa: BLE001 - 后台任务异常不阻断停机
+            logger.warning("search log flush loop exited with error: %s", type(exc).__name__)
+        try:
+            await search_service.flush_search_log_buffer()
+        except Exception as exc:  # noqa: BLE001 - 停机收尾不阻断退出
+            logger.warning("flush search log buffer on shutdown failed: %s", type(exc).__name__)
+
+
+app = FastAPI(
+    title="需求雷达 Demand Radar", version="0.1.0", docs_url="/api/docs", lifespan=_lifespan
+)
 app.include_router(public_router.router, prefix="/api")
 
 

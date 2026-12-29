@@ -14,15 +14,18 @@ import hashlib
 import hmac
 import logging
 import math
+import time
 import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.db import get_session_factory
 from app.embedding import DIMENSION, Embedder, EmbeddingClient
 from app.models.users import Feedback
 from app.rate_limit import window_allows
@@ -154,22 +157,56 @@ def _validate_query(raw_query: str, cfg: SearchConfig) -> str:
     return normalized
 
 
-async def _load_intent_inputs(
-    session: AsyncSession,
-) -> tuple[
-    list[ProductKey],
-    list[CategoryCandidate],
-    list[EvaluativeTerm],
-    list[ThemeKeyword],
-    dict[int, str],
-    dict[int, repo.CategoryRow],
-    dict[int, repo.ThemeKeyRow],
-]:
-    """读取产品、品类、词表与主题，组成意图打分所需结构。"""
+@dataclass(frozen=True, slots=True)
+class _ReferenceInputs:
+    """意图打分与分支聚合需要的参考表快照（产品/品类/意图词/主题 + 数据截止日）。"""
+
+    product_keys: list[ProductKey]
+    category_candidates: list[CategoryCandidate]
+    evaluative_terms: list[EvaluativeTerm]
+    theme_keywords: list[ThemeKeyword]
+    product_names: dict[int, str]
+    categories_by_id: dict[int, repo.CategoryRow]
+    themes_by_id: dict[int, repo.ThemeKeyRow]
+    cutoff: date | None
+
+
+#: 参考表的进程内缓存：(到期时刻 monotonic 秒, 快照)。每个进程一份，最长延迟 TTL 秒生效。
+_reference_cache: tuple[float, _ReferenceInputs] | None = None
+#: 参考表重建写锁（单飞：过期时同一进程只让一个请求查库重建，其余等它的结果）
+_reference_lock: asyncio.Lock | None = None
+_reference_lock_loop: asyncio.AbstractEventLoop | None = None
+
+
+def reset_reference_cache() -> None:
+    """清空参考表进程内缓存、计时与锁（仅供测试使用，非并发安全，生产不调用）。
+
+    已知边界：单飞重建的等待锁没有超时，持有锁的请求若在数据库查询上长时间挂住，
+    同进程的搜索请求会一起等待（登记 TD-076，去向往期 M4 评估 stale-while-revalidate）。
+    """
+    global _reference_cache, _reference_lock, _reference_lock_loop
+    _reference_cache = None
+    _reference_lock = None
+    _reference_lock_loop = None
+
+
+def _reference_lock_for_loop() -> asyncio.Lock:
+    """取当前事件循环对应的重建锁（不同事件循环的锁不能混用）。"""
+    global _reference_lock, _reference_lock_loop
+    loop = asyncio.get_running_loop()
+    if _reference_lock is None or _reference_lock_loop is not loop:
+        _reference_lock = asyncio.Lock()
+        _reference_lock_loop = loop
+    return _reference_lock
+
+
+async def _load_intent_inputs(session: AsyncSession) -> _ReferenceInputs:
+    """读取产品、品类、词表、主题与数据截止日，组成意图打分所需结构。"""
     product_rows = await repo.list_products_for_matching(session)
     category_rows = await repo.list_categories(session)
     term_rows = await repo.list_enabled_intent_terms(session)
     theme_rows = await repo.list_themes_for_matching(session)
+    cutoff = await get_latest_review_date(session)
 
     categories_by_id = {row.id: row for row in category_rows}
     themes_by_id = {row.id: row for row in theme_rows}
@@ -226,15 +263,45 @@ async def _load_intent_inputs(
             )
         )
 
-    return (
-        product_keys,
-        category_candidates,
-        evaluative_terms,
-        theme_keywords,
-        product_names,
-        categories_by_id,
-        themes_by_id,
+    return _ReferenceInputs(
+        product_keys=product_keys,
+        category_candidates=category_candidates,
+        evaluative_terms=evaluative_terms,
+        theme_keywords=theme_keywords,
+        product_names=product_names,
+        categories_by_id=categories_by_id,
+        themes_by_id=themes_by_id,
+        cutoff=cutoff,
     )
+
+
+async def _reference_inputs(session: AsyncSession, cfg: SearchConfig) -> _ReferenceInputs:
+    """取参考表快照：TTL 内走进程内缓存，过期或 TTL=0 时查库重建。
+
+    重建是单飞的：缓存过期时同一进程里只让一个请求查库，其余并发请求等它的结果，
+    避免 TTL 到期的瞬间几十个请求同时重建造成尖峰。
+
+    参数:
+        session: 数据库会话。
+        cfg: 搜索配置（`reference_cache_ttl_seconds` 为 0 时不缓存）。
+    返回:
+        参考表快照。
+    """
+    global _reference_cache
+    ttl = float(cfg.reference_cache_ttl_seconds)
+    if ttl <= 0:
+        return await _load_intent_inputs(session)
+    cached = _reference_cache
+    if cached is not None and time.monotonic() < cached[0]:
+        return cached[1]
+    async with _reference_lock_for_loop():
+        # 拿到锁后复查：等锁期间别的请求可能已经把缓存重建好了
+        cached = _reference_cache
+        if cached is not None and time.monotonic() < cached[0]:
+            return cached[1]
+        loaded = await _load_intent_inputs(session)
+        _reference_cache = (time.monotonic() + ttl, loaded)
+        return loaded
 
 
 async def _vector_recall(
@@ -248,6 +315,12 @@ async def _vector_recall(
     if embedder is None:
         return []
     timeout_seconds = cfg.embedding_timeout_ms / 1000.0
+    # 等待嵌入服务（最长 500ms）期间不得占着数据库连接：先结束当前只读事务把连接还给连接池，
+    # 否则 200 并发时连接池会被等待中的请求耗尽（M3 压测暴露）。
+    try:
+        await session.rollback()
+    except Exception as exc:  # noqa: BLE001 - 释放连接失败不影响可降级召回
+        logger.warning("search vector recall release skipped: %s", type(exc).__name__)
     try:
         vectors = await asyncio.wait_for(embedder.embed([query]), timeout=timeout_seconds)
     except Exception as exc:  # noqa: BLE001 - 外部嵌入依赖需降级
@@ -646,7 +719,7 @@ async def _search_explore(
     )
 
 
-def _result_count(response: Any) -> int:
+def count_search_results(response: Any) -> int:
     """按响应类型计算写入搜索日志的结果数。"""
     if isinstance(response, SearchProductResponse):
         return 1
@@ -655,6 +728,10 @@ def _result_count(response: Any) -> int:
     if isinstance(response, SearchExploreResponse):
         return len(response.clusters)
     return 0
+
+
+#: 搜索日志后台写入使用的会话工厂；测试可替换为测试库工厂。
+_log_session_factory = get_session_factory
 
 
 async def _write_search_log(
@@ -672,6 +749,140 @@ async def _write_search_log(
             logger.warning("search_log rollback failed")
 
 
+# 搜索日志后台批量落库（Hotfix C）：这台机器单次提交约 10–40ms，逐条 INSERT+COMMIT
+# 在高并发下会把连接池占满（压测实测等连接 5 秒超时）；改为进程内缓冲，满一批或距上次
+# 落库超过间隔时由当次请求合并写一次，应用启动的后台定时任务按同一间隔把剩余缓冲落库
+# （低流量下不依赖下一次搜索触发）。参数在 config/search.yaml 的 search_log_*，日志允许
+# 极端情况下丢最后一小段（TD-074）。
+_log_buffer: list[tuple[str, str, int]] = []
+_log_last_flush = 0.0
+_log_dropped = 0
+_log_failed = 0
+_log_flush_lock: asyncio.Lock | None = None
+_log_flush_lock_loop: asyncio.AbstractEventLoop | None = None
+
+
+def reset_search_log_buffer() -> None:
+    """清空搜索日志内存缓冲、计时与锁（仅供测试使用，非并发安全，生产不调用）。"""
+    global _log_last_flush, _log_dropped, _log_failed, _log_flush_lock, _log_flush_lock_loop
+    _log_buffer.clear()
+    _log_last_flush = 0.0
+    _log_dropped = 0
+    _log_failed = 0
+    _log_flush_lock = None
+    _log_flush_lock_loop = None
+
+
+def _log_flush_lock_for_loop() -> asyncio.Lock:
+    """取当前事件循环对应的写锁（不同事件循环的锁不能混用）。"""
+    global _log_flush_lock, _log_flush_lock_loop
+    loop = asyncio.get_running_loop()
+    if _log_flush_lock is None or _log_flush_lock_loop is not loop:
+        _log_flush_lock = asyncio.Lock()
+        _log_flush_lock_loop = loop
+    return _log_flush_lock
+
+
+async def _flush_search_log_buffer(*, config: SearchConfig | None = None) -> int:
+    """把缓冲里的搜索日志合成一次事务写库（每批最多 `search_log_flush_batch` 条）。
+
+    独立会话，不占请求连接；失败只记 warning 并计入失败条数（本批丢弃、不重试），
+    不阻断业务。`SET LOCAL synchronous_commit = off` 只作用于本事务（数据库异常重启时
+    最后少量已提交日志的 WAL 可能未落盘，见 TD-074）。
+    停机取消（`CancelledError`）发生在写库中途时，把本批放回缓冲队首后继续抛出，
+    由停机收尾的强制 flush 再写一次（极端情况下可能与已提交批次重复少量日志）。
+    返回本次取出的条数（0 表示没有待写日志）。
+    """
+    global _log_last_flush, _log_failed
+    cfg = config or get_search_config()
+    if not _log_buffer:
+        return 0
+    async with _log_flush_lock_for_loop():
+        if not _log_buffer:
+            return 0
+        batch = _log_buffer[: cfg.search_log_flush_batch]
+        del _log_buffer[: len(batch)]
+        _log_last_flush = time.monotonic()
+        try:
+            async with _log_session_factory()() as session:
+                # 日志允许异步落盘：不等 WAL 同步刷盘，避免慢盘把整批写入拖住
+                await session.execute(text("SET LOCAL synchronous_commit = off"))
+                for query, intent, result_count in batch:
+                    repo.add_search_log(
+                        session, query=query, intent=intent, result_count=result_count
+                    )
+                await session.commit()
+        except asyncio.CancelledError:
+            _log_buffer[:0] = batch
+            raise
+        except Exception as exc:  # noqa: BLE001 - 日志可丢，不阻断业务
+            _log_failed += len(batch)
+            logger.warning(
+                "search_log batch write skipped: count=%d failed_total=%d err=%s",
+                len(batch),
+                _log_failed,
+                type(exc).__name__,
+            )
+        return len(batch)
+
+
+async def flush_search_log_buffer(*, config: SearchConfig | None = None) -> None:
+    """把缓冲里的搜索日志全部落库（停机与测试用；每批最多 `search_log_flush_batch` 条）。"""
+    cfg = config or get_search_config()
+    while await _flush_search_log_buffer(config=cfg) > 0:
+        pass
+
+
+async def search_log_flush_loop(config: SearchConfig | None = None) -> None:
+    """周期性把缓冲里剩余的搜索日志落库（应用启动时作为后台任务运行，停机时取消）。
+
+    解决低流量下“最后一批日志只等下一次搜索才写”的问题：每次间隔检查，有缓冲就连续写
+    若干批（每次最多 `search_log_flush_max_batches_per_tick` 批，每批 ≤ `search_log_flush_batch`
+    条；极端积压分多个间隔清完），不依赖新请求触发。
+    """
+    cfg = config or get_search_config()
+    interval = max(cfg.search_log_flush_interval_seconds, 0.01)
+    while True:
+        await asyncio.sleep(interval)
+        for _ in range(cfg.search_log_flush_max_batches_per_tick):
+            if await _flush_search_log_buffer(config=cfg) == 0:
+                break
+
+
+async def record_search_log(
+    *,
+    query: str,
+    intent: str,
+    result_count: int,
+    config: SearchConfig | None = None,
+) -> None:
+    """后台记录一条搜索日志：先进内存缓冲，满批或超过间隔时合并写库。
+
+    参数:
+        query: 归一化后的查询词（已截断到配置上限）。
+        intent: 意图分支。
+        result_count: 结果数。
+        config: 可选配置覆盖（测试用；默认读 `config/search.yaml`）。
+    """
+    global _log_dropped
+    cfg = config or get_search_config()
+    if len(_log_buffer) >= cfg.search_log_max_buffer:
+        _log_dropped += 1
+        if _log_dropped == 1 or _log_dropped % 1000 == 0:
+            logger.warning("search_log buffer full: dropped_total=%d", _log_dropped)
+        return
+    _log_buffer.append((query, intent, result_count))
+    now = time.monotonic()
+    should_flush = (
+        len(_log_buffer) >= cfg.search_log_flush_batch
+        or now - _log_last_flush >= cfg.search_log_flush_interval_seconds
+    )
+    # 已有请求正在落库时不排队等锁（避免大量后台任务挤在同一把锁上）；
+    # 缓冲留待下一次请求或后台定时任务写入
+    if should_flush and not _log_flush_lock_for_loop().locked():
+        await _flush_search_log_buffer(config=cfg)
+
+
 async def get_public_search(
     session: AsyncSession,
     *,
@@ -679,6 +890,7 @@ async def get_public_search(
     config: SearchConfig | None = None,
     templates: ConclusionTemplates | None = None,
     embedder: Embedder | None = None,
+    write_log: bool = True,
 ) -> SearchProductResponse | SearchVerifyResponse | SearchExploreResponse:
     """执行一次搜索并返回三种响应之一。
 
@@ -688,6 +900,7 @@ async def get_public_search(
         config: 可选配置覆盖（测试用）。
         templates: 可选模板覆盖（测试用）。
         embedder: 查询向量客户端；为 None 时跳过向量补充召回。
+        write_log: 是否在本次调用内同步写搜索日志；路由层传 False 后由后台任务写。
     异常:
         InvalidSearchQueryError: 查询词为空或超过长度上限。
     """
@@ -695,29 +908,20 @@ async def get_public_search(
     tpl = templates or get_conclusion_templates()
     query = _validate_query(raw_query, cfg)
 
-    (
-        product_keys,
-        category_candidates,
-        evaluative_terms,
-        theme_keywords,
-        product_names,
-        categories_by_id,
-        themes_by_id,
-    ) = await _load_intent_inputs(session)
-
+    inputs = await _reference_inputs(session, cfg)
     evaluation = evaluate_intent(
         query,
-        products=product_keys,
-        categories=category_candidates,
-        evaluative_terms=evaluative_terms,
-        themes=theme_keywords,
+        products=inputs.product_keys,
+        categories=inputs.category_candidates,
+        evaluative_terms=inputs.evaluative_terms,
+        themes=inputs.theme_keywords,
         config=cfg,
     )
-    cutoff = await get_latest_review_date(session)
+    cutoff = inputs.cutoff
 
     response: SearchProductResponse | SearchVerifyResponse | SearchExploreResponse
     if evaluation.intent == INTENT_PRODUCT and evaluation.product_id is not None:
-        product_name = product_names.get(evaluation.product_id)
+        product_name = inputs.product_names.get(evaluation.product_id)
         if product_name is None:
             response = await _verify_fallback(
                 session,
@@ -747,7 +951,7 @@ async def get_public_search(
             cutoff=cutoff,
             cfg=cfg,
             templates=tpl,
-            categories_by_id=categories_by_id,
+            categories_by_id=inputs.categories_by_id,
         )
     else:
         response = await _search_verify(
@@ -758,16 +962,17 @@ async def get_public_search(
             cfg=cfg,
             templates=tpl,
             embedder=embedder,
-            themes_by_id=themes_by_id,
-            categories_by_id=categories_by_id,
+            themes_by_id=inputs.themes_by_id,
+            categories_by_id=inputs.categories_by_id,
         )
 
-    await _write_search_log(
-        session,
-        query=query[: cfg.max_query_chars],
-        intent=response.intent,
-        result_count=_result_count(response),
-    )
+    if write_log:
+        await _write_search_log(
+            session,
+            query=query[: cfg.max_query_chars],
+            intent=response.intent,
+            result_count=count_search_results(response),
+        )
     return response
 
 

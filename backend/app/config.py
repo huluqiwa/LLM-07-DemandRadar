@@ -12,6 +12,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 #: 必须存在的键。缺任何一个都不启动。
@@ -61,6 +62,12 @@ class Settings(BaseSettings):
     # 数据存储
     database_url: str = ""
     redis_url: str = ""
+    # 每个进程一份连接池；总连接数约 = API_WORKERS × (pool_size + max_overflow)
+    #   + worker/scheduler 各 (pool_size + max_overflow)，
+    #   须小于 POSTGRES_MAX_CONNECTIONS（默认 200）
+    db_pool_size: int = Field(default=8, ge=1, le=64)
+    db_max_overflow: int = Field(default=8, ge=0, le=64)
+    db_pool_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
 
     # 鉴权
     jwt_secret: str = ""
