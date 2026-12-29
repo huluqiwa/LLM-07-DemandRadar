@@ -63,7 +63,12 @@ ALLOWED_PLACEHOLDERS: dict[str, frozenset[str]] = {
     "recent_theme_changes": frozenset({"recent_days", "items"}),
     "recent_theme_changes_empty": frozenset({"recent_days"}),
     "recent_theme_changes_stale": frozenset({"coverage_end", "recent_days"}),
-    "recent_theme_changes_short_coverage": frozenset({"coverage_end", "coverage_start"}),
+    "recent_theme_changes_short_items": frozenset(
+        {"recent_days", "items", "coverage_start", "coverage_end"}
+    ),
+    "recent_theme_changes_short_empty": frozenset(
+        {"recent_days", "coverage_start", "coverage_end"}
+    ),
     "theme_change_item": frozenset({"theme_name", "recent_count", "previous_count"}),
 }
 

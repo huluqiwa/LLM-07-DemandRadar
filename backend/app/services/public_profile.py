@@ -533,36 +533,53 @@ async def _build_recent_theme_changes(
         )
         for row in rows
     ]
-    if items:
-        parts = [
-            _render_text(
+    parts = [
+        _render_text(
+            templates,
+            "theme_change_item",
+            {
+                "theme_name": item.theme_name,
+                "recent_count": str(item.recent_count),
+                "previous_count": str(item.previous_count),
+            },
+        )
+        for item in items
+    ]
+    joined = "、".join(parts)
+    has_bounds = coverage_start is not None and coverage_end is not None
+    if short and has_bounds:
+        if items:
+            text = _render_text(
                 templates,
-                "theme_change_item",
+                "recent_theme_changes_short_items",
                 {
-                    "theme_name": item.theme_name,
-                    "recent_count": str(item.recent_count),
-                    "previous_count": str(item.previous_count),
+                    "recent_days": str(cfg.recent_days),
+                    "items": joined,
+                    "coverage_start": coverage_start,
+                    "coverage_end": coverage_end,
                 },
             )
-            for item in items
-        ]
+        else:
+            text = _render_text(
+                templates,
+                "recent_theme_changes_short_empty",
+                {
+                    "recent_days": str(cfg.recent_days),
+                    "coverage_start": coverage_start,
+                    "coverage_end": coverage_end,
+                },
+            )
+    elif items:
         text = _render_text(
             templates,
             "recent_theme_changes",
-            {"recent_days": str(cfg.recent_days), "items": "、".join(parts)},
+            {"recent_days": str(cfg.recent_days), "items": joined},
         )
     else:
         text = _render_text(
             templates,
             "recent_theme_changes_empty",
             {"recent_days": str(cfg.recent_days)},
-        )
-    if short:
-        # 直接传日期（可能为 None）：缺边界时模板渲染会失败并回空串，不会写出字面的 None。
-        text += _render_text(
-            templates,
-            "recent_theme_changes_short_coverage",
-            {"coverage_start": coverage_start, "coverage_end": coverage_end},
         )
     return RecentThemeChanges7d(**windows, items=items, text=text, coverage_short=short)
 

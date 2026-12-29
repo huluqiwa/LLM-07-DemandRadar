@@ -810,7 +810,30 @@ async def test_profile_theme_change_flags_short_coverage(
     assert changes["coverage_short"] is True
     assert [item["theme_name"] for item in changes["items"]] == ["收费与会员订阅", "闪退卡顿与耗电"]
     assert "2026-12-12" in changes["text"]
+    assert "2026-12-22" in changes["text"]
     assert "最近 7 天新增主题变化" in changes["text"]
+    assert "天数不足，以上变化仅供参考" in changes["text"]
+    assert "暂无新增" not in changes["text"], "覆盖不足时不得写“暂无新增”"
+
+
+async def test_profile_theme_change_short_without_new_themes(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """覆盖不足且没有新增项时，不说“暂无新增”，改说“覆盖仅 X 至 Y，天数不足，暂无法判断”。"""
+    changes = await _build_recent_theme_changes(
+        session,
+        product_id=seeded["p4"].id,
+        cutoff=CUTOFF,
+        coverage_start=date(2026, 12, 19),
+        coverage_end=CUTOFF,
+    )
+    assert changes.coverage_short is True
+    assert changes.coverage_stale is False
+    assert changes.items == []
+    assert "2026-12-19" in changes.text
+    assert "2026-12-22" in changes.text
+    assert "天数不足，暂无法判断最近 7 天是否有新增主题变化" in changes.text
+    assert "暂无新增" not in changes.text
 
 
 async def test_profile_theme_change_flags_recent_window_gap(
@@ -860,6 +883,7 @@ async def test_profile_theme_change_skips_note_when_boundary_unknown(
     assert changes.coverage_stale is False
     assert "None" not in changes.text
     assert "最近 7 天新增主题变化" in changes.text
+    assert "天数不足" not in changes.text, "边界不全时不写覆盖提示，只留标记"
     assert [item.theme_name for item in changes.items] == ["收费与会员订阅", "闪退卡顿与耗电"]
 
 

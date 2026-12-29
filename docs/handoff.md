@@ -8,7 +8,7 @@
 | --- | --- |
 | 当前阶段 | 阶段三 层 1：**M3 四个功能点已完成并合并 main**——DR-031 榜单首页（PR #35，`b6b6041`）、DR-032 竞品档案页（PR #38，`df225b4`）、DR-033 需求卡页（PR #41，`cb4dbde`）、**DR-034 搜索三分支（PR #44，`3fe1b18`）**；下一步进入 **M3 里程碑收口（层 2，不部署不上线）**；**2026-12-27 收口独立复审发现 5 个问题（1 Blocker / 4 Major / 30 Minor），负责人批准按建议修复，拆为 Hotfix A / B / C（见 §1.14 与 `docs/spec.md` D17）** |
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行（60 评价词 + 29 品类别名，迁移 0003 已应用并 seed）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
-| 技术债 | **72 条**（TD-001~TD-072）：DR-034 新增 TD-059（意图词表后台界面）、TD-060（搜索日志 90 天匿名化）、TD-061（关注按钮仅提示）、TD-062（在线向量补充召回可降级/未缓存/未压测调优）；Hotfix A 新增 TD-063~TD-072（见 §6）；关闭 TD-048（`/search` 占位页已替换），TD-010 标已完成（SQL+pg_trgm 必走+可降级向量）；无未处置条目 |
+| 技术债 | **72 条**（TD-001~TD-072）：DR-034 新增 TD-059（意图词表后台界面）、TD-060（搜索日志 90 天匿名化）、TD-061（关注按钮仅提示）、TD-062（在线向量补充召回可降级/未缓存/未压测调优）；Hotfix A 新增 TD-063~TD-072（见 §6；其中 TD-071 已于 2026-12-29 按负责人决定改说法并关闭）；关闭 TD-048（`/search` 占位页已替换），TD-010 标已完成（SQL+pg_trgm 必走+可降级向量）；无未处置条目 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 默认 4 workers） |
 | 分支 | `main` 最新 `f24d0d6`（PR #46 合并后）；Hotfix A 分支 `hotfix/DR-034-correction-guard`（PR #47，CI 全绿，待负责人合并）；其后的 Hotfix B / C 与 M3 收口文档分支都从合并 Hotfix A 后的 `main` 拉新 |
 | 最近 CI | main `f24d0d6` 推送 CI（run 51989867880）success；前序 PR #45 → `e2bab46`（DR-034 文档回填）、PR #46 → `f24d0d6`（M3 收口工具）；**Hotfix A PR #47 CI（run 52502736618）四 check 全绿**（变更范围识别 / 前端门禁 / 后端门禁 / 密钥扫描） |
@@ -35,8 +35,8 @@
 | 起因 | M3 收口对 PR #35 / #38 / #41 / #44 做独立复审：1 Blocker / 4 Major / 30 Minor，归并为 5 个问题；负责人批准“5 个问题按建议修掉”，拆成 Hotfix A / B / C 三个 PR，逐个走层 1 门禁（TDD + 独立复审 + PR CI）。明细见 `docs/review-log.md`“M3 收口独立复审”，处置决定见 `docs/spec.md` §3.10（D17） |
 | Hotfix A 范围（D17-P1 / P2） | 分支 `hotfix/DR-034-correction-guard`。**纠错防刷**：两级计数闸——全站总闸默认 30 次/小时始终生效；按客户端闸默认关闭（开启前提见 `config/search.yaml` 注释），可信跳数 `correction_trusted_proxy_hops` 决定是否采信 `x-forwarded-for` 及采信哪一跳；幂等键只在 `target_type='search'` 内判重；`product_id` 限 bigint；查询词与幂等键拒绝控制字符、孤立代理项、双向控制符；Next 代理转发前校验来源（403）、内容类型（415）、请求体上限 `CORRECTION_MAX_BODY_BYTES` 默认 2048 字节（413）。**档案横幅**：以评论覆盖区间为前提——数据止于窗口前标记 `coverage_stale`（不写“暂无新增”），窗口未被完整覆盖标记 `coverage_short`（附“仅供参考”，前端显示“样本区间不足”） |
 | Hotfix A 测试 / 门禁 | 后端全量 **369 passed**（新增 `test_correction_guard_units.py` 28 项；`test_public_search.py` 30 → 36 项；`test_public_profile_units.py` 10 项，增覆盖区间边界），关键包分支覆盖率 88%（门槛 85%），ruff / format / mypy 全绿；前端 lint / typecheck 通过；Playwright E2E **31 passed**（新增 `e2e/correction-proxy.spec.ts` 7 项：415 / 403 / 主机名大小写放行 / 非法 UTF-8 400 / 413 含分块发送 / 恰好等于上限 / 同源放行；`search.spec.ts` 增“标记与接口一致”断言）；真容器验证：伪造来源、纯文本、超大请求体、非法 UTF-8 均被代理在本地拒绝且不消耗内部计数，真实 Redis 里全站计数键带 1 小时倒计时 |
-| Hotfix A 独立审查 | 独立子 Agent 审查：第 1 轮 0 Blocker / 2 Major / 14 Minor → 全部修复或登记；第 2 轮 0 Blocker / 0 Major / 10 Minor，结论“可合并”→ 8 条修复、2 条登记（TD-071 / TD-072）；第 3 轮（只看增量）0 Blocker / 0 Major / 5 Minor，结论“可合并”→ 5 条已修；首轮 CI 密钥扫描误报 2 处（测试夹具幂等键）→ 新增 `.gitleaks.toml` 精确白名单（不按目录放行）后 CI 全绿；明细见 `docs/review-log.md` |
-| PR / CI | PR #47（`hotfix/DR-034-correction-guard`，6 个提交：防刷 / 横幅 / 代理 / 文档 / 密钥扫描白名单 / 回填）；CI run 52502736618 四 check 全绿；待负责人合并 |
+| Hotfix A 独立审查 | 独立子 Agent 审查：第 1 轮 0 Blocker / 2 Major / 14 Minor → 全部修复或登记；第 2 轮 0 Blocker / 0 Major / 10 Minor，结论“可合并”→ 8 条修复、2 条登记（TD-071 已按负责人 2026-12-29 决定改说法并关闭；TD-072 待 M3 收口）；第 3 轮（只看增量）0 Blocker / 0 Major / 5 Minor，结论“可合并”→ 5 条已修；首轮 CI 密钥扫描误报 2 处（测试夹具幂等键）→ 新增 `.gitleaks.toml` 精确白名单（不按目录放行）后 CI 全绿；明细见 `docs/review-log.md` |
+| PR / CI | PR #47（`hotfix/DR-034-correction-guard`，7 个提交：防刷 / 横幅 / 代理 / 文档 / 密钥扫描白名单 / 回填 / 文案定稿）；CI 全绿；待负责人合并 |
 | Hotfix B / C（待做） | **Hotfix B**：替代品流向与横向对照排除已下架、样本不足的产品并逐行标注；指标任务不再改写已发布簇（D17-P3 / P4）。**Hotfix C**：数据库连接池可配置、等向量时释放连接、参考表进程内缓存、搜索日志后台写、API 多进程、档案/需求卡/搜索页可配置页面缓存，修完重跑 k6（D17-P5）。两者都从合并 Hotfix A 后的 `main` 拉新分支 |
 
 ### 1.12 DR-033 做到哪了（2026-12-26，已合并 PR #41）
@@ -303,7 +303,7 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 
 ## 6. 未处置技术债
 
-见 `docs/tech-debt.md`，共 **72 条**（TD-001~TD-072）。DR-034 新增 TD-059（意图词表后台增删/试跑界面未做，去向 DR-044/M4）、TD-060（搜索日志 90 天匿名化未实现，去向 M4/层 3 前）、TD-061（“我要关注这类问题”仅提示登录后开放，去向 M4 登录/监控）、TD-062（在线向量召回可降级/未缓存/未单独压测调优，去向 M3 收口）；Hotfix A 新增 TD-063（全站总闸可被单人用满，去向层 3 告警）、TD-064（Redis 故障时防刷放行，去向层 3 告警）、TD-065（按客户端闸默认关闭及开启前提，去向层 3 网关接入）、TD-066（横幅标题写死“7 天”，去向 M4 配置管理）、TD-067（限流哈希复用 `jwt_secret`、计数键前缀写死，去向层 3 安全硬化）、TD-068（`API_FETCH_TIMEOUT_MS` 未透传，去向 Hotfix C）、TD-069（前端无单元测试基建，去向层 3 前评估）、TD-070（代理本地错误体无 `trace_id`，去向层 3 可观测）、TD-071（横幅“暂无…仅供参考”措辞，M3 收口评审时由负责人定稿）、TD-072（pytest-cov 对异步等待之后的代码漏记，去向 M3 收口复测）；TD-048 已完成关闭（`/search` 占位页已替换为搜索三分支页）；TD-010 标已完成（SQL+pg_trgm 必走 + 可降级向量，PR #44）；无未处置条目。
+见 `docs/tech-debt.md`，共 **72 条**（TD-001~TD-072）。DR-034 新增 TD-059（意图词表后台增删/试跑界面未做，去向 DR-044/M4）、TD-060（搜索日志 90 天匿名化未实现，去向 M4/层 3 前）、TD-061（“我要关注这类问题”仅提示登录后开放，去向 M4 登录/监控）、TD-062（在线向量召回可降级/未缓存/未单独压测调优，去向 M3 收口）；Hotfix A 新增 TD-063（全站总闸可被单人用满，去向层 3 告警）、TD-064（Redis 故障时防刷放行，去向层 3 告警）、TD-065（按客户端闸默认关闭及开启前提，去向层 3 网关接入）、TD-066（横幅标题写死“7 天”，去向 M4 配置管理）、TD-067（限流哈希复用 `jwt_secret`、计数键前缀写死，去向层 3 安全硬化）、TD-068（`API_FETCH_TIMEOUT_MS` 未透传，去向 Hotfix C）、TD-069（前端无单元测试基建，去向层 3 前评估）、TD-070（代理本地错误体无 `trace_id`，去向层 3 可观测）、TD-071（横幅措辞：2026-12-29 负责人决定改说法，已改为覆盖不足专用分段并关闭）、TD-072（pytest-cov 对异步等待之后的代码漏记，去向 M3 收口复测）；TD-048 已完成关闭（`/search` 占位页已替换为搜索三分支页）；TD-010 标已完成（SQL+pg_trgm 必走 + 可降级向量，PR #44）；无未处置条目。
 
 ## 7. 下一步
 
