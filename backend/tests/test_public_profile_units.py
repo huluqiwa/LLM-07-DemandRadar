@@ -226,6 +226,7 @@ def _peer(
     negative_count: int,
     sufficient: bool,
     themes: list[dict],
+    is_active: bool = True,
 ) -> PeerProductRow:
     return PeerProductRow(
         id=product_id,
@@ -240,6 +241,7 @@ def _peer(
             "sample_sufficient": sufficient,
             "themes": themes,
         },
+        is_active=is_active,
     )
 
 
@@ -393,8 +395,156 @@ def test_substitutes_picks_same_theme_lower_gap_sorted_asc_and_limited() -> None
         ),
     ]
     substitutes = build_substitutes(
-        current_product_id=1, current_top_theme=current, peers=peers, limit=1
+        current_product_id=1, current_top_theme=current, peers=peers, limit=1, window_days=30
     )
     assert [s.product_id for s in substitutes] == [3]
     assert substitutes[0].theme_id == 1
     assert substitutes[0].gap_score == 5.0
+
+
+def _theme_entry(gap: float) -> list[dict]:
+    return [
+        {
+            "theme_id": 1,
+            "theme_code": "ads_wall",
+            "theme_name": "广告",
+            "cnt_30d": 10,
+            "theme_share": 0.25,
+            "gap_score": gap,
+        }
+    ]
+
+
+def test_substitutes_exclude_inactive_and_insufficient_peers() -> None:
+    """替代候选只从在架且样本充足的产品里选：停用、覆盖不足、快照不足的一律排除。"""
+    current = _theme(1, "ads_wall", "广告", cnt=10, gap=40.0)
+    full = dict(coverage_start=date(2026, 11, 1), coverage_end=date(2026, 12, 22))
+    short = dict(coverage_start=date(2026, 12, 10), coverage_end=date(2026, 12, 22))
+    peers = [
+        _peer(
+            2,
+            **full,
+            evidence_count=100,
+            negative_count=40,
+            sufficient=True,
+            themes=_theme_entry(20.0),
+        ),
+        _peer(
+            3,
+            **full,
+            evidence_count=100,
+            negative_count=40,
+            sufficient=True,
+            themes=_theme_entry(5.0),
+            is_active=False,
+        ),
+        _peer(
+            4,
+            **short,
+            evidence_count=100,
+            negative_count=40,
+            sufficient=True,
+            themes=_theme_entry(1.0),
+        ),
+        _peer(
+            5,
+            **full,
+            evidence_count=100,
+            negative_count=40,
+            sufficient=False,
+            themes=_theme_entry(2.0),
+        ),
+    ]
+    substitutes = build_substitutes(
+        current_product_id=1, current_top_theme=current, peers=peers, limit=5, window_days=30
+    )
+    assert [s.product_id for s in substitutes] == [2]
+
+
+def test_comparison_marks_inactive_rows_and_sorts_them_last() -> None:
+    """横向对照：已停用的行带停用标注并排最后；停用行即使缺口分很高也不排前面。"""
+    full = dict(coverage_start=date(2026, 11, 1), coverage_end=date(2026, 12, 22))
+    peers = [
+        _peer(
+            1,
+            **full,
+            evidence_count=100,
+            negative_count=40,
+            sufficient=True,
+            themes=_theme_entry(10.0),
+        ),
+        _peer(
+            2,
+            **full,
+            evidence_count=100,
+            negative_count=40,
+            sufficient=True,
+            themes=_theme_entry(50.0),
+        ),
+        _peer(
+            3,
+            **full,
+            evidence_count=100,
+            negative_count=40,
+            sufficient=True,
+            themes=_theme_entry(90.0),
+            is_active=False,
+        ),
+        _peer(
+            4,
+            coverage_start=date(2026, 12, 10),
+            coverage_end=date(2026, 12, 22),
+            evidence_count=100,
+            negative_count=40,
+            sufficient=True,
+            themes=_theme_entry(70.0),
+        ),
+    ]
+    rows = build_comparison_rows(peers, current_product_id=1, window_days=30)
+    assert [r.product_id for r in rows] == [2, 1, 4, 3]
+    by_id = {r.product_id: r for r in rows}
+    assert by_id[3].is_active is False
+    assert by_id[3].inactive_label == "已停用"
+    assert all(by_id[i].is_active is True and by_id[i].inactive_label is None for i in (1, 2, 4))
+    # 已停用行仍然保留样本判定结果，前端优先展示停用原因
+    assert by_id[4].sample_sufficient is False and by_id[4].sample_label == "样本区间不足"
+
+
+def test_substitutes_returns_empty_when_all_candidates_excluded() -> None:
+    """候选全被排除（停用 / 覆盖不足 / 快照不足）时返回空列表。"""
+    current = _theme(1, "ads_wall", "广告", cnt=10, gap=40.0)
+    full = dict(coverage_start=date(2026, 11, 1), coverage_end=date(2026, 12, 22))
+    peers = [
+        _peer(
+            2,
+            **full,
+            evidence_count=100,
+            negative_count=40,
+            sufficient=True,
+            themes=_theme_entry(5.0),
+            is_active=False,
+        ),
+        _peer(
+            3,
+            coverage_start=date(2026, 12, 10),
+            coverage_end=date(2026, 12, 22),
+            evidence_count=100,
+            negative_count=40,
+            sufficient=True,
+            themes=_theme_entry(1.0),
+        ),
+        _peer(
+            4,
+            **full,
+            evidence_count=100,
+            negative_count=40,
+            sufficient=False,
+            themes=_theme_entry(2.0),
+        ),
+    ]
+    assert (
+        build_substitutes(
+            current_product_id=1, current_top_theme=current, peers=peers, limit=3, window_days=30
+        )
+        == []
+    )

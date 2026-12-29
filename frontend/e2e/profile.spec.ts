@@ -66,6 +66,21 @@ test.describe("竞品档案页（DR-032）", () => {
       expect(await badge.count(), "样本不足时应显示徽标").toBeGreaterThan(0);
     }
 
+    // 横向对照表逐行标注不可比原因（停用优先，其次样本不足，否则样本充足），顺序与接口一致
+    const comparisonRows = page.locator('[data-testid="comparison-row"]');
+    await expect(comparisonRows).toHaveCount(profile.comparison.length);
+    for (let index = 0; index < profile.comparison.length; index += 1) {
+      const row = profile.comparison[index];
+      const statusCell = comparisonRows.nth(index).locator("td").last();
+      if (row.is_active === false) {
+        await expect(statusCell).toContainText(row.inactive_label ?? "已停用");
+      } else if (row.sample_sufficient) {
+        await expect(statusCell).toContainText("样本充足");
+      } else {
+        await expect(statusCell).toContainText(row.sample_label ?? "样本区间不足");
+      }
+    }
+
     // 直接访问不显示搜索横幅（横幅只对 ?from=search 显示，见搜索用例 GWT-1）
     await expect(page.locator('[data-testid="search-theme-change-banner"]')).toHaveCount(0);
 

@@ -488,6 +488,14 @@ async def test_profile_api_returns_eight_blocks_and_hides_raw_body(
     short_row = payload.comparison[-1]
     assert short_row.sample_sufficient is False
     assert short_row.sample_label == "样本区间不足"
+    # 已停用的产品（peer_short 同时样本不足）逐行标注停用原因，并排在最后
+    assert short_row.is_active is False
+    assert short_row.inactive_label == "已停用"
+    assert all(
+        r.is_active is True and r.inactive_label is None
+        for r in payload.comparison
+        if r.product_id != data["peer_short"].id
+    )
 
     # 红线：不泄露正文/作者/向量/原始评论；下钻/档案接口都不返回 body 字段
     raw_text = resp.text
@@ -585,6 +593,174 @@ async def test_profile_api_only_snapshot_insufficient_reason(
     assert payload.coverage_days == 52
     assert payload.sample_sufficient is False
     assert payload.sample_insufficient_reasons == ["evidence_lt_30"]
+
+
+async def test_profile_substitutes_exclude_inactive_and_insufficient_peers(
+    api: tuple[AsyncClient, FakeRedis], session: AsyncSession
+) -> None:
+    """替代候选只列在架且样本充足的产品；对照表逐行标注不可比原因并排在后面。"""
+    client, _ = api
+    category, themes = await _base_category(session)
+    ads = themes["ads_wall"]
+    full = dict(coverage_start=date(2026, 11, 1), coverage_end=CUTOFF)
+
+    current = await _add_product(
+        session, track_id=21001, name="当前产品", category_id=category.id, **full
+    )
+    good = await _add_product(
+        session, track_id=21002, name="合格候选", category_id=category.id, **full
+    )
+    inactive_low = await _add_product(
+        session,
+        track_id=21003,
+        name="已停用低缺口",
+        category_id=category.id,
+        collect_enabled=False,
+        is_active=False,
+        **full,
+    )
+    active_short = await _add_product(
+        session,
+        track_id=21004,
+        name="覆盖不足低缺口",
+        category_id=category.id,
+        coverage_start=date(2026, 12, 10),
+        coverage_end=CUTOFF,
+    )
+    active_low_sample = await _add_product(
+        session, track_id=21005, name="样本不足低缺口", category_id=category.id, **full
+    )
+
+    await _add_snapshot(
+        session,
+        product_id=current.id,
+        metrics=_metrics(
+            evidence_count=250,
+            negative_count=100,
+            sample_sufficient=True,
+            themes=[
+                _theme_metric(ads.id, "ads_wall", "开屏广告与会员墙", cnt=75, share=0.75, gap=42.22)
+            ],
+        ),
+    )
+    await _add_snapshot(
+        session,
+        product_id=good.id,
+        metrics=_metrics(
+            evidence_count=120,
+            negative_count=100,
+            sample_sufficient=True,
+            themes=[
+                _theme_metric(ads.id, "ads_wall", "开屏广告与会员墙", cnt=30, share=0.30, gap=20.0)
+            ],
+        ),
+    )
+    await _add_snapshot(
+        session,
+        product_id=inactive_low.id,
+        metrics=_metrics(
+            evidence_count=120,
+            negative_count=100,
+            sample_sufficient=True,
+            themes=[
+                _theme_metric(ads.id, "ads_wall", "开屏广告与会员墙", cnt=30, share=0.30, gap=5.0)
+            ],
+        ),
+    )
+    await _add_snapshot(
+        session,
+        product_id=active_short.id,
+        metrics=_metrics(
+            evidence_count=120,
+            negative_count=100,
+            sample_sufficient=True,
+            themes=[
+                _theme_metric(ads.id, "ads_wall", "开屏广告与会员墙", cnt=30, share=0.30, gap=1.0)
+            ],
+        ),
+    )
+    await _add_snapshot(
+        session,
+        product_id=active_low_sample.id,
+        metrics=_metrics(
+            evidence_count=25,
+            negative_count=20,
+            sample_sufficient=False,
+            themes=[
+                _theme_metric(ads.id, "ads_wall", "开屏广告与会员墙", cnt=20, share=1.0, gap=2.0)
+            ],
+        ),
+    )
+
+    resp = await client.get(f"/api/products/{current.id}/profile")
+    assert resp.status_code == 200
+    payload = ProductProfileResponse.model_validate(resp.json())
+
+    # 替代候选只有在架且样本充足、缺口更低的“合格候选”
+    assert [s.product_id for s in payload.substitutes] == [good.id]
+    assert payload.substitutes[0].gap_score == 20.0
+
+    # 对照表：在架且充足（缺口降序）→ 在架但样本不足（按 id）→ 已停用（最后）
+    assert [r.product_id for r in payload.comparison] == [
+        current.id,
+        good.id,
+        active_short.id,
+        active_low_sample.id,
+        inactive_low.id,
+    ]
+    by_id = {r.product_id: r for r in payload.comparison}
+    assert by_id[active_short.id].is_active is True
+    assert by_id[active_short.id].sample_label == "样本区间不足"
+    assert by_id[active_low_sample.id].sample_label == "样本区间不足"
+    assert by_id[inactive_low.id].is_active is False
+    assert by_id[inactive_low.id].inactive_label == "已停用"
+    assert by_id[good.id].is_active is True and by_id[good.id].inactive_label is None
+
+
+async def test_profile_inactive_product_without_category_marks_its_own_row(
+    api: tuple[AsyncClient, FakeRedis], session: AsyncSession
+) -> None:
+    """无品类且已停用的产品：档案仍返回自己的对照行，并标注“已停用”（回退路径也要带停用标记）。"""
+    client, _ = api
+    _, themes = await _base_category(session)
+    product = await _add_product(
+        session,
+        track_id=21006,
+        name="无品类停用产品",
+        category_id=None,
+        coverage_start=date(2026, 11, 1),
+        coverage_end=CUTOFF,
+        collect_enabled=False,
+        is_active=False,
+    )
+    await _add_snapshot(
+        session,
+        product_id=product.id,
+        metrics=_metrics(
+            evidence_count=50,
+            negative_count=10,
+            sample_sufficient=True,
+            themes=[
+                _theme_metric(
+                    themes["ads_wall"].id,
+                    "ads_wall",
+                    "开屏广告与会员墙",
+                    cnt=10,
+                    share=1.0,
+                    gap=12.0,
+                )
+            ],
+        ),
+    )
+    resp = await client.get(f"/api/products/{product.id}/profile")
+    assert resp.status_code == 200
+    payload = ProductProfileResponse.model_validate(resp.json())
+    assert payload.substitutes == []
+    assert len(payload.comparison) == 1
+    row = payload.comparison[0]
+    assert row.product_id == product.id and row.is_current is True
+    assert row.is_active is False
+    assert row.inactive_label == "已停用"
 
 
 async def test_profile_api_no_snapshot_still_200_with_minimal_scope(

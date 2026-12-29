@@ -98,6 +98,9 @@ export interface ComparisonRow {
   coverage_end: string | null;
   sample_sufficient: boolean;
   sample_label: string | null;
+  /** 产品是否在架；已停用的产品不作替代候选，对照表逐行标注“已停用”。 */
+  is_active?: boolean;
+  inactive_label?: string | null;
 }
 
 export interface ThemeChangeItem {
