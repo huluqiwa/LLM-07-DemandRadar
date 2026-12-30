@@ -14,10 +14,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-import bcrypt
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth_config import get_auth_config
+from app.auth_tokens import hash_password, normalize_email, password_shape_error
 from app.config import Settings, get_settings
 from app.models.catalog import Evidence
 from app.models.tasks import TaskRun
@@ -27,8 +28,6 @@ from app.pipeline.cluster_config import ClusterConfig, get_cluster_config
 
 TASK_COUNTER_EVIDENCE = "cluster_counter_evidence"
 SOURCE_MANUAL_CLI = "manual_cli"
-BCRYPT_ROUNDS = 12
-BCRYPT_MAX_PASSWORD_BYTES = 72
 
 
 class ClusterReviewError(ValueError):
@@ -161,17 +160,21 @@ async def resolve_operator_admin(
     *,
     settings: Settings | None = None,
 ) -> AppUser:
-    """解析操作人管理员；库中无同邮箱用户时按 `.env` 创建一次（bcrypt cost 12）。
+    """解析操作人管理员；库中无同邮箱用户时按 `.env` 创建一次（bcrypt cost 取 auth.yaml）。
+
+    邮箱按 DR-041 规则归一化（去空白 + 小写 + 格式校验），查询按大小写不敏感匹配，
+    兼容历史已存在的大小写混合行；密码形态使用 `config/auth.yaml` 的规则与 bcrypt cost。
 
     异常:
-        OperatorConfigError: 缺少 `ADMIN_EMAIL` / `ADMIN_INIT_PASSWORD`，或初始凭据超长。
-        ClusterReviewError: 同邮箱用户存在但非启用状态的管理员（不自动提权）。
+        OperatorConfigError: 缺少 `ADMIN_EMAIL` / `ADMIN_INIT_PASSWORD`、邮箱格式不合法，
+            或初始密码不符合密码规则（不回显密码值）。
+        ClusterReviewError: 同邮箱用户存在但非启用状态的管理员（不自动提权/启用）。
     """
     cfg = settings or get_settings()
-    email = (cfg.admin_email or "").strip()
+    raw_email = (cfg.admin_email or "").strip()
     password = cfg.admin_init_password or ""
     missing: list[str] = []
-    if not email:
+    if not raw_email:
         missing.append("ADMIN_EMAIL")
     if not password:
         missing.append("ADMIN_INIT_PASSWORD")
@@ -179,25 +182,37 @@ async def resolve_operator_admin(
         raise OperatorConfigError(
             "缺少管理员引导所需配置: " + ", ".join(missing) + "（请在项目根目录 .env 中补齐）"
         )
+    try:
+        email = normalize_email(raw_email)
+    except ValueError:
+        raise OperatorConfigError("ADMIN_EMAIL 格式不合法（请在项目根目录 .env 中检查）") from None
+    auth_cfg = get_auth_config()
+    shape_error = password_shape_error(
+        password,
+        min_length=auth_cfg.password_min_length,
+        max_bytes=auth_cfg.password_max_bytes,
+    )
+    if shape_error is not None:
+        raise OperatorConfigError(f"ADMIN_INIT_PASSWORD 不合法：{shape_error}")
 
     existing = (
-        await session.execute(select(AppUser).where(AppUser.email == email).with_for_update())
+        await session.execute(
+            select(AppUser)
+            .where(func.lower(AppUser.email) == email)
+            .order_by(AppUser.id.asc())
+            .limit(1)
+            .with_for_update()
+        )
     ).scalar_one_or_none()
     if existing is not None:
         if existing.role != "admin" or not existing.is_active:
             raise ClusterReviewError(f"管理员用户不可用（{email}）：必须是启用状态的管理员")
         return existing
 
-    password_bytes = password.encode("utf-8")
-    if len(password_bytes) > BCRYPT_MAX_PASSWORD_BYTES:
-        raise OperatorConfigError(
-            f"ADMIN_INIT_PASSWORD 超过 bcrypt {BCRYPT_MAX_PASSWORD_BYTES} 字节上限"
-        )
-    salt = bcrypt.gensalt(rounds=BCRYPT_ROUNDS)
-    hashed = await asyncio.to_thread(bcrypt.hashpw, password_bytes, salt)
+    hashed = await asyncio.to_thread(hash_password, password, cost=auth_cfg.bcrypt_cost)
     admin = AppUser(
         email=email,
-        password_hash=hashed.decode("ascii"),
+        password_hash=hashed,
         role="admin",
         is_active=True,
     )

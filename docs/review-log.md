@@ -271,6 +271,33 @@
 - **修复后复测**：后端全量 **391 passed**（新增 1 项 compose 测试；关键包 93% / 全量 90%，`concurrency = ["greenlet", "thread"]`）、前端 `test:cache` 10 项、E2E **32 passed**（最终镜像）、ruff/format/mypy 通过；**PR #51 CI（run 52716764023）四 check 全绿**（含后端门禁覆盖率门槛）。
 - **负责人确认与合并（2026-12-30）**：负责人回复“都按你说的做”，授权合并 PR #51、确认 M3 收口、接受 TD-077 替代处置口径；PR #51 squash 合并 main `6ba7032`，main 推送 CI（run 52726576714）四 check success；TD-077 改为已完成（M4 起独立审查逐条明细必须落盘 `review-log.md`）。
 
+## DR-041 鉴权登录独立审查（2026-12-30，分支 `feature/DR-041-auth`，高风险）
+
+- **审查方式**：独立子 Agent（与实现者不同上下文）只读审查 `git diff --staged`（37 文件，+3744/−62），未修改文件；实现者提供本地门禁结果，复审者未复跑全量测试。
+- **第 1 轮**：0 Blocker / 2 Major / 11 Minor，结论“不可合并，Major 修复并复审后进入 PR”。
+  - **M1（Major，已修）**：邮箱大小写不一致（注册/登录/CLI 查询与入库未统一 lower）→ 注册/登录查询改 `func.lower(AppUser.email)==normalized`，`users ensure-admin` 复用 `normalize_email` 并归一入库，旧库大写邮箱可登录且重复注册 409；真库测试覆盖（混合大小写 ensure-admin、旧库大写登录、重复注册）。
+  - **M2（Major，已修）**：API 启动未加载校验 `config/auth.yaml`，`JWT_SECRET`/TTL 无启动校验 → `_bootstrap()` 调 `get_auth_config()`；`get_settings()` 校验 `JWT_SECRET ≥32 字节`、`ACCESS_TOKEN_MINUTES 1–1440`、`REFRESH_TOKEN_DAYS 1–365`，错误消息只点名键不含值；单测覆盖。
+  - **m1（Minor，已修）**：登录 429 前端未读 `Retry-After` 显示剩余等待时间 → `LoginForm` 读取该头并提示“尝试次数过多，请 N 分钟后重试”；E2E 覆盖。
+  - **m2（Minor，已修/登记）**：refresh 接口与轮换已实现，但浏览器端未自动接线（access 2h 过期后跳登录）→ 登记 TD-083，DR-042 接入；设计简报/接口说明同步写明。
+  - **m3（Minor，已修）**：JWT_SECRET/TTL 启动校验缺测试 → `test_config.py` 新增 5 组非法值用例并断言异常不含值。
+  - **m4（Minor，已修）**：`_bootstrap` 加载 auth 配置无测试 → `test_auth_units.py` 新增 `_bootstrap` 调用断言。
+  - **m5（Minor，已修）**：Next 鉴权代理本地拒绝（415/413/400/403/502）缺少 `trace_id` 与统一错误体 → `reject()` 统一返回 `{code,message,trace_id}` + `X-Trace-Id` + `Cache-Control: no-store`；E2E 断言 415 带 trace_id。
+  - **m6（Minor，已修）**：`/api/auth/*` 响应缺 `Cache-Control: no-store` → 后端 trace 中间件对 `/api/auth` 及子路径强制 no-store，代理透传与本地拒绝均 no-store；后端单测覆盖登录/me 成功与 401/422。
+  - **m7（Minor，已修）**：admin guard 已删除用户未审计角色/原因、路径变体未覆盖、查库异常裸 500 → 删除用户 401+`user_missing`（role=null 审计）、路径 `/api/admin`、`/api/admin/`、尾斜杠变体均拦、查库异常 503+`guard_unavailable`（result=error）审计；真库测试覆盖。
+  - **m8（Minor，已修）**：JWT decode 接受 Unicode 数字 sub、越界/倒挂时间戳、超大数字串可能抛未捕获异常 → 校验 `sub` 仅 ASCII 数字且长度 ≤19（覆盖 bigint），时间戳正数/不倒挂/≤253402300799，`int()`/`fromtimestamp` 异常统一 `TokenInvalidError`；单测覆盖 Unicode 数字、20 位/5000 位 sub、越界/负时间戳。
+  - **m9（Minor，已修）**：TD-080 未说明同步写/多 worker 非串行/匿名 401 放大 → 更新影响与处置（DR-045/047 评估异步批量与 DB 表；层 3 网关限流）。
+  - **m10（Minor，已修）**：测试缺口（ensure-admin 大小写归一、旧库大写邮箱、Cookie Secure 开关、缺 refresh Cookie 401、E2E 锁定倒计时）→ 已补对应单测/集成/E2E。
+  - **m11（Minor，已修）**：文档/设计简报漂移（`[action]` 路径、`lib/auth-url.ts`→`lib/auth-proxy.ts`、jti、测试计数）→ 已同步。
+- **第 2 轮复审（增量）**：0 Blocker / 0 Major / 4 Minor，结论“可合并”。
+  - **r1（Minor，已修）**：代理强制所有 POST 为 JSON，契约“无 body”的 refresh/logout 空 body 请求会被 415/422 拦掉 → 代理对 refresh/logout 允许空 body 且不带 Content-Type（仍校验同源；非空 body 仍需 JSON），转发不补 Content-Type；新增纯函数单测与 E2E（空 body refresh 200、logout 204）。
+  - **r2（Minor，已修）**：guard 503 / no-store / 密钥错误消息不含值缺自动化断言 → 新增 `test_admin_guard_db_failure_returns_503_with_audit`、`test_auth_responses_set_no_store_cache_control`，`test_jwt_secret...` 断言异常不含配置值。
+  - **r3（Minor，已修）**：JWT `sub` 超长数字串 `int()` 可抛 `ValueError` → 限制长度 ≤19 并 try/except 转 `TokenInvalidError`，补 20 位/5000 位 sub 用例。
+  - **r4（Minor，已修）**：handoff/设计简报状态落后、review-log 缺 DR-041 章节、design §8 缺新语义 → 本记录落盘，handoff/设计简报状态与 design §8 同步。
+- **修复后复测（实现者）**：后端全量 **418 passed**（新增 27 项：`test_auth_units.py` 9 + `test_auth.py` 17 + `test_config.py` 1；复审后新增 guard 503 与 no-store 两项），关键包分支覆盖率 **93%**；ruff/format/mypy 通过；前端 lint/typecheck/`test:unit` 16 项/build 通过；Playwright E2E **38 passed**（登录用例扩展空 body refresh/logout 与代理 415 trace_id 断言）；`docker compose config --quiet` 通过；测试数据已清理（用户恢复 1 个管理员/会话 0/feedback e2e 0/`search_log` 20814 基线/审计测试文件已删/Redis 总闸键已删）。
+- **未验证/如实记录**：复审者未复跑全量测试/构建/E2E（只读审查 + 引用实现者门禁结果）；管理员壳 E2E 使用临时测试管理员（`e2e-admin@example.com`）跑后清理；未上线。
+- **PR / CI**：PR #54（`feature/DR-041-auth`，按后端/配置/前端/文档/复审修复/回填分提交）；首次推送 CI 后端门禁 1 failed（`test_config` 用例逐项删 `JWT_SECRET` 后依赖本地根 `.env`，CI 无 `.env` 导致后续用例报缺键），修复提交 `525d4d3` 固定 baseline 后，PR CI 四 check 全绿（run 52748950920：变更范围识别 / 密钥扫描 / 前端门禁 35s / 后端门禁 2m33s，后端 418 passed、关键包覆盖率门槛通过）；待负责人授权合并。
+- **新增技术债**：TD-078~TD-083（TD-083 前端自动刷新未接线；TD-080 更新同步写/匿名 401 放大说明）。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。

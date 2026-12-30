@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:cache": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/cache.test.mjs",
+    "test:unit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/cache.test.mjs tests/auth-proxy.test.mjs",
     "e2e": "playwright test"
   },
   "dependencies": {

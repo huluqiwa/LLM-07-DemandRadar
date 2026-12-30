@@ -527,9 +527,11 @@ gap_score   = round(100 * gap_raw, 2)
 
 | 方法 | 路径 | 幂等 | 说明 |
 | --- | --- | --- | --- |
-| POST | `/api/auth/login` | — | 失败 5 次锁 15 分钟 |
-| POST | `/api/auth/refresh` | — | 轮换刷新令牌 |
-| POST | `/api/auth/logout` | — | 撤销当前 refresh token |
+| POST | `/api/auth/register` | — | 自助注册普通用户（role 固定 user，自动登录；邮箱唯一，密码 8–72 字节） |
+| POST | `/api/auth/login` | — | 失败 5 次锁 15 分钟（第 5 次置 locked_until、第 6 次起即使正确也 429 + Retry-After） |
+| POST | `/api/auth/refresh` | — | 轮换刷新令牌（旧 session 立即撤销，新 session 7 天滑动；旧令牌再用 401） |
+| POST | `/api/auth/logout` | — | 撤销当前 refresh token 并清 Cookie（幂等 204） |
+| GET | `/api/auth/me` | 需 access Cookie | 当前登录用户 `{user:{id,email,role}}`；未登录/停用 401 |
 | POST | `/api/favorites` | `Idempotency-Key` | 收藏需求卡 |
 | DELETE | `/api/favorites/{cluster_id}` | 自然幂等 | 取消收藏 |
 | POST | `/api/feedback` | `Idempotency-Key` | 反馈/纠错，进候选池 |
@@ -591,6 +593,14 @@ gap_score   = round(100 * gap_raw, 2)
 
 🟡 单租户、两角色，不做权限矩阵配置化。后台接口全部在 `/api/admin` 前缀下，中间件统一校验角色，禁止在业务函数里各写一遍。
 
+🟢 **DR-041 落地细节**：
+- **令牌形态**：access 为 HS256 JWT（`JWT_SECRET`，claims `sub/role/typ/iat/exp/jti`，有效期 `ACCESS_TOKEN_MINUTES`=120 分钟），Cookie `dr_access`（`Path=/`、HttpOnly、SameSite=Lax、`Secure=COOKIE_SECURE`）；refresh 为 `secrets.token_urlsafe(32)` 不透明随机串，Cookie `dr_refresh`（`Path=/api/auth`、7 天、HttpOnly、SameSite=Lax、Secure 同上），`user_session.token_hash` 只存 SHA-256 hex；刷新时原子 `UPDATE ... WHERE token_hash=? AND revoked_at IS NULL AND expires_at>now RETURNING user_id` 撤销旧行并新建 7 天会话行（旧令牌重放 401；用户停用 403 并撤销）。
+- **登录锁定**：`config/auth.yaml` 的 `max_failed_logins=5` / `lock_minutes=15`；第 5 次错误置 `locked_until=now+15min`（仍 401），锁定窗口内即使密码正确也 429 + `Retry-After`；到期自动解锁清零，成功登录清零；未知邮箱也执行一次 dummy bcrypt 对比避免时序差异；未知邮箱/错误密码同一 401 文案；停用用户凭据正确 403。
+- **注册与管理员**：`POST /api/auth/register`（K1=A）写 `app_user(role='user', bcrypt cost 12)` 并自动登录；管理员用 CLI `python -m app.cli users ensure-admin`（复用 `resolve_operator_admin` 与 `.env` 的 `ADMIN_EMAIL`/`ADMIN_INIT_PASSWORD` 幂等引导，不在 API 启动自动创建）。
+- **`/api/admin/*` 中间件**（`main.py`）：对 `path == /api/admin` 或前缀 `/api/admin/`：无/无效/过期 access → 401；按 `sub` 查库（每请求一次）校验 `is_active=true` 且 `role='admin'`；已删除用户（查无此人）→ 401 + 审计 `reason=user_missing`（role=null）；停用/非管理员 → 403；查库异常 → 503 统一错误体 + 审计 `result=error, reason=guard_unavailable`（不返回裸 500）；所有拒绝写审计日志 `admin_access_denied`（含 user_id/role/method/path/reason/trace_id，不含 Cookie/令牌/邮箱）；管理员放行到路由（DR-041 尚无后台业务路由，未实现路径 404；DR-043 起自动受保护）。
+- **审计日志**：`logs/audit.jsonl`（`config/auth.yaml` 的 `audit_log_path`，JSON Lines 仅追加；字段 `ts/event/result/user_id/role/method/path/reason/trace_id`；写入失败只记 warning 不阻断业务）；事件 `login_success/login_failure/login_locked/refresh_success/refresh_rejected/logout/register_success/admin_access_denied`。
+- **前端接入**：认证请求全部经 Next 同源代理 `/api/auth/[action]`（只允许 login/logout/refresh/register/me；来源/JSON/体积上限 `AUTH_MAX_BODY_BYTES` 默认 4096/严格 UTF-8 校验；`refresh`/`logout` 按契约允许空 body 且可不带 Content-Type；透传 Cookie 与 Set-Cookie，204 响应无 body；代理本地拒绝与转发响应均带统一错误体/trace_id 且 `Cache-Control: no-store`）；后端 `/api/auth` 及子路径响应统一加 `Cache-Control: no-store`。页面 `/login`、`/register`、最小 `/admin` 壳（未登录跳 `/login?next=/admin`、普通用户 403 文案、管理员看到“后台功能建设中”+ 退出）；公开页面（首页/档案页/需求卡/搜索）的渲染与缓存不改，登录入口与收藏按钮随 DR-042。登录成功跳转只接受站内绝对路径（`safeNextPath`）。
+
 🟡 搜索纠错（`POST /api/search/corrections`）是权限矩阵唯一的游客写例外（DR-034 K6）：仅允许提交“搜索词→产品”纠错，字段白名单 + 产品存在性 + 幂等键 + 两级计数闸限流（全站总闸始终生效，按客户端闸默认关闭；Hotfix A / D17-P1），写入 `feedback` 候选池待运营；不返回任何用户数据，不改变收藏/反馈（普通）需登录的规则。
 
 ---
@@ -621,8 +631,8 @@ gap_score   = round(100 * gap_raw, 2)
 
 | 层 | 位置 | 内容 | 改后生效 |
 | --- | --- | --- | --- |
-| 密钥与连接 | `.env` | `LLM_*`、`BGE_M3_ENDPOINT`、`DATABASE_URL`、`REDIS_URL`、`JWT_SECRET`、`ADMIN_INIT_*`、`COOKIE_SECURE`、`HOME_HTML_CACHE_TTL_MS`（默认 300000）、`FRONTEND_WORKERS`（默认 4，范围 1–16）、`CORRECTION_MAX_BODY_BYTES`（纠错代理请求体上限，默认 2048，经 `docker-compose.yml` 透传给前端；Hotfix A）；Hotfix C：`API_WORKERS`（uvicorn 进程数，默认 8）、`POSTGRES_MAX_CONNECTIONS`（默认 200，compose 传给 postgres 启动参数）、`DB_POOL_SIZE` / `DB_MAX_OVERFLOW` / `DB_POOL_TIMEOUT_SECONDS`（默认 8 / 8 / 5，每 API 进程连接池）、`PROFILE_HTML_CACHE_TTL_MS` / `CLUSTER_HTML_CACHE_TTL_MS`（默认 300000，0 关闭）、`CLUSTER_META_CACHE_TTL_MS`（簇详情元数据缓存，默认 30000，0 关闭）、`SEARCH_RESULT_CACHE_TTL_MS`（默认 30000，0 关闭）、`PAGE_HTML_CACHE_MAX_ENTRIES`（默认 64）、`PAGE_HTML_CACHE_DEGRADED_TTL_MS`（默认 5000）、`SSR_DATA_CACHE_MAX_ENTRIES`（默认 256）、`API_FETCH_TIMEOUT_MS`（前端调 API 超时，默认 3000） | 重启 |
-| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；`config/api.yaml`（DR-031：`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`；DR-032：`profile_cache_ttl_seconds`、`profile_cache_prefix`、`profile_evidence_page_size`、`profile_evidence_max_page_size`、`profile_top_evidence_count`、`profile_feature_gap_count`、`profile_substitute_count`；DR-033：`cluster_cache_ttl_seconds`、`cluster_cache_prefix`、`cluster_evidence_page_size`、`cluster_evidence_max_page_size`、`cluster_reference_count`、`cluster_angle_config_file`）；`config/cluster_angles.yaml`（主题级方向提示，含 `default`）；DR-034：`config/search.yaml`（输入长度、意图阈值与权重/并列优先级、窗口天数、pg_trgm/向量/簇条数、7 天变化、纠错限流、参考表缓存 `reference_cache_ttl_seconds`、搜索日志后台批量落库 `search_log_flush_batch` / `search_log_flush_interval_seconds` / `search_log_max_buffer` / `search_log_flush_max_batches_per_tick`），`config/intent_terms.seed.yaml`（意图词初始种子，仅 `search seed-terms` 读取） | 重启 |
+| 密钥与连接 | `.env` | `LLM_*`、`BGE_M3_ENDPOINT`、`DATABASE_URL`、`REDIS_URL`、`JWT_SECRET`、`ADMIN_INIT_*`、`COOKIE_SECURE`、`HOME_HTML_CACHE_TTL_MS`（默认 300000）、`FRONTEND_WORKERS`（默认 4，范围 1–16）、`CORRECTION_MAX_BODY_BYTES`（纠错代理请求体上限，默认 2048，经 `docker-compose.yml` 透传给前端；Hotfix A）；Hotfix C：`API_WORKERS`（uvicorn 进程数，默认 8）、`POSTGRES_MAX_CONNECTIONS`（默认 200，compose 传给 postgres 启动参数）、`DB_POOL_SIZE` / `DB_MAX_OVERFLOW` / `DB_POOL_TIMEOUT_SECONDS`（默认 8 / 8 / 5，每 API 进程连接池）、`PROFILE_HTML_CACHE_TTL_MS` / `CLUSTER_HTML_CACHE_TTL_MS`（默认 300000，0 关闭）、`CLUSTER_META_CACHE_TTL_MS`（簇详情元数据缓存，默认 30000，0 关闭）、`SEARCH_RESULT_CACHE_TTL_MS`（默认 30000，0 关闭）、`PAGE_HTML_CACHE_MAX_ENTRIES`（默认 64）、`PAGE_HTML_CACHE_DEGRADED_TTL_MS`（默认 5000）、`SSR_DATA_CACHE_MAX_ENTRIES`（默认 256）、`API_FETCH_TIMEOUT_MS`（前端调 API 超时，默认 3000）、`AUTH_MAX_BODY_BYTES`（鉴权代理请求体上限，默认 4096，DR-041） | 重启 |
+| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；`config/api.yaml`（DR-031：`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`；DR-032：`profile_cache_ttl_seconds`、`profile_cache_prefix`、`profile_evidence_page_size`、`profile_evidence_max_page_size`、`profile_top_evidence_count`、`profile_feature_gap_count`、`profile_substitute_count`；DR-033：`cluster_cache_ttl_seconds`、`cluster_cache_prefix`、`cluster_evidence_page_size`、`cluster_evidence_max_page_size`、`cluster_reference_count`、`cluster_angle_config_file`）；`config/cluster_angles.yaml`（主题级方向提示，含 `default`）；DR-034：`config/search.yaml`（输入长度、意图阈值与权重/并列优先级、窗口天数、pg_trgm/向量/簇条数、7 天变化、纠错限流、参考表缓存 `reference_cache_ttl_seconds`、搜索日志后台批量落库 `search_log_flush_batch` / `search_log_flush_interval_seconds` / `search_log_max_buffer` / `search_log_flush_max_batches_per_tick`），`config/intent_terms.seed.yaml`（意图词初始种子，仅 `search seed-terms` 读取）；DR-041：`config/auth.yaml`（`max_failed_logins=5`、`lock_minutes=15`、`bcrypt_cost=12`、`password_min_length=8`、`password_max_bytes=72`、Cookie 名与路径、`audit_log_path`） | 重启 |
 | 动态业务配置 | 数据库配置表 | 主题词表、意图词表（`intent_term`）、榜单阈值、**采集目录（品类与产品清单）** | 后台保存或 CLI 即生效 |
 | 提示词 | `prompts/*.md` | 摘要、簇定义、`conclusion.md`（DR-034 结论/格局/赛道/7 天变化模板；Hotfix A 后 12 分段） | 启动加载；下次调用/重启生效 |
 

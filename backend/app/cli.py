@@ -22,6 +22,7 @@
     python -m app.cli clusters publish <id> [<id> ...] [--dry-run] [--json]
     python -m app.cli metrics compute [--json]
     python -m app.cli search seed-terms
+    python -m app.cli users ensure-admin
 """
 
 from __future__ import annotations
@@ -42,7 +43,9 @@ from app.embedding import EmbeddingClient, create_embedding_client
 from app.llm import LLMClient, create_llm_client
 from app.services.cluster_review import (
     ClusterReviewError,
+    OperatorConfigError,
     publish_clusters,
+    resolve_operator_admin,
     set_counter_evidence,
 )
 from app.services.clusters import (
@@ -173,6 +176,13 @@ def build_parser() -> argparse.ArgumentParser:
     s_sub.add_parser(
         "seed-terms",
         help="从 config/intent_terms.seed.yaml 幂等导入意图词表（不覆盖已存在行）",
+    )
+
+    users = sub.add_parser("users", help="用户与管理员维护")
+    u_sub = users.add_subparsers(dest="users_command", required=True)
+    u_sub.add_parser(
+        "ensure-admin",
+        help="按 .env 的 ADMIN_EMAIL / ADMIN_INIT_PASSWORD 幂等创建或校验启用管理员",
     )
     return parser
 
@@ -475,6 +485,25 @@ async def _cmd_search(args: argparse.Namespace) -> int:
     return 1
 
 
+async def _cmd_users(args: argparse.Namespace) -> int:
+    """执行 users 子命令：按 .env 的初始管理员配置幂等创建/校验启用管理员。"""
+    factory = get_session_factory()
+    if args.users_command == "ensure-admin":
+        try:
+            async with factory() as session:
+                admin = await resolve_operator_admin(session)
+                await session.commit()
+        except OperatorConfigError as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            return 1
+        except ClusterReviewError as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps({"user_id": admin.id, "role": admin.role}, ensure_ascii=False))
+        return 0
+    return 1
+
+
 async def _dispatch(args: argparse.Namespace) -> int:
     """按子命令分发，结束时释放数据库引擎。"""
     try:
@@ -490,6 +519,8 @@ async def _dispatch(args: argparse.Namespace) -> int:
             return await _cmd_metrics(args)
         if args.command == "search":
             return await _cmd_search(args)
+        if args.command == "users":
+            return await _cmd_users(args)
         return await _cmd_collect(args)
     finally:
         await get_engine().dispose()

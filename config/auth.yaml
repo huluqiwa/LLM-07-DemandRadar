@@ -1,0 +1,14 @@
+# auth.yaml — 鉴权与登录的静态参数（DR-041）
+# 改后重启生效。令牌有效期与 Cookie Secure 标记走 .env：
+#   ACCESS_TOKEN_MINUTES（默认 120）、REFRESH_TOKEN_DAYS（默认 7）、COOKIE_SECURE（默认 false）。
+# 管理员初始邮箱与初始密码走 .env 的 ADMIN_EMAIL / ADMIN_INIT_PASSWORD（不入库明文）。
+max_failed_logins: 5
+lock_minutes: 15
+bcrypt_cost: 12
+password_min_length: 8
+# bcrypt 只使用密码前 72 字节，超过会报错，必须限制在这里
+password_max_bytes: 72
+access_cookie_name: dr_access
+refresh_cookie_name: dr_refresh
+refresh_cookie_path: /api/auth
+audit_log_path: logs/audit.jsonl

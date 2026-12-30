@@ -14,8 +14,15 @@ from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import health
+from app.audit import write_audit_event
+from app.auth_config import get_auth_config
+from app.auth_tokens import TokenInvalidError, decode_access_token
 from app.cluster_angles import get_cluster_angles_config
 from app.config import get_settings
+from app.db import get_session_factory
+from app.errors import error_response, get_trace_id
+from app.models.users import AppUser
+from app.routers import auth as auth_router
 from app.routers import public as public_router
 from app.search_config import get_search_config
 from app.search_templates import get_conclusion_templates
@@ -47,6 +54,93 @@ app = FastAPI(
     title="需求雷达 Demand Radar", version="0.1.0", docs_url="/api/docs", lifespan=_lifespan
 )
 app.include_router(public_router.router, prefix="/api")
+app.include_router(auth_router.router, prefix="/api")
+
+
+def _is_admin_path(path: str) -> bool:
+    """判断请求路径是否属于后台前缀（/api/admin 或 /api/admin/...）。"""
+    return path == "/api/admin" or path.startswith("/api/admin/")
+
+
+@app.middleware("http")
+async def guard_admin_routes(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """后台统一角色校验：/api/admin/* 必须带有效管理员登录态，否则 401/403 并写审计日志。
+
+    角色与启用状态以数据库为准（每个后台请求查一次用户），不采信令牌里的角色声明，
+    也不在任何后台业务函数里重复校验（design §8）。游客 401；非管理员/停用 403。
+    """
+    if not _is_admin_path(request.url.path):
+        return await call_next(request)
+    trace_id = get_trace_id(request)
+    cfg = get_auth_config()
+    settings = get_settings()
+    access_token = request.cookies.get(cfg.access_cookie_name)
+    claims = None
+    if access_token:
+        try:
+            claims = decode_access_token(access_token, secret=settings.jwt_secret)
+        except TokenInvalidError:
+            claims = None
+    if claims is None:
+        write_audit_event(
+            "admin_access_denied",
+            result="denied",
+            reason="unauthenticated",
+            method=request.method,
+            path=request.url.path,
+            trace_id=trace_id,
+            config=cfg,
+        )
+        return error_response(request, 401, "unauthorized", "请先登录")
+    user: AppUser | None
+    try:
+        async with get_session_factory()() as session:
+            user = await session.get(AppUser, claims.user_id)
+    except Exception as exc:  # noqa: BLE001 - 数据库故障不返回裸 500；写审计后按服务不可用处理
+        logger.warning(
+            "admin guard user lookup failed trace_id=%s err=%s", trace_id, type(exc).__name__
+        )
+        write_audit_event(
+            "admin_access_denied",
+            result="error",
+            user_id=claims.user_id,
+            role=None,
+            reason="guard_unavailable",
+            method=request.method,
+            path=request.url.path,
+            trace_id=trace_id,
+            config=cfg,
+        )
+        return error_response(request, 503, "service_unavailable", "服务暂时不可用，请稍后重试")
+    if user is None:
+        write_audit_event(
+            "admin_access_denied",
+            result="denied",
+            user_id=claims.user_id,
+            role=None,
+            reason="user_missing",
+            method=request.method,
+            path=request.url.path,
+            trace_id=trace_id,
+            config=cfg,
+        )
+        return error_response(request, 401, "unauthorized", "请先登录")
+    if not user.is_active or user.role != "admin":
+        write_audit_event(
+            "admin_access_denied",
+            result="denied",
+            user_id=claims.user_id,
+            role=user.role,
+            reason="account_disabled" if not user.is_active else "not_admin",
+            method=request.method,
+            path=request.url.path,
+            trace_id=trace_id,
+            config=cfg,
+        )
+        return error_response(request, 403, "forbidden", "当前用户不能访问此处")
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -58,28 +152,16 @@ async def attach_trace_id(
     request.state.trace_id = trace_id
     response = await call_next(request)
     response.headers["X-Trace-Id"] = trace_id
+    # 认证接口响应一律禁止缓存（含 /api/auth/me 与错误体），避免共享缓存保存登录态/用户信息
+    if request.url.path == "/api/auth" or request.url.path.startswith("/api/auth/"):
+        response.headers["Cache-Control"] = "no-store"
     return response
-
-
-def _trace_id(request: Request) -> str:
-    """取请求级 trace_id；中间件未覆盖时兜底生成。"""
-    return str(getattr(request.state, "trace_id", uuid4().hex))
-
-
-def _error_response(request: Request, status_code: int, code: str, message: str) -> JSONResponse:
-    """统一错误响应体：{code, message, trace_id} + 响应头 X-Trace-Id。"""
-    trace_id = _trace_id(request)
-    return JSONResponse(
-        status_code=status_code,
-        content={"code": code, "message": message, "trace_id": trace_id},
-        headers={"X-Trace-Id": trace_id},
-    )
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, _exc: RequestValidationError) -> JSONResponse:
     """参数校验失败：422 统一错误体，不暴露内部 schema 细节。"""
-    return _error_response(request, 422, "invalid_request", "请求参数不合法")
+    return error_response(request, 422, "invalid_request", "请求参数不合法")
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -97,14 +179,14 @@ async def http_error_handler(request: Request, exc: StarletteHTTPException) -> J
     else:
         detail = exc.detail if isinstance(exc.detail, str) and exc.detail else "请求失败"
         code, message = "http_error", detail
-    return _error_response(request, exc.status_code, code, message)
+    return error_response(request, exc.status_code, code, message, headers=exc.headers or None)
 
 
 @app.exception_handler(Exception)
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """未预期异常：记录类型与 trace_id，返回通用 500，不暴露堆栈/SQL/连接串。"""
-    logger.error("unhandled error trace_id=%s type=%s", _trace_id(request), type(exc).__name__)
-    return _error_response(request, 500, "internal_error", "服务暂时不可用，请稍后重试")
+    logger.error("unhandled error trace_id=%s type=%s", get_trace_id(request), type(exc).__name__)
+    return error_response(request, 500, "internal_error", "服务暂时不可用，请稍后重试")
 
 
 @app.get("/livez")
@@ -125,6 +207,7 @@ def _bootstrap() -> None:
     """启动前校验配置；缺键直接退出并点名（GWT-2）。"""
     settings = get_settings()
     get_cluster_angles_config()
+    get_auth_config()
     get_search_config()
     get_conclusion_templates()
     logging.basicConfig(
