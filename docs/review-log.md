@@ -268,7 +268,8 @@
   - **F6（Minor，已处理）**：design §12 明确 M3 以 k6 HTTP 响应时间作为 SSR 首屏验收代理，未单采浏览器 LCP（层 3 staging 补，记入收口记录 §8 差距）。
   - **F7（Minor，记录）**：服务层 60 字二次截断不统一、首页空态/需求卡 60 字无单独 E2E、E2E 数据清理靠手工、`home-html-cache.ts` 空串 TTL 语义与 `page-html-cache` 不一致 → 非阻断，记入 `docs/milestone-M3-closure.md §8` 差距清单，后续 M4/层 3 处理（本 PR 未改代码）。
   - **F8（Minor，已修）**：README 文档入口、spec 历史句指向 M3 收口、TD-003 复查时点对齐、handoff TD-072 历史句更新与“除 TD-077 待确认外”说明。
-- **修复后复测**：后端全量 **391 passed**（新增 1 项 compose 测试；关键包 93% / 全量 90%，`concurrency = ["greenlet", "thread"]`）、前端 `test:cache` 10 项、E2E **32 passed**（最终镜像）、ruff/format/mypy 通过；**PR #51 CI（run 52716764023）四 check 全绿**（含后端门禁覆盖率门槛）；待负责人授权合并并确认 M3 收口。
+- **修复后复测**：后端全量 **391 passed**（新增 1 项 compose 测试；关键包 93% / 全量 90%，`concurrency = ["greenlet", "thread"]`）、前端 `test:cache` 10 项、E2E **32 passed**（最终镜像）、ruff/format/mypy 通过；**PR #51 CI（run 52716764023）四 check 全绿**（含后端门禁覆盖率门槛）。
+- **负责人确认与合并（2026-12-30）**：负责人回复“都按你说的做”，授权合并 PR #51、确认 M3 收口、接受 TD-077 替代处置口径；PR #51 squash 合并 main `6ba7032`，main 推送 CI（run 52726576714）四 check success；TD-077 改为已完成（M4 起独立审查逐条明细必须落盘 `review-log.md`）。
 
 ## 特别约定
 
