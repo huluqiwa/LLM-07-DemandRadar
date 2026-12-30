@@ -216,6 +216,15 @@
 
 **依赖**：DR-001。**风险**：高。
 
+**实现结果（2026-12-30，K1–K8 已按推荐确认，分支 `feature/DR-041-auth`）**：
+- 接口：`POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/refresh`、`POST /api/auth/logout`、`GET /api/auth/me`；`/api/admin/*` 由中间件统一拦截（游客 401；非管理员/停用 403 + `logs/audit.jsonl` 审计 `admin_access_denied`），角色与启用状态每请求查库，不采信令牌里的角色声明。
+- 令牌与 Cookie：access 为 HS256 JWT（`JWT_SECRET`，2h，`dr_access` Path=/）；refresh 为不透明随机串（DB 只存 SHA-256，`dr_refresh` Path=/api/auth 7d）；HttpOnly、SameSite=Lax、Secure=COOKIE_SECURE；刷新每次轮换（旧行立即 `revoked_at`），旧令牌重放 401，并发只成功一次。
+- 锁定与密码：连续 5 次错误置 `locked_until=now+15min`（第 5 次仍 401，第 6 次起即使正确也 429 + `Retry-After`），到期自动解锁清零；bcrypt cost 12；密码 8–72 字节；邮箱 trim+lowercase+格式校验；未知邮箱/错误密码同一 401，停用用户凭据正确 403。
+- 管理员与审计：新增 CLI `python -m app.cli users ensure-admin`（复用 `resolve_operator_admin` 与 `.env` 初始管理员配置，幂等，不打印密码）；审计写 `logs/audit.jsonl`（JSON Lines 仅追加，字段不含邮箱明文/密码/令牌/Cookie）。
+- 前端：认证请求经 Next 同源代理 `/api/auth/[action]`（来源/JSON/体积上限 `AUTH_MAX_BODY_BYTES` 默认 4096/严格 UTF-8）；新增 `/login`、`/register`、最小 `/admin` 壳（未登录跳 `/login?next=/admin`、普通用户 403 文案、管理员显示“后台功能建设中”+ 退出）；公开页面渲染与缓存不改（登录入口与收藏按钮随 DR-042）。
+- 验证：后端全量 **418 passed**（新增 `test_auth_units.py` 9 项 + `test_auth.py` 17 项 + `test_config.py` 1 项）、关键包覆盖率 93%；前端 `test:unit` 16 项（新增 `auth-proxy.test.mjs` 6 项）；Playwright E2E **38 passed**（含 `auth.spec.ts` 6 项，新增连续 5 次错误锁定倒计时与代理本地拒绝 trace_id 断言；管理员壳用例用临时测试管理员验证后清理）；ruff/format/mypy 通过；`/api/admin` 越权 403 与审计、已删除用户 401、路径变体拦截、Cookie HttpOnly 与 Secure 开关、登录锁定/刷新轮换均由真库/浏览器测试覆盖。独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已全部修复：M1 邮箱大小写归一（注册/登录/CLI）、M2 启动加载 `config/auth.yaml` 与 JWT_SECRET/TTL 启动校验、代理空 body refresh/logout、guard 503/no-store/密钥不泄露/JWT 超长 sub 测试与文档补全等。
+- 新增 TD-078（自注册无邮箱验证/来源限流）、TD-079（登出后 access 最长 2h 有效）、TD-080（审计 JSONL 无轮转/保留自动化，含同步写入与匿名 401 放大说明）、TD-081（过期/撤销 session 行不清理）、TD-082（无后台踢下线/停用界面，服务层已留 `revoke_user_sessions`）、TD-083（前端自动刷新未接线，DR-042 接入）；独立审查与复审问题已全部修复，待 PR/CI。
+
 #### DR-042 收藏与反馈
 
 **验收标准**
@@ -400,6 +409,17 @@ M3 收口对 PR #35 / #38 / #41 / #44 做了独立复审，合计 1 Blocker / 4 
 **Hotfix B 实现（2026-12-29，分支 `hotfix/DR-032-profile-consistency`）**：P3 / P4 已按上表落地（独立审查 0 Blocker / 0 Major / 9 Minor，明细见 `docs/review-log.md`“Hotfix B 独立审查”）；PR #48 squash 合并 main `8fc0d3a`，main 推送 CI（run `52567936144`）success。新增 TD-073：已发布簇的分数冻结到下次发布（重新发布能力归 DR-043）。
 
 **Hotfix C 实现（2026-12-30，分支 `hotfix/D17-performance`）**：P5 已按上表落地（D14 K6 修订、D15 K6 修订、D16 性能修订）；独立审查两轮（第 1 轮 0 Blocker / 5 Major / 4 Minor，第 2 轮 0 Blocker / 0 Major / 8 Minor，明细见 `docs/review-log.md`“Hotfix C 独立审查”）；后端新增 15 项测试（全量 390 passed，关键包分支覆盖率 89%），前端 `test:cache` 10 项与 Playwright E2E 31 passed；最终镜像上五场景 200 VU × 5 分钟复测全部达标、错误率 0%，并带响应体断言页面未降级（数字与证据见 `benchmarks/k6-m3.md §7`、`benchmarks/k6-m3-final-checks.txt`、`benchmarks/k6-m3-rerun.tsv`）；新增 TD-074（搜索日志进程内缓冲、定时落库与 `synchronous_commit=off` 的丢失边界）、TD-075（意图参考表 30s 进程内缓存）、TD-076（参考表单飞锁无超时 / reset 仅测试），TD-068 已完成、TD-069 更新；**PR #49 已合并 main `713a7ad`（squash），main 推送 CI（run 52712051685）success**；M3 收口验收记录见 `docs/milestone-M3-closure.md`；收口前补充复审 F1/F2 修复、覆盖率并发配置与验收记录随 PR #51 合并 main `6ba7032`（main 推送 CI run 52726576714 success）；**负责人 2026-12-30 确认 M3 收口，并确认接受 TD-077 替代处置口径（TD-077 关闭；M4 起独立审查逐条明细写入 `review-log.md`）**。
+
+### 3.11 DR-041 鉴权口径（D18，2026-12-30 负责人确认“都按推荐来”）
+
+- **K1 普通用户来源**：开放自注册 `POST /api/auth/register`（邮箱 + 密码 8–72 字节，role 固定 `user`，注册成功自动登录；唯一邮箱；一期无邮箱验证，登记 TD-078）。
+- **K2 登录态接口与页面**：新增 `GET /api/auth/me`；新增 `/login`、`/register`、最小 `/admin` 壳（未登录跳 `/login?next=/admin`、普通用户 403 文案、管理员“后台功能建设中”+ 退出）；公开页面（首页/档案/需求卡/搜索）本期不改渲染与页头，登录入口与收藏按钮随 DR-042。
+- **K3 Cookie 方案**：`dr_access`（Path=/，2h）+ `dr_refresh`（Path=/api/auth，7d），HttpOnly、SameSite=Lax、Secure=COOKIE_SECURE；认证请求经 Next 同源代理 `/api/auth/[action]`（来源/JSON/体积上限 `AUTH_MAX_BODY_BYTES` 默认 4096/严格 UTF-8 校验）。
+- **K4 管理员初始化**：新增 CLI `python -m app.cli users ensure-admin`（复用 `resolve_operator_admin` 与 `.env` 的 `ADMIN_EMAIL`/`ADMIN_INIT_PASSWORD`，幂等；不在 API 启动自动创建；不打印密码）。
+- **K5 审计日志**：`logs/audit.jsonl`（JSON Lines 仅追加；字段 `ts/event/result/user_id/role/method/path/reason/trace_id`；不含邮箱明文/密码/令牌/Cookie）；事件含 login_success/login_failure/login_locked/refresh_success/refresh_rejected/logout/register_success/admin_access_denied；DR-045/DR-047 再评估 DB 审计表。
+- **K6 锁定与刷新**：连续 5 次错误置 `locked_until=now+15min`（第 5 次 401，第 6 次起即使正确也 429 + `Retry-After`）；到期自动解锁清零；成功登录清零；刷新每次轮换（旧 session 立即 `revoked_at`，新 session 7 天滑动），旧令牌重放 401；不做全量会话撤销（服务层留 `revoke_user_sessions` 供后续复用）。
+- **K7 访问令牌**：HS256 JWT（claims `sub/role/typ/iat/exp/jti`），refresh 为不透明随机串存 SHA-256；登出只撤销 refresh，access 最长 2h 仍有效（TD-079）；`/api/admin/*` 中间件每请求按 `sub` 查库校验 `is_active` 与 `role`（停用/降级即时拦截）。
+- **K8 邮箱与密码规则**：邮箱 `strip().lower()`、格式校验、≤254 字节；密码 8–72 字节、拒绝控制字符/纯空白；bcrypt cost 12；未知邮箱/错误密码同一 401 文案；停用用户凭据正确 403 `account_disabled`。
 
 ---
 
