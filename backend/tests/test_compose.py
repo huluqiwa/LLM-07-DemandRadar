@@ -59,10 +59,23 @@ def test_embedding_service_pinned_and_1024_dim_env() -> None:
 
 
 def test_api_depends_on_healthy_dependencies() -> None:
-    """api 必须等依赖健康后再启动，避免启动竞态。"""
+    """api 等数据库/缓存健康后再启动；嵌入服务只保证启动顺序，不阻塞整站（§3.5 可降级）。"""
     depends = _load()["services"]["api"].get("depends_on", {})
-    for dep in ("postgres", "redis", "embeddings"):
+    for dep in ("postgres", "redis"):
         assert depends.get(dep, {}).get("condition") == "service_healthy", f"api 未等待 {dep} 健康"
+    assert (
+        depends.get("embeddings", {}).get("condition") == "service_started"
+    ), "api 不应等待 embeddings 健康，否则嵌入服务故障会拖垮整站"
+
+
+def test_worker_does_not_block_on_embeddings_health() -> None:
+    """worker 同样只保证嵌入服务启动顺序；嵌入不可用时证据入库继续、向量走待处理队列。"""
+    depends = _load()["services"]["worker"].get("depends_on", {})
+    for dep in ("postgres", "redis"):
+        assert (
+            depends.get(dep, {}).get("condition") == "service_healthy"
+        ), f"worker 未等待 {dep} 健康"
+    assert depends.get("embeddings", {}).get("condition") == "service_started"
 
 
 def test_llm_services_mount_prompts_readonly_and_logs() -> None:
