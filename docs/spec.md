@@ -236,14 +236,14 @@
 
 **依赖**：DR-041、DR-033。**风险**：中（写接口幂等容易被漏）。
 
-**实现结果（2026-12-31，K1–K6 已按推荐确认，分支 `feature/DR-042-favorites-feedback`）**：
+**实现结果（2026-12-31，K1–K6 已按推荐确认；PR #57 已合并 main `e3fad1b`，main CI run 52810956392 success）**：
 - 收藏：`POST /api/favorites`（登录、必填 `Idempotency-Key`、仅已发布簇、唯一键 `(user_id, cluster_id)` 幂等，新建/重放都 200 且同体）、`DELETE /api/favorites/{cluster_id}`（自然幂等 204）、`GET /api/favorites`（当前用户已发布收藏 `cluster_ids`）；未登录统一 401，草稿/归档簇 404。
 - 反馈：`POST /api/feedback`（登录、`target_type ∈ cluster/product/general`、内容 1–500 字、目标可达性校验；幂等键按 `user:{user_id}:{key}` 隔离；新建 201/重放 200/同键不同内容 409）；`GET /api/admin/feedback` 只读 pending 列表（默认 20、最大 100，不含用户标识/邮箱）；`/admin` 页新增“待处理反馈”区块。
 - 删除用户：`DELETE /api/auth/account`（当前密码确认；普通用户单事务清除 favorite/feedback/user_session/watch 并删除 app_user，`search_log.user_id` 置空；提交后写 `logs/account_deletions.jsonl` 一行时间+条目数、无个人标识；清双 Cookie；管理员禁止自助删除 403；密码确认失败沿用登录失败计数/锁定 15 分钟并写 `account_delete_failure/account_delete_locked` 审计，成功写 `account_deleted` 审计）；新增 `/account` 页面与密码确认表单。
 - 前端：公共页头/页脚/需求卡顶部用无用户态占位 + 客户端 Portal 注入 `AuthNav`/`FavoriteButton`/`FeedbackEntry`，不改变 HTML 缓存；同源代理 `/api/favorites`、`/api/favorites/[clusterId]`、`/api/feedback`、`/api/auth/account`；`authFetch` 401 单飞调用 `/api/auth/refresh` 重试一次（TD-083 客户端侧）；`proxy.ts` + `/api/auth/session-refresh` 让 `/admin`、`/account` SSR 在 access 过期/缺失且 refresh 有效时刷新回写 Cookie（含 `auth_refreshed=1` 防循环标记，TD-083 SSR 侧）；搜索兜底关注按钮登录后写 general 反馈（TD-061）。
 - 配置/数据：新增 `config/feedback.yaml`（内容/幂等键/列表上限，`feedback_config.py` 启动校验）；`config/auth.yaml` 增 `account_deletion_log_path`；不新增迁移（仍 `0003 head`）。
 - 验证：后端全量 **435 passed**（新增 `test_engagement_units.py` 9 项 + `test_engagement.py` 8 项）、关键包分支覆盖率 **93%**；ruff/format/mypy 通过；前端 lint/typecheck/`test:unit` **21 项**（新增 `auth-client.test.mjs` 5 项）/build 通过；Playwright E2E **44 passed**（新增 `engagement.spec.ts` 6 项：游客收藏引导登录、收藏/取消与 access 过期自动刷新、页脚反馈提交、关注按钮写反馈、`/account` 删除、`/admin` 待处理反馈与 SSR 自动续期）；`docker compose config --quiet` 通过。
-- 新增/更新技术债：TD-061、TD-083 → 已完成；新增 TD-084（后台待处理反馈列表只读，无处理动作，去 DR-045/DR-043）；PR/独立审查待开。
+- 新增/更新技术债：TD-061、TD-083 → 已完成；新增 TD-084（后台待处理反馈列表只读，无处理动作，去 DR-045/DR-043）；独立审查首轮 0B/2M/6m 修复后复审 0B/0M/5m 已全部修复；PR #57 已合并 main `e3fad1b`（squash），feature 分支已删，main 推送 CI run 52810956392 success。
 
 #### DR-043 后台簇审核与发布
 
