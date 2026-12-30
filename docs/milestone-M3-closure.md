@@ -67,7 +67,7 @@
 | 验证项 | 是否涉及 | 结果 |
 | --- | --- | --- |
 | 后端全量测试 | 涉及 | `uv run pytest -q` **391 passed**；ruff check / ruff format --check / mypy app 全绿（2026-12-30 收口前复跑；含补充复审新增的 1 项 compose 测试与更新后的搜索兜底用例） |
-| 关键包分支覆盖率门槛 | 涉及 | 本地全量 `uv run pytest -q --cov --cov-report=term-missing` **391 passed** 后 `coverage report --include="app/pipeline/*,app/services/*,app/repositories/*,app/routers/*,app/search_intent.py"` = **93%**（门槛 85% 只升不降；全量 app 覆盖率 90%）；本 PR 按 TD-072 在 `backend/pyproject.toml` 增加 `concurrency = ["greenlet", "thread"]` 修正异步代码漏记（旧口径 89%），**该配置由本分支 PR 的 CI 后端门禁复核前尚不能视为 CI 已验证**；PR #49 / main `713a7ad` 的 CI 运行时该配置尚未加入 |
+| 关键包分支覆盖率门槛 | 涉及 | 本地全量 `uv run pytest -q --cov --cov-report=term-missing` **391 passed** 后 `coverage report --include="app/pipeline/*,app/services/*,app/repositories/*,app/routers/*,app/search_intent.py"` = **93%**（门槛 85% 只升不降；全量 app 覆盖率 90%）；本 PR 按 TD-072 在 `backend/pyproject.toml` 增加 `concurrency = ["greenlet", "thread"]` 修正异步代码漏记（旧口径 89%）；**本 PR（#51）CI 后端门禁已通过（run 52716764023，覆盖率门槛 85% 通过）**；PR #49 / main `713a7ad` 的 CI 运行时该配置尚未加入 |
 | 前端全量 | 涉及 | `npm run lint`、`npm run typecheck`、`npm run test:cache`（10 项）、`npm run build` 全绿（最终镜像） |
 | 全栈 E2E / 欠账复跑 | 涉及 | Playwright 全量 **32 passed**（最终镜像，2026-12-30；含新增“长句无主题兜底”用例）；覆盖桌面 + 移动 375px、双入口、纠错代理 7 项；详见 §2/§3 |
 | 性能压测 | 涉及 | 200 VU × 5 分钟五场景全部达标（首页 89ms / 档案 196ms / 需求卡 193ms / 搜索页 433ms / 搜索接口 73ms，错误率 0%）；200 VU × 30s 带响应体内容断言无降级页；逐阶段后端/前端错误日志 0 命中（`benchmarks/k6-m3.md §7`、`benchmarks/k6-m3-final-checks.txt`、`benchmarks/k6-m3-rerun.tsv`）。说明：按 design §12，首屏以 k6 HTTP 响应时间为验收代理指标，未单独采集浏览器 LCP（层 3 staging 补采样） |
@@ -92,7 +92,7 @@
 - **本分支已处理**：
   - **F1（Major，已修）**：所有“验证假设无证据兜底”（含高分命中评价词但窗口无聚合的“客服”、长句无主题等）统一返回关注按钮（`watch_cta_enabled=true`）、纠错入口（`correction_enabled=true`）与产品选项，不再只限低分兜底；后端测试更新并新增 E2E“客服”用例（E2E 31 → **32 passed**）。
   - **F2（Major，已修）**：`docker-compose.yml` 中 api / worker 对 embeddings 的依赖由 `service_healthy` 改为 `service_started`，嵌入服务启动失败不再拖垮整站（api/worker 照常启动，搜索跳过向量召回、入库走待嵌入队列）；`test_compose.py` 同步断言。
-  - **F3（已处理口径）**：覆盖率并发配置（`backend/pyproject.toml`）随本分支提交并由本分支 PR 的 CI 后端门禁复核；收口记录不再把 93% 归因于旧 CI（PR #49/main 运行时为 89%）。本 PR CI 结果回填见 §5 与 `docs/handoff.md` §1.17。
+  - **F3（已处理并复核）**：覆盖率并发配置（`backend/pyproject.toml`）随本分支提交；本 PR（#51）CI 后端门禁已通过（run 52716764023），收口记录不再把 93% 归因于旧 CI（PR #49/main 运行时为 89%）。
   - **F4（负责人决策）**：TD-077 原始 30 条 Minor 明细缺失仍待负责人确认替代处置口径（见 §6 前文），不默认为已关闭。
   - **F5（文档，已修）**：移除全部占位符、更正 57 条次计数、修正 60 字与首页空态证据表述、补 `review-log.md` 本轮审查条目、统一 design 旧句/分段数/`previous_count = 0` 口径与 README 文档入口。
   - **F6–F8（Minor）**：design §12 增“k6 HTTP 响应时间作首屏验收代理、未单采浏览器 LCP（层 3 补）”说明并在本记录 §8 列为差距；服务层 60 字二次截断/E2E 清理脚本/home 缓存空串解析等非阻断项记录为后续改进（不改 M3 收口结论）。

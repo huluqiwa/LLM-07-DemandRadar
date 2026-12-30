@@ -10,8 +10,8 @@
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行（60 评价词 + 29 品类别名，迁移 0003 已应用并 seed）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
 | 技术债 | **77 条**（TD-001~TD-077）：DR-034 新增 TD-059~TD-062；Hotfix A 新增 TD-063~TD-072（TD-071 已关闭、TD-072 已于 M3 收口完成）；Hotfix B 新增 TD-073；Hotfix C 新增 TD-074（搜索日志进程内缓冲 + 定时落库 + `synchronous_commit=off` 的丢失边界）、TD-075（意图参考表 30s 进程内缓存）、TD-076（参考表重建锁无超时/ reset 仅测试）；M3 收口新增 TD-077（原 30 条 Minor 逐条明细未落盘，待负责人确认处置口径）；TD-005 本轮已完成、TD-010/TD-017/TD-025 补收口复核记录、TD-068 已完成、TD-069 更新（前端缓存单测已补）；除 TD-077 待负责人确认外无未处置条目 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 4 workers；api 8 进程；postgres max_connections=200） |
-| 分支 | `main` 最新 `713a7ad`（PR #49 Hotfix C 合并后）；当前工作分支 `docs/20261230-m3-closure`（M3 收口验收记录 + TD 更新 + `pyproject.toml` 覆盖率并发配置，待提交 PR）；M4 首个功能点分支在 M3 收口确认并从合并后的 main 拉 |
-| 最近 CI | main 最新 `713a7ad`（PR #49 Hotfix C 合并后）推送 CI（run 52712051685）**四 check success**（密钥扫描 / 变更范围识别 / 后端门禁 / 前端门禁）；PR #49 CI（run 52610410235 / 52610880582）全绿；PR #46 main CI（run 51989867880）success；PR #47 / #48 main CI 分别 52506767633 / 52567936144 success |
+| 分支 | `main` 最新 `713a7ad`（PR #49 Hotfix C 合并后）；当前工作分支 `fix/20261230-m3-closure`（**PR #51**：M3 收口前复审修复 F1/F2 + 覆盖率并发配置 + M3 验收记录 + TD 更新；CI 四 check 全绿，待负责人授权合并并确认收口）；M4 首个功能点分支在 PR #51 合并且负责人确认收口后从 main 拉 |
+| 最近 CI | **PR #51 CI（run 52716764023）四 check 全绿**（变更范围识别 / 前端门禁 / 后端门禁含覆盖率并发配置 / 密钥扫描），待负责人授权合并；main 最新 `713a7ad`（PR #49 Hotfix C 合并后）推送 CI（run 52712051685）四 check success；PR #49 CI（run 52610410235 / 52610880582）全绿；PR #46 main CI（run 51989867880）success；PR #47 / #48 main CI 分别 52506767633 / 52567936144 success |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
@@ -68,7 +68,7 @@
 | 验收记录 | `docs/milestone-M3-closure.md`：M3 收口条件 5 项全部达标、DR-031~034 共 20 条 GWT 逐条核对、D17-P1~P5 闭环、里程碑级验证（后端 391 passed / 关键包分支覆盖率 **93%**（全量 app 90%，TD-072 修复后提高）/ E2E **32 passed** / k6 五场景达标 / alembic 0003 head 无漂移 / 7 容器 healthy / 文档一致） |
 | 技术债评审 | 77 条全部有处置（已完成 15 / 已采纳 34 / 已延后 27 / 已拒绝 1）；本轮 TD-005、TD-072 → 已完成；TD-010/017/025 补收口复核；新增 TD-077（原 30 条 Minor 逐条明细未落盘，待负责人确认处置口径） |
 | 补充独立复审 | 收口前对当前 M3 代码做独立复审（结果见 `docs/review-log.md`“M3 收口前补充独立复审”）：无红线级 Blocker；2 个 Major 已修（F1 所有无证据兜底统一给关注按钮+纠错入口并新增 E2E；F2 embeddings 改为 `service_started` 不拖垮整站）、F3 覆盖率配置由本分支 PR CI 复核、F4 TD-077 待负责人确认、F5/F8 文档已修正、F6–F8 非阻断项记入收口记录 §8 |
-| 待负责人确认 | ① M3 收口是否通过（确认后进入 M4，先 DR-041 鉴权，设计简报先行）；② 是否接受 TD-077 的处置口径（以 Hotfix A/B/C 复审 + 收口前补充复审替代原始 30 条明细逐条追溯，推荐） |
+| 待负责人确认 | ① **PR #51**（收口前复审修复 + 验收记录）是否授权合并；② M3 收口是否通过（确认后进入 M4，先 DR-041 鉴权，设计简报先行）；③ 是否接受 TD-077 的处置口径（以 Hotfix A/B/C 复审 + 收口前补充复审替代原始 30 条明细逐条追溯，推荐） |
 
 ### 1.12 DR-033 做到哪了（2026-12-26，已合并 PR #41）
 
