@@ -233,6 +233,36 @@ test.describe("搜索三分支（DR-034）", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  test("长句无主题的验证假设兜底同样给最接近簇、关注按钮与纠错入口", async ({
+    page,
+    request,
+  }) => {
+    const query = "我很想知道大家平时都是怎么用这个工具的";
+    const api = await fetchSearch(request, query);
+    expect(api.intent, "长句命中长度信号，应为验证假设").toBe("verify_hypothesis");
+    if (api.intent !== "verify_hypothesis") {
+      return;
+    }
+    expect(api.intent_source, "不是低分兜底，应标记 scored").toBe("scored");
+    expect(api.conclusion.fallback, "无目标主题/证据时结论降级").toBe(true);
+    expect(api.closest_clusters.length, "仍返回最接近的 3 个簇").toBe(3);
+    expect(api.watch_cta_enabled, "所有无证据兜底都提供关注按钮").toBe(true);
+    expect(api.correction_enabled, "所有无证据兜底都提供纠错入口").toBe(true);
+    expect(api.product_options.length).toBeGreaterThan(0);
+
+    await submitSearch(page, query);
+    const fallbackText = page.locator('[data-testid="search-conclusion-fallback"]');
+    await expectInFirstScreen(fallbackText, "兜底结论");
+    await expect(fallbackText).toHaveText(api.conclusion.text);
+    await expect(
+      page.locator('[data-testid="closest-clusters"] [data-testid="cluster-card"]'),
+    ).toHaveCount(3);
+    await expect(page.locator('[data-testid="watch-cta"]')).toBeVisible();
+    await expect(page.locator('[data-testid="search-correction"]')).toBeVisible();
+    await expectSiteCopyWithoutForbiddenWords(page);
+    await expectNoHorizontalOverflow(page);
+  });
+
   test("空查询、超长查询与特殊字符：给出提示与搜索框，按纯文本渲染", async ({ page }) => {
     await page.goto("/search");
     await expect(page.locator('[data-testid="search-empty"]')).toBeVisible();

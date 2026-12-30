@@ -68,6 +68,9 @@ pythonpath = ["."]
 [tool.coverage.run]
 branch = true
 source = ["app"]
+# SQLAlchemy 异步会话在 greenlet 中恢复协程：不声明 greenlet 并发时，真库用例在 await 之后的
+# 代码行会被漏记（TD-072；按 SQLAlchemy 官方 coverage 指引配置后复测）
+concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]
 show_missing = true

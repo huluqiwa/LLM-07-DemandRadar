@@ -225,7 +225,7 @@
   9. 每日任务两次加载簇表 → 移除 `fetch_active_clusters` / `ACTIVE_CLUSTER_STATUSES`，改用 `count_published_clusters` 计数查询（与 `count_archived_clusters` 同构）。
 - **未在浏览器实测的分支（如实）**：dev 库 50 款产品全部在架，“已停用（不参与排序）”的 UI 分支只有后端接口测试与代码审查兜底，Playwright 未在真实数据上触发；E2E 的逐行标注断言在 dev 数据上验证的是“样本充足 / 样本区间不足”两个分支。
 - **修复后**：按 AGENTS 8.3.7“只有 Minor 可修复后随汇报说明”，未再起独立复审轮次；修复内容为单行缺陷修复 + 文档/测试加强 + 查询简化，均由实现者自审并在完成汇报中列明。
-- **PR / CI**：PR #48（`hotfix/DR-032-profile-consistency`，3 个提交：`27cbaad` 资料页 / `cb52e05` 指标 / `43e8e7e` 文档）四 check 全绿（run 52511744979：变更范围识别 / 前端门禁 / 后端门禁 / 密钥扫描）；待负责人合并。
+- **PR / CI**：PR #48（`hotfix/DR-032-profile-consistency`，3 个提交：`27cbaad` 资料页 / `cb52e05` 指标 / `43e8e7e` 文档）四 check 全绿（run 52511744979：变更范围识别 / 前端门禁 / 后端门禁 / 密钥扫描）；已由负责人授权 squash 合并 → `8fc0d3a`，main 推送 CI（run 52567936144）success。
 
 ## Hotfix C 独立审查（分支 `hotfix/D17-performance`，2026-12-30）
 
@@ -251,9 +251,24 @@
   - **R7** 文档与测试数未对齐、staged 与工作树不一致：最终全量测试数以 `pytest -q` 输出为准统一（Hotfix C 新增 15 项 → 390 passed；其中 `test_public_search.py` 新增 12 项、`test_config.py` 新增 3 项），提交前统一重新 `git add` 全部文档并核对；`review-log` 引用的证据文件改为实际入库的 `benchmarks/k6-m3-final-checks.txt` 与 `benchmarks/k6-m3-rerun.tsv`。
   - **R8** design/简报旧句未标注 Hotfix C 修订：`design.md` ADR-12/13 与 §4.6/§4.7 旧状态段、`DR-032`/`DR-033` 简报旧句补“Hotfix C 已修订”指针；`DR-034` 附记补 TD-076 归属说明。
 - **复审后最终验证（实现者执行，2026-12-30）**：后端全量 `pytest -q` **390 passed**、关键包分支覆盖率 **89%**、ruff/format/mypy 通过；前端 lint/typecheck/`test:cache`（10 项）/build 通过；Playwright E2E **31 passed**（最终镜像）；最终构建五场景 200 VU × 5 分钟 P95 89/196/193/433/73 ms、错误率 0%，200 VU × 30s 带响应体内容断言全部通过，14 个阶段前后端错误日志 0 命中（`benchmarks/k6-m3.md §7`、`benchmarks/k6-m3-final-checks.txt`、`benchmarks/k6-m3-rerun.tsv`）；`docker compose config --quiet` 通过；测试/压测数据已清理（`search_log` 271 行基线、`feedback` e2e 0 行、Redis 总闸键已清）。
-- **PR / CI**：PR #49（`hotfix/D17-performance`，5 个提交：后端 / 前端 / 部署配置 / 压测证据 / 文档）四 check 全绿（run 52610410235：变更范围识别 / 前端门禁含 `test:cache` / 后端门禁 / 密钥扫描）；待负责人授权合并。
+- **PR / CI**：PR #49（`hotfix/D17-performance`，5 个提交：后端 / 前端 / 部署配置 / 压测证据 / 文档）四 check 全绿（run 52610410235：变更范围识别 / 前端门禁含 `test:cache` / 后端门禁 / 密钥扫描）；已合并 main `713a7ad`（squash），main 推送 CI（run 52712051685）success。
 - **未验证/如实记录**：复审者（独立子 Agent）只跑了 `pytest --collect-only`、`npm run test:cache` 与针对新文件的 ESLint，未复跑全量测试/构建/E2E；**Node 22 上 `test:cache` 已在 PR #49 CI 的前端门禁中通过**（本机 Node 24.11 验证通过，`.nvmrc` 为 22 且 GitHub Actions 取最新 22.x，依赖 Node ≥22.18 原生类型剥离）；F4 压测报告在复审后由实现者回填，复审轮次内未复核数字；CI 只覆盖 lint/typecheck/test:cache/build 与后端全量，不包含 k6/E2E（E2E 与 k6 由本地最终镜像执行）。
 - **新增技术债**：TD-074 改写、TD-075、TD-076；TD-069 更新（缓存模块已有 node:test 单测）。
+
+## M3 收口前补充独立复审（2026-12-30，分支 `fix/20261230-m3-closure`）
+
+- **审查方式**：独立子 Agent 对当前 M3 代码（main `713a7ad` + 分支改动）做收口前补充复审：核对 DR-031~034 GWT 证据、红线（草稿过滤 / 不返回 body / 60 字 / 无今天今日 / 外链 / 375px）、Hotfix A/B/C 当前实现与文档一致性；复审者实跑 `pytest --collect-only`（390）、纯单元 53 项、`npm run test:cache`（10）、ruff/format/mypy、`coverage report`（关键包 93% / 全量 90%）、`alembic heads`（0003 head）。
+- **结论**：代码主体达标、无红线级 Blocker；**2 个代码/部署 Major（F1、F2）+ 1 个 CI 证据项（F3）+ 1 个负责人决策项（F4）+ 1 个文档 Major（F5）+ 3 个 Minor（F6–F8）**。
+- **逐条处置**：
+  - **F1（Major，已修）**：`_verify_fallback` 只在低分时开启关注按钮与纠错入口，高分命中评价词但窗口无证据（“客服”）或长句无主题时返回兜底结论却缺少按钮 → 改为所有无证据兜底统一 `watch_cta_enabled=True`、`correction_enabled=True` 并加载产品选项；更新 `test_high_score_verify_without_aggregate_degrades`、`test_length_only_verify_does_not_guess_theme` 断言；新增 E2E“客服”用例（验证关注按钮、纠错表单、3 个最接近簇；E2E 31 → 32 passed）。
+  - **F2（Major，已修）**：`docker-compose.yml` 中 api / worker 对 embeddings 的依赖是 `service_healthy`，bge-m3 启动失败会拖垮整站 → 改为 `service_started`（只保证启动顺序；搜索自动跳过向量召回、入库走向量待处理队列）；`test_compose.py` 更新并新增 worker 断言。
+  - **F3（Major，已处理口径）**：收口记录把本地 93% 覆盖率写成由 PR #49 / main CI 验证，实际该并发配置在分支工作区尚未过 CI → 收口记录改为“本地实测 93%，由本分支 PR CI 后端门禁复核”；不引用旧 CI 作为 93% 证据。
+  - **F4（收口前置，负责人决策）**：TD-077（原 30 条 Minor 逐条明细未落盘）在负责人明确接受替代口径前按 `review-log.md` 规则视为未处置项 → 不改代码，收口记录如实披露并请负责人确认（推荐接受 Hotfix A/B/C 复审 + 收口前补充复审 + TD 台账作为替代口径；否则对当前 M3 全量代码重新完整复审）。
+  - **F5（Major，已修）**：移除闭包/交接占位符；更正“100 余条次”为 57 条次（A 31 / B 9 / C 17）；60 字与首页空态证据按实际测试能力改写；补本条审查记录；design 9→12 分段、`recent_count > 0 && previous_count = 0` 口径、历史旧句指针；README 加 M3 收口记录入口；PR #48 合并状态回填。
+  - **F6（Minor，已处理）**：design §12 明确 M3 以 k6 HTTP 响应时间作为 SSR 首屏验收代理，未单采浏览器 LCP（层 3 staging 补，记入收口记录 §8 差距）。
+  - **F7（Minor，记录）**：服务层 60 字二次截断不统一、首页空态/需求卡 60 字无单独 E2E、E2E 数据清理靠手工、`home-html-cache.ts` 空串 TTL 语义与 `page-html-cache` 不一致 → 非阻断，记入 `docs/milestone-M3-closure.md §8` 差距清单，后续 M4/层 3 处理（本 PR 未改代码）。
+  - **F8（Minor，已修）**：README 文档入口、spec 历史句指向 M3 收口、TD-003 复查时点对齐、handoff TD-072 历史句更新与“除 TD-077 待确认外”说明。
+- **修复后复测**：后端全量 **391 passed**（新增 1 项 compose 测试；关键包 93% / 全量 90%，`concurrency = ["greenlet", "thread"]`）、前端 `test:cache` 10 项、E2E **32 passed**（最终镜像）、ruff/format/mypy 通过；**PR #51 CI（run 52716764023）四 check 全绿**（含后端门禁覆盖率门槛）；待负责人授权合并并确认 M3 收口。
 
 ## 特别约定
 

@@ -102,8 +102,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      # 嵌入服务是可选依赖（规范 §3.5）：只保证启动顺序，不要求先 healthy，
+      # 否则 bge-m3 启动失败会拖垮整站；不可用时搜索自动跳过向量召回、入库走待嵌入队列
       embeddings:
-        condition: service_healthy
+        condition: service_started
     mem_limit: 1536m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/livez',timeout=3)"]
@@ -128,8 +130,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      # 同 api：嵌入服务只保证启动顺序，不阻塞 worker 启动（不可用时嵌入任务走待处理队列）
       embeddings:
-        condition: service_healthy
+        condition: service_started
     mem_limit: 1024m
     healthcheck:
       test: ["CMD", "python", "-c", "import sys;sys.exit(0 if __import__('app.runtime',fromlist=['x']).heartbeat_is_fresh('worker') else 1)"]
