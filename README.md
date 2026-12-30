@@ -19,6 +19,7 @@
 | M2 收口验收证据 | `docs/milestone-M2-closure.md` |
 | M3 收口验收记录（负责人已确认） | `docs/milestone-M3-closure.md` |
 | DR-041 鉴权设计简报（K1–K8 已确认） | `docs/design-briefs/DR-041.md` |
+| DR-042 收藏与反馈设计简报（待负责人确认 K1–K6） | `docs/design-briefs/DR-042.md` |
 | 采哪些 App | `docs/product-candidates.md` |
 
 ## 目录约定
