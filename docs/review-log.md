@@ -298,6 +298,23 @@
 - **PR / CI / 合并**：PR #54（`feature/DR-041-auth`，按后端/配置/前端/文档/复审修复/回填分提交）；首次推送 CI 后端门禁 1 failed（`test_config` 用例逐项删 `JWT_SECRET` 后依赖本地根 `.env`，CI 无 `.env` 导致后续用例报缺键），修复提交 `525d4d3` 固定 baseline 后，PR CI 四 check 全绿（run 52748950920：变更范围识别 / 密钥扫描 / 前端门禁 35s / 后端门禁 2m33s，后端 418 passed、关键包覆盖率门槛通过）；最终提交 `8886bc3` CI run 52750220020 四 check 全绿；负责人确认授权后 squash 合并 main `abec1f5`、feature 分支已删，main 推送 CI（run 52769454585）success。
 - **新增技术债**：TD-078~TD-083（TD-083 前端自动刷新未接线；TD-080 更新同步写/匿名 401 放大说明）。
 
+## DR-042 收藏与反馈独立审查（2026-12-31，分支 `feature/DR-042-favorites-feedback`，高风险）
+
+- **审查方式**：独立子 Agent（与实现者不同上下文）只读审查 `git diff --staged`（57 文件，约 +3219/−68）；实现者提供本地门禁结果（后端 433 passed / 关键包 93%；前端单测 20 / build；E2E 44），复审者未复跑全量。
+- **第 1 轮**：0 Blocker / 2 Major / 6 Minor，结论“不可合并（先修 M1、M2 并复审）”。
+  - **M1（Major，已修）**：`proxy.ts` 在 `/admin` 请求无 Cookie（access Cookie Max-Age 到期被浏览器删除、refresh Cookie Path=/api/auth 又不随 `/admin` 发送）时直接放行，SSR 续期在真实过期场景不触发；E2E 用“非过期但非法”access Cookie 掩盖 → 去掉无 Cookie 短路（无 access 也跳 `/api/auth/session-refresh` 由 refresh Cookie 决定）；成功回跳带 `auth_refreshed=1` 防循环；E2E 改为 `clearCookies({name:"dr_access"})` 真实过期场景并验证 `/admin` 自动续期。
+  - **M2（Major，已修）**：反馈正文校验把 `\n` 当控制字符拒绝，前端 4 行 textarea 多行反馈必 422 → 新增 `has_unsafe_multiline_chars`，CRLF/CR 归一为 LF，允许 `\n`/`\t`，其余控制字符/双向控制符/标签字符仍拒绝；单测与 E2E 补多行用例并断言入库内容。
+  - **m1（Minor，已修）**：`/account` 未接 SSR 续期 → `proxy.ts` matcher 加入 `/account`，`session-refresh` 允许安全跳回 `/admin` 或 `/account`；E2E 在收藏/反馈用例末尾验证 access 缺失时 `/account` 自动续期。
+  - **m2（Minor，已修）**：删除用户密码确认无限流/不走锁定/无审计 → 复用 `failed_login_count`/`locked_until`（5 次/15 分钟，第 6 次即使正确也 429 + Retry-After），写 `account_delete_failure/account_delete_locked/account_deleted` 审计（不记密码）；真库测试覆盖。
+  - **m3（Minor，已修）**：`authFetch` 对任意 401 刷新重试（密码错误也刷新+重复 DELETE）→ 只在 401 body `code === "unauthorized"` 时刷新；单测覆盖 `invalid_credentials` 不刷新不重试。
+  - **m4（Minor，已修）**：游客公开页初始探测触发 `/api/auth/refresh` 并写 `refresh_rejected` 审计 → 无 refresh Cookie 的刷新请求不再写审计（保留 401），客户端并发仍单飞；减少匿名流量对审计文件放大。
+  - **m5（Minor，已修）**：`/api/admin/feedback` 响应缺 `Cache-Control: no-store` → trace 中间件把 `/api/admin` 及子路径加入 no-store；真库测试断言响应头。
+  - **m6（Minor，已修）**：测试/文档缺口 → 补删除用户游客 401、删除后旧 access 调收藏/反馈 401、并发同键反馈只一行、归档后收藏列表不再返回、多行反馈、真实 access 过期续期、账号页续期；修正 handoff §7 连续编号 2。
+- **修复后复测（实现者）**：后端全量 **435 passed**（新增 17 项：`test_engagement_units.py` 9 + `test_engagement.py` 8；M2 修复新增并发同键与删除密码锁 2 项），关键包分支覆盖率 **93%**；ruff/format/mypy 与静态词表扫描通过；前端 lint/typecheck/`test:unit` **21 项**/build 通过；Playwright E2E **44 passed**（真实 access 过期续期、多行反馈、/account 续期；管理员临时账号跑后清理）；测试数据已清理。
+- **第 2 轮复审（增量）**：0 Blocker / 0 Major / 5 Minor，结论“可合并”；原 M1/M2、m1–m5 逐项复核通过。5 条 Minor 处置：① 暂存区缺 `backend/app/routers/auth.py` 的 `trace_id` 传递（工作树已改未暂存）→ 已重新暂存；② 删除用户审计与 trace_id 缺测试断言 → `test_gwt4` 断言 `account_deleted`（user_id、result、path、trace_id 与响应头一致、无密码），锁定用例断言失败/锁定事件 trace_id 非空；③ handoff §7 编号仍乱 → 重排为连续 1–7 并移除重复的“接着 DR-042”；④ `proxy.ts` 首跳 origin 依赖 `request.url` → 复用与 session-refresh 一致的公开 origin（Host/转发头）；⑤ 文档一致性：补 `refresh_rejected` 缺 Cookie 不记审计例外、TD-083 补 `/account`、README 改“DR-042 实现后”、handoff/设计简报状态更新为复审可合并待 PR。
+- **未验证/如实记录**：复审者未复跑全量（只读审查 + 引用实现者门禁结果）；未上线；管理员后台反馈处理动作未做（TD-084）；未做 200 VU 压测（登录写接口不在首屏门槛）。
+- **新增/更新技术债**：TD-061、TD-083 → 已完成；新增 TD-084（后台待处理反馈只读，去 DR-045/DR-043）；合计 84 条（已完成 18 / 已采纳 36 / 已延后 29 / 已拒绝 1）。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。
