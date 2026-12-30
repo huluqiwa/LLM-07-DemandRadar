@@ -10,8 +10,8 @@
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行（60 评价词 + 29 品类别名，迁移 0003 已应用并 seed）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
 | 技术债 | **83 条**（TD-001~TD-083；已完成 16 / 已采纳 37 / 已延后 29 / 已拒绝 1，无未处置条目）：DR-041 新增 TD-078（自注册无邮箱验证/来源限流）、TD-079（登出后 access 最长 2h 有效）、TD-080（审计 JSONL 无轮转/保留自动化，含同步写入与匿名 401 放大说明）、TD-081（过期/撤销 session 行不清理）、TD-082（无后台踢下线/停用界面，服务层已留 `revoke_user_sessions`）、TD-083（前端自动刷新未接线，DR-042 接入）；其余见 `docs/tech-debt.md`；TD-077 已关闭 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 4 workers；api 8 进程；postgres max_connections=200） |
-| 分支 | `main` 最新 `abec1f5`（PR #54 squash 合并后，feature 分支已删）；DR-042 分支从 `main` 拉 |
-| 最近 CI | main 最新 `abec1f5`（PR #54 合并后）推送 CI（run 52769454585）success；PR #54 最终提交 `8886bc3` CI（run 52750220020）四 check 全绿（变更范围 / 密钥扫描 / 前端门禁 / 后端门禁）；上一轮 main `7deed03`（PR #53 合并后）run 52728711929 success |
+| 分支 | `main` 最新 `613deae`（PR #55 文档回填合并后）；DR-041 已合并 `abec1f5`；DR-042 设计简报在 `docs/DR-042-brief` 分支待负责人确认；编码分支确认后从 `main` 拉 |
+| 最近 CI | main 最新 `613deae`（PR #55 纯文档合并后）推送 CI（run 52770378810）success；PR #54 合并 `abec1f5` main CI run 52769454585 success；PR #54 最终提交 `8886bc3` CI run 52750220020 四 check 全绿 |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
@@ -91,6 +91,14 @@
 | 新增技术债 | TD-078 自注册无邮箱验证/来源限流；TD-079 登出后 access 最长 2h 有效；TD-080 审计 JSONL 无轮转/保留自动化（含同步写/匿名 401 放大）；TD-081 过期/撤销 session 行不清理；TD-082 无后台踢下线/停用界面（服务层留 `revoke_user_sessions`）；TD-083 前端自动刷新未接线（DR-042 接入） |
 | 未验证/遗留 | 未做 200 VU 压测（登录不在 M3/M4 在线性能门槛内；bcrypt cost 12 单次约 0.35s，已 `asyncio.to_thread` 避免阻塞）；管理员壳 E2E 依赖临时测试管理员（环境变量），默认跳过；未上线 |
 | 下一步 | ✅ 负责人授权后 squash 合并 main `abec1f5`，feature 分支已删，main 推送 CI（run 52769454585）success；下一步进入 DR-042 收藏与反馈（含账号删除，接入 `revoke_user_sessions` 与前端刷新 TD-083） |
+
+### 1.20 DR-042 收藏与反馈设计简报（2026-12-30，待负责人确认 K1–K6）
+
+| 项 | 结果 |
+| --- | --- |
+| 设计简报 | `docs/design-briefs/DR-042.md`：GWT-1~4、账号删除事务与删除记录、缓存页 Portal 交互、收藏/反馈幂等、后台 pending 列表、TD-083 自动刷新、TD-061 去留、候选方案对比、TDD 与场景示例；依赖 DR-041/DR-033；无新迁移 |
+| K1–K6 待确认 | K1 收藏接口自然键幂等与 GET cluster_ids；K2 反馈目标类型 1–500 字 + 命名空间键 + 后台只读 pending 列表；K3 保持 HTML 缓存 + 占位 Portal 注入登录入口/收藏/反馈；K4 账号删除（密码确认/同步硬删/删除记录无个人标识/管理员禁自助删除/`/account` 页）；K5 TD-083 客户端 authFetch + `/admin` middleware 刷新；K6 TD-061 关注按钮登录后写 general 反馈、游客引导登录 |
+| 下一步 | 本简报 PR → **等负责人逐项确认 K1–K6（确认前不写生产代码）** → 从 main 拉 `feature/DR-042-favorites-feedback` 按数据→接口→界面 TDD 开发 → 独立审查（高风险：删除/越权/幂等/缓存页水合）→ PR |
 
 ### 1.12 DR-033 做到哪了（2026-12-26，已合并 PR #41）
 
