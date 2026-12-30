@@ -108,19 +108,24 @@ def test_jwt_secret_length_and_token_ttl_validation(monkeypatch: pytest.MonkeyPa
         ("REFRESH_TOKEN_DAYS", "0"),
         ("REFRESH_TOKEN_DAYS", "366"),
     ]
+    baseline_secret = "x" * 32
+    monkeypatch.setenv("JWT_SECRET", baseline_secret)
     for key, value in bad_cases:
         monkeypatch.setenv(key, value)
         config_module.get_settings.cache_clear()
         try:
             with pytest.raises(MissingConfigError) as exc_info:
                 config_module.get_settings()
-            # 错误消息点名键名，但绝不包含配置值本身（密钥不入日志/异常）
+            # 错误消息点名键名；密钥值绝不进异常文本
             assert key in str(exc_info.value)
             if key == "JWT_SECRET":
                 assert value not in str(exc_info.value)
         finally:
             config_module.get_settings.cache_clear()
-            monkeypatch.delenv(key, raising=False)
+            if key == "JWT_SECRET":
+                monkeypatch.setenv(key, baseline_secret)
+            else:
+                monkeypatch.delenv(key, raising=False)
 
 
 def test_db_pool_settings_reject_invalid_values(monkeypatch: pytest.MonkeyPatch) -> None:
