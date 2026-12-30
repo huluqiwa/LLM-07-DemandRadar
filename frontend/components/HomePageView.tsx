@@ -23,7 +23,10 @@ function SiteHeader({ cutoff }: { cutoff: string | null }) {
           <p className="text-sm font-semibold tracking-wide text-slate-500">
             需求雷达 Demand Radar
           </p>
-          <CutoffBadge cutoff={cutoff} />
+          <div className="flex flex-wrap items-center gap-3">
+            <CutoffBadge cutoff={cutoff} />
+            <span data-auth-nav-slot />
+          </div>
         </div>
         <h1 className="mt-3 max-w-3xl text-2xl font-bold leading-tight tracking-tight text-slate-900 sm:text-3xl">
           把用户的真实抱怨，变成可溯源的需求判断。
@@ -44,7 +47,10 @@ function SiteFooter({ cutoff }: { cutoff: string | null }) {
     <footer className="mt-12 border-t border-slate-200 bg-white">
       <div className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <span>{SOURCE_NOTE}</span>
-        {cutoff ? <span>数据截止 {cutoff}</span> : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {cutoff ? <span>数据截止 {cutoff}</span> : null}
+          <span data-feedback-slot />
+        </div>
       </div>
     </footer>
   );

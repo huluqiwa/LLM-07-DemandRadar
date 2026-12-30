@@ -1,3 +1,4 @@
+import { SitePortals } from "@/components/SitePortals";
 import { getHomeHtml } from "@/lib/home-html-cache";
 
 // 每次请求现做 SSR（保持“数据截止日来自实时接口返回”的语义）；页面级 HTML 缓存由
@@ -6,5 +7,10 @@ export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const html = await getHomeHtml();
-  return <div dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <>
+      <div dangerouslySetInnerHTML={{ __html: html }} />
+      <SitePortals />
+    </>
+  );
 }

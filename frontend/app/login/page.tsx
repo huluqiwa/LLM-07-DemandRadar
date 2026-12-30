@@ -28,7 +28,7 @@ export default async function LoginPage({
           ← 返回榜单首页
         </Link>
         <h1 className="mt-4 text-2xl font-semibold tracking-tight text-slate-900">登录需求雷达</h1>
-        <p className="mt-1 text-sm text-slate-600">登录后可使用收藏与反馈（收藏功能随 DR-042 上线）</p>
+        <p className="mt-1 text-sm text-slate-600">登录后可使用收藏与反馈</p>
       </div>
       <LoginForm nextPath={nextPath} />
     </main>

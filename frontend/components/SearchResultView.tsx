@@ -42,7 +42,7 @@ function VerifyResultView({ data }: { data: SearchVerifyResponse }) {
         </p>
         {data.watch_cta_enabled ? (
           <div className="mt-5 border-t border-slate-100 pt-4">
-            <WatchCta />
+            <WatchCta query={data.query} />
           </div>
         ) : null}
       </section>
