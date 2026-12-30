@@ -19,7 +19,31 @@ npx playwright test --project=mobile-375         # 只跑 375px 版式
 npx playwright test e2e/search.spec.ts           # 只跑某个文件
 ```
 
-可选环境变量：`E2E_BASE_URL`（前台地址）、`E2E_API_URL`（公开 API 地址，用于发现数据与对账）。
+可选环境变量：`E2E_BASE_URL`（前台地址）、`E2E_API_URL`（公开 API 地址，用于发现数据与对账）、`E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD`（管理员后台壳用例的测试管理员凭据；未提供时该用例自动跳过）。
+
+## 鉴权用例（DR-041，`auth.spec.ts`）
+
+- 会通过注册接口/页面创建 `e2e-auth-*`、`e2e-login-*`、`e2e-next-*` 普通用户并登录/退出；跑完后按邮箱前缀清理（用户会话随级联删除），并清掉测试期间的搜索日志与纠错计数键：
+
+```sql
+DELETE FROM app_user WHERE email LIKE 'e2e-%@example.com';
+DELETE FROM feedback WHERE idempotency_key LIKE 'e2e-%';
+DELETE FROM search_log WHERE id > <测试前最大 id>;
+```
+
+- 管理员后台壳用例需要测试管理员：临时创建一个启用管理员（bcrypt cost 12，不要用真实管理员密码），带环境变量运行后删除该行：
+
+```sql
+-- 哈希由 Python bcrypt.gensalt(12) 生成；示例密码 E2e-Admin-Pass-9（仅本地测试）
+INSERT INTO app_user (email, password_hash, role, is_active, failed_login_count)
+VALUES ('e2e-admin@example.com', '<bcrypt-hash>', 'admin', true, 0);
+```
+
+```powershell
+$env:E2E_ADMIN_EMAIL="e2e-admin@example.com"; $env:E2E_ADMIN_PASSWORD="E2e-Admin-Pass-9"; npm run e2e
+```
+
+- 后端会向 `logs/audit.jsonl` 追加登录/越权审计事件；本地测试后可删除该测试日志文件（不要提交）。
 
 ## 约定
 
