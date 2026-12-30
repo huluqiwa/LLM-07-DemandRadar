@@ -120,9 +120,9 @@ jobs:
         working-directory: frontend
         run: npm run typecheck
 
-      - name: 缓存逻辑单测
+      - name: 前端单测（缓存与鉴权代理）
         working-directory: frontend
-        run: npm run test:cache
+        run: npm run test:unit
 
       - name: 构建
         working-directory: frontend

@@ -190,6 +190,8 @@ services:
       FRONTEND_WORKERS: ${FRONTEND_WORKERS:-4}
       # 纠错代理的单次请求体上限（字节）
       CORRECTION_MAX_BODY_BYTES: ${CORRECTION_MAX_BODY_BYTES:-2048}
+      # 鉴权代理（登录/注册/刷新/登出）的单次请求体上限（字节，DR-041）
+      AUTH_MAX_BODY_BYTES: ${AUTH_MAX_BODY_BYTES:-4096}
       TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:3000"
