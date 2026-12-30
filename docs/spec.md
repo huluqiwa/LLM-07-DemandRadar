@@ -216,14 +216,14 @@
 
 **依赖**：DR-001。**风险**：高。
 
-**实现结果（2026-12-30，K1–K8 已按推荐确认，分支 `feature/DR-041-auth`）**：
+**实现结果（2026-12-30，K1–K8 已按推荐确认；PR #54 已合并 main `abec1f5`，main CI run 52769454585 success）**：
 - 接口：`POST /api/auth/register`、`POST /api/auth/login`、`POST /api/auth/refresh`、`POST /api/auth/logout`、`GET /api/auth/me`；`/api/admin/*` 由中间件统一拦截（游客 401；非管理员/停用 403 + `logs/audit.jsonl` 审计 `admin_access_denied`），角色与启用状态每请求查库，不采信令牌里的角色声明。
 - 令牌与 Cookie：access 为 HS256 JWT（`JWT_SECRET`，2h，`dr_access` Path=/）；refresh 为不透明随机串（DB 只存 SHA-256，`dr_refresh` Path=/api/auth 7d）；HttpOnly、SameSite=Lax、Secure=COOKIE_SECURE；刷新每次轮换（旧行立即 `revoked_at`），旧令牌重放 401，并发只成功一次。
 - 锁定与密码：连续 5 次错误置 `locked_until=now+15min`（第 5 次仍 401，第 6 次起即使正确也 429 + `Retry-After`），到期自动解锁清零；bcrypt cost 12；密码 8–72 字节；邮箱 trim+lowercase+格式校验；未知邮箱/错误密码同一 401，停用用户凭据正确 403。
 - 管理员与审计：新增 CLI `python -m app.cli users ensure-admin`（复用 `resolve_operator_admin` 与 `.env` 初始管理员配置，幂等，不打印密码）；审计写 `logs/audit.jsonl`（JSON Lines 仅追加，字段不含邮箱明文/密码/令牌/Cookie）。
 - 前端：认证请求经 Next 同源代理 `/api/auth/[action]`（来源/JSON/体积上限 `AUTH_MAX_BODY_BYTES` 默认 4096/严格 UTF-8）；新增 `/login`、`/register`、最小 `/admin` 壳（未登录跳 `/login?next=/admin`、普通用户 403 文案、管理员显示“后台功能建设中”+ 退出）；公开页面渲染与缓存不改（登录入口与收藏按钮随 DR-042）。
 - 验证：后端全量 **418 passed**（新增 `test_auth_units.py` 9 项 + `test_auth.py` 17 项 + `test_config.py` 1 项）、关键包覆盖率 93%；前端 `test:unit` 16 项（新增 `auth-proxy.test.mjs` 6 项）；Playwright E2E **38 passed**（含 `auth.spec.ts` 6 项，新增连续 5 次错误锁定倒计时与代理本地拒绝 trace_id 断言；管理员壳用例用临时测试管理员验证后清理）；ruff/format/mypy 通过；`/api/admin` 越权 403 与审计、已删除用户 401、路径变体拦截、Cookie HttpOnly 与 Secure 开关、登录锁定/刷新轮换均由真库/浏览器测试覆盖。独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已全部修复：M1 邮箱大小写归一（注册/登录/CLI）、M2 启动加载 `config/auth.yaml` 与 JWT_SECRET/TTL 启动校验、代理空 body refresh/logout、guard 503/no-store/密钥不泄露/JWT 超长 sub 测试与文档补全等。
-- 新增 TD-078（自注册无邮箱验证/来源限流）、TD-079（登出后 access 最长 2h 有效）、TD-080（审计 JSONL 无轮转/保留自动化，含同步写入与匿名 401 放大说明）、TD-081（过期/撤销 session 行不清理）、TD-082（无后台踢下线/停用界面，服务层已留 `revoke_user_sessions`）、TD-083（前端自动刷新未接线，DR-042 接入）；独立审查与复审问题已全部修复；PR #54 已开，CI run 52748950920 四 check 全绿，待负责人授权合并。
+- 新增 TD-078（自注册无邮箱验证/来源限流）、TD-079（登出后 access 最长 2h 有效）、TD-080（审计 JSONL 无轮转/保留自动化，含同步写入与匿名 401 放大说明）、TD-081（过期/撤销 session 行不清理）、TD-082（无后台踢下线/停用界面，服务层已留 `revoke_user_sessions`）、TD-083（前端自动刷新未接线，DR-042 接入）；独立审查与复审问题已全部修复；PR #54 已合并 main `abec1f5`（squash），feature 分支已删，main 推送 CI run 52769454585 success。
 
 #### DR-042 收藏与反馈
 
