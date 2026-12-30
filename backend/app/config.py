@@ -111,4 +111,14 @@ def get_settings() -> Settings:
         raise MissingConfigError(
             "缺少必需配置: " + ", ".join(miss) + "。请在项目根目录 .env 中补齐。"
         )
-    return Settings()
+    settings = Settings()
+    # 关键配置的启动期范围校验（错误消息不包含任何密钥值）
+    if len(settings.jwt_secret.encode("utf-8")) < 32:
+        raise MissingConfigError(
+            "JWT_SECRET 长度不足 32 字节，请在项目根目录 .env 中用 openssl rand -hex 32 生成"
+        )
+    if not 1 <= settings.access_token_minutes <= 1440:
+        raise MissingConfigError("ACCESS_TOKEN_MINUTES 需在 1–1440 之间")
+    if not 1 <= settings.refresh_token_days <= 365:
+        raise MissingConfigError("REFRESH_TOKEN_DAYS 需在 1–365 之间")
+    return settings

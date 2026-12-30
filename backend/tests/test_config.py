@@ -97,6 +97,32 @@ def test_db_pool_settings_override_via_env(monkeypatch: pytest.MonkeyPatch) -> N
         config_module.get_settings.cache_clear()
 
 
+def test_jwt_secret_length_and_token_ttl_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """启动校验：JWT_SECRET 至少 32 字节；ACCESS_TOKEN_MINUTES 1–1440；REFRESH_TOKEN_DAYS 1–365。"""
+    from app import config as config_module
+
+    bad_cases = [
+        ("JWT_SECRET", "short-secret"),
+        ("ACCESS_TOKEN_MINUTES", "0"),
+        ("ACCESS_TOKEN_MINUTES", "1441"),
+        ("REFRESH_TOKEN_DAYS", "0"),
+        ("REFRESH_TOKEN_DAYS", "366"),
+    ]
+    for key, value in bad_cases:
+        monkeypatch.setenv(key, value)
+        config_module.get_settings.cache_clear()
+        try:
+            with pytest.raises(MissingConfigError) as exc_info:
+                config_module.get_settings()
+            # 错误消息点名键名，但绝不包含配置值本身（密钥不入日志/异常）
+            assert key in str(exc_info.value)
+            if key == "JWT_SECRET":
+                assert value not in str(exc_info.value)
+        finally:
+            config_module.get_settings.cache_clear()
+            monkeypatch.delenv(key, raising=False)
+
+
 def test_db_pool_settings_reject_invalid_values(monkeypatch: pytest.MonkeyPatch) -> None:
     """连接池参数越界（0 / 负数 / 过小超时）在读取配置时就报错，不带病启动。"""
     from pydantic import ValidationError
