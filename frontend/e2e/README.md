@@ -27,9 +27,12 @@ npx playwright test e2e/search.spec.ts           # 只跑某个文件
 
 ```sql
 DELETE FROM app_user WHERE email LIKE 'e2e-%@example.com';
-DELETE FROM feedback WHERE idempotency_key LIKE 'e2e-%';
+DELETE FROM feedback WHERE idempotency_key LIKE 'e2e-%' OR content LIKE 'e2e-%';
+DELETE FROM feedback WHERE content LIKE '关注意向：%' AND user_id IS NULL;
 DELETE FROM search_log WHERE id > <测试前最大 id>;
 ```
+
+- 收藏/反馈/删除账号用例（`engagement.spec.ts`）还会产生删除记录 `logs/account_deletions.jsonl`；本地跑完后删除该测试日志文件（不要提交），并清 Redis 纠错总闸键。
 
 - 管理员后台壳用例需要测试管理员：临时创建一个启用管理员（bcrypt cost 12，不要用真实管理员密码），带环境变量运行后删除该行：
 

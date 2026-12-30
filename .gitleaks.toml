@@ -21,4 +21,5 @@ id = "generic-api-key"
     regexTarget = "line"
     regexes = [
       '''idempotency_key["']?\s*[:=]\s*["'][A-Za-z0-9_-]{4,64}["']''',
+      '''Idempotency-Key["']?\s*[:=]\s*["'][A-Za-z0-9_-]{4,64}["']''',
     ]

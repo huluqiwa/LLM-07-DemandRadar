@@ -43,6 +43,7 @@ def _valid_auth_yaml() -> dict[str, object]:
         "refresh_cookie_name": "dr_refresh",
         "refresh_cookie_path": "/api/auth",
         "audit_log_path": "logs/audit.jsonl",
+        "account_deletion_log_path": "logs/account_deletions.jsonl",
     }
 
 

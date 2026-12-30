@@ -2,6 +2,7 @@ import { createElement } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { SitePortals } from "@/components/SitePortals";
 import { getClusterDetail, getClusterEvidence } from "@/lib/api";
 import { isValidClusterId, parseClusterQuery } from "@/lib/cluster-url";
 import { isClusterPageDegraded } from "@/lib/degraded";
@@ -100,5 +101,14 @@ export default async function ClusterDetailPage({
     },
   });
 
-  return <div dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <>
+      <div dangerouslySetInnerHTML={{ __html: html }} />
+      <SitePortals
+        favoriteClusterId={Number(id)}
+        feedbackTargetType="cluster"
+        feedbackTargetId={Number(id)}
+      />
+    </>
+  );
 }

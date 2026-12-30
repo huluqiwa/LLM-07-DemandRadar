@@ -14,9 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth_config import AuthConfig, get_auth_config
 from app.config import Settings, get_settings
 from app.db import get_session
+from app.deps.auth import require_active_user
 from app.errors import error_response, get_trace_id
+from app.models.users import AppUser
 from app.schemas.auth import AuthResponse, AuthUser, CredentialsRequest
+from app.schemas.engagement import AccountDeleteRequest
+from app.services import account as account_service
 from app.services import auth as auth_service
+from app.services.account import AdminAccountDeleteForbiddenError
 from app.services.auth import (
     AuthError,
     AuthSessionResult,
@@ -196,3 +201,33 @@ async def me(request: Request, session: AsyncSession = Depends(get_session)) -> 
     if user is None:
         return _auth_error_response(request, UnauthorizedError())
     return AuthResponse(user=AuthUser.model_validate(user))
+
+
+@router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_account(
+    payload: AccountDeleteRequest,
+    request: Request,
+    user: AppUser = Depends(require_active_user),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    """删除当前普通用户：校验密码、清除收藏/反馈/会话并写无个人标识删除记录。
+
+    管理员用户禁止自助删除；当前密码不正确返回 401 且不删除任何数据；成功后清双 Cookie。
+    """
+    settings = get_settings()
+    config = get_auth_config()
+    try:
+        await account_service.delete_account(
+            session,
+            user=user,
+            password=payload.password,
+            config=config,
+            trace_id=get_trace_id(request),
+        )
+    except AdminAccountDeleteForbiddenError as exc:
+        return error_response(request, exc.status_code, exc.code, exc.message)
+    except AuthError as exc:
+        return _auth_error_response(request, exc)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    _clear_auth_cookies(response, settings=settings, config=config)
+    return response

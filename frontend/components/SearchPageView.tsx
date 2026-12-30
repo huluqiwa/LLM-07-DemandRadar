@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { SearchForm } from "@/components/SearchForm";
+import { SitePortals } from "@/components/SitePortals";
 
 const SOURCE_NOTE = "数据来源：App Store 公开评论与搜索联想词";
 
@@ -16,12 +17,15 @@ function PageHeader({ cutoff, query }: { cutoff: string | null; query: string })
           >
             需求雷达 Demand Radar
           </Link>
-          <span
-            data-testid="data-cutoff"
-            className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200"
-          >
-            {cutoff ? `数据截止 ${cutoff}` : "数据截止时间待更新"}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span
+              data-testid="data-cutoff"
+              className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200"
+            >
+              {cutoff ? `数据截止 ${cutoff}` : "数据截止时间待更新"}
+            </span>
+            <span data-auth-nav-slot />
+          </div>
         </div>
         <div className="mt-4 max-w-2xl">
           <SearchForm defaultValue={query} />
@@ -36,7 +40,10 @@ function PageFooter({ cutoff }: { cutoff: string | null }) {
     <footer className="mt-12 border-t border-slate-200 bg-white">
       <div className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <span>{SOURCE_NOTE}</span>
-        {cutoff ? <span>数据截止 {cutoff}</span> : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {cutoff ? <span>数据截止 {cutoff}</span> : null}
+          <span data-feedback-slot />
+        </div>
       </div>
     </footer>
   );
@@ -59,6 +66,7 @@ export function SearchPageShell({
         {children}
       </main>
       <PageFooter cutoff={cutoff} />
+      <SitePortals />
     </div>
   );
 }

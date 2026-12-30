@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { notFound } from "next/navigation";
 
+import { SitePortals } from "@/components/SitePortals";
 import { getProductProfile, getProductThemeEvidence } from "@/lib/api";
 import { isProfilePageDegraded } from "@/lib/degraded";
 import { getCachedPageHtml, pageCacheTtlMs } from "@/lib/page-html-cache";
@@ -88,5 +89,13 @@ export default async function ProductProfilePage({
     },
   });
 
-  return <div dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <>
+      <div dangerouslySetInnerHTML={{ __html: html }} />
+      <SitePortals
+        feedbackTargetType="product"
+        feedbackTargetId={Number(id)}
+      />
+    </>
+  );
 }

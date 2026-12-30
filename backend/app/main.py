@@ -21,12 +21,17 @@ from app.cluster_angles import get_cluster_angles_config
 from app.config import get_settings
 from app.db import get_session_factory
 from app.errors import error_response, get_trace_id
+from app.feedback_config import get_feedback_config
 from app.models.users import AppUser
+from app.routers import admin_feedback as admin_feedback_router
 from app.routers import auth as auth_router
+from app.routers import favorites as favorites_router
+from app.routers import feedback as feedback_router
 from app.routers import public as public_router
 from app.search_config import get_search_config
 from app.search_templates import get_conclusion_templates
 from app.services import public_search as search_service
+from app.services.auth import AuthError
 
 logger = logging.getLogger("demand_radar")
 
@@ -55,6 +60,9 @@ app = FastAPI(
 )
 app.include_router(public_router.router, prefix="/api")
 app.include_router(auth_router.router, prefix="/api")
+app.include_router(favorites_router.router, prefix="/api")
+app.include_router(feedback_router.router, prefix="/api")
+app.include_router(admin_feedback_router.router, prefix="/api")
 
 
 def _is_admin_path(path: str) -> bool:
@@ -153,9 +161,27 @@ async def attach_trace_id(
     response = await call_next(request)
     response.headers["X-Trace-Id"] = trace_id
     # 认证接口响应一律禁止缓存（含 /api/auth/me 与错误体），避免共享缓存保存登录态/用户信息
-    if request.url.path == "/api/auth" or request.url.path.startswith("/api/auth/"):
+    path = request.url.path
+    if (
+        path == "/api/auth"
+        or path.startswith("/api/auth/")
+        or path == "/api/favorites"
+        or path.startswith("/api/favorites/")
+        or path == "/api/feedback"
+        or path.startswith("/api/feedback/")
+        or path == "/api/admin"
+        or path.startswith("/api/admin/")
+    ):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.exception_handler(AuthError)
+async def auth_error_handler(request: Request, exc: AuthError) -> JSONResponse:
+    """鉴权业务异常统一成 {code, message, trace_id}（依赖注入抛出的 401/403 也走这里）。"""
+    return error_response(
+        request, exc.status_code, exc.code, exc.message, headers=exc.headers or None
+    )
 
 
 @app.exception_handler(RequestValidationError)
@@ -208,6 +234,7 @@ def _bootstrap() -> None:
     settings = get_settings()
     get_cluster_angles_config()
     get_auth_config()
+    get_feedback_config()
     get_search_config()
     get_conclusion_templates()
     logging.basicConfig(

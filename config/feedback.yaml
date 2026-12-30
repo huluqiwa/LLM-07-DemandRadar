@@ -1,0 +1,8 @@
+# feedback.yaml — 收藏与反馈接口的静态参数（DR-042）
+# 改后重启生效。账号删除记录路径在 config/auth.yaml（account_deletion_log_path）。
+feedback_min_chars: 1
+feedback_max_chars: 500
+idempotency_key_min: 8
+idempotency_key_max: 64
+admin_list_default_limit: 20
+admin_list_max_limit: 100

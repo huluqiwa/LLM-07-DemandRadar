@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-阶段三 层 1：**M2 已收口**；**M3 已收口（负责人 2026-12-30 确认）**——DR-031 榜单首页（PR #35，`b6b6041`）、DR-032 竞品档案页（PR #38，`df225b4`）、DR-033 需求卡页（PR #41，`cb4dbde`）、**DR-034 搜索三分支（PR #44，`3fe1b18`）**；**M4 第一个功能点 DR-041 鉴权登录已合并 main `abec1f5`（PR #54，main CI run 52769454585 success；独立审查首轮 0B/2M/11m 修复后复审 0B/0M/4m 已处理）**：`/api/auth/register|login|refresh|logout|me` + JWT 双令牌（httpOnly Cookie）+ `/api/admin/*` 中间件（游客 401 / 非管理员 403 + 审计）+ 登录 5 次/15 分钟锁定 + `logs/audit.jsonl` + `/login`、`/register`、最小 `/admin` 壳 + CLI `users ensure-admin`。DR-034 新增 `intent_term` 意图词表（迁移 `0003`，`python -m app.cli search seed-terms` 幂等灌库）、`config/search.yaml` 与 `prompts/conclusion.md` 模板；`GET /api/search` 按意图分流到竞品档案页、验证假设或品类概览，低分兜底返回最接近 3 个簇 + 关注按钮 + 纠错入口，不返回“无法理解”或空白页；`POST /api/search/corrections` 游客纠错写 `feedback` 候选池（幂等 + 两级计数闸）。在线不调模型，数字全部来自 SQL。**DR-041 实现后：后端全量 418 项测试、前端单测 16 项（缓存 10 + 鉴权代理 6）、Playwright E2E 38 项通过；M3 最终构建五场景 200 VU × 5 分钟压测全部达标**（首页 P95 89ms / 档案 196ms / 需求卡 193ms / 搜索页 433ms / 搜索接口 73ms，错误率 0%，带响应体内容断言无降级页）。收口复审 5 个问题由 Hotfix A（PR #47，`efdb3bc`）、Hotfix B（PR #48，`8fc0d3a`）、Hotfix C（PR #49，`713a7ad`）全部修复并合并；收口前补充复审修复、覆盖率并发配置与验收记录随 **PR #51 (`6ba7032`)** 合并；**M3 收口验收记录 `docs/milestone-M3-closure.md`，负责人 2026-12-30 已确认 M3 收口并同意 TD-077 替代口径（TD-077 关闭）**；技术债共 83 条（TD-001~TD-083）。**未上线**（层 3 未启动，本期无域名无 HTTPS）。
+阶段三 层 1：**M2 已收口**；**M3 已收口（负责人 2026-12-30 确认）**——DR-031 榜单首页（PR #35，`b6b6041`）、DR-032 竞品档案页（PR #38，`df225b4`）、DR-033 需求卡页（PR #41，`cb4dbde`）、**DR-034 搜索三分支（PR #44，`3fe1b18`）**；**M4 第一个功能点 DR-041 鉴权登录已合并 main `abec1f5`（PR #54，main CI run 52769454585 success）**；**M4 第二个功能点 DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，独立审查可合并，待 PR）**：收藏（`POST/DELETE/GET /api/favorites`，唯一键幂等 + 仅已发布簇）、反馈（`POST /api/feedback` + 后台 `GET /api/admin/feedback` 待处理列表 + `/admin` 展示）、删除用户（`DELETE /api/auth/account` 密码确认、单事务清除关联数据并写无个人标识删除记录、`/account` 页）、缓存页占位 + 客户端 Portal 登录入口/收藏/反馈、`authFetch` + `/admin` SSR 自动刷新（TD-083 关闭）、关注按钮写反馈（TD-061 关闭）：`/api/auth/register|login|refresh|logout|me` + JWT 双令牌（httpOnly Cookie）+ `/api/admin/*` 中间件（游客 401 / 非管理员 403 + 审计）+ 登录 5 次/15 分钟锁定 + `logs/audit.jsonl` + `/login`、`/register`、最小 `/admin` 壳 + CLI `users ensure-admin`。DR-034 新增 `intent_term` 意图词表（迁移 `0003`，`python -m app.cli search seed-terms` 幂等灌库）、`config/search.yaml` 与 `prompts/conclusion.md` 模板；`GET /api/search` 按意图分流到竞品档案页、验证假设或品类概览，低分兜底返回最接近 3 个簇 + 关注按钮 + 纠错入口，不返回“无法理解”或空白页；`POST /api/search/corrections` 游客纠错写 `feedback` 候选池（幂等 + 两级计数闸）。在线不调模型，数字全部来自 SQL。**DR-042 实现后：后端全量 435 项测试、前端单测 21 项（缓存 10 + 鉴权代理 6 + 客户端鉴权 5）、Playwright E2E 44 项通过；M3 最终构建五场景 200 VU × 5 分钟压测全部达标**（首页 P95 89ms / 档案 196ms / 需求卡 193ms / 搜索页 433ms / 搜索接口 73ms，错误率 0%，带响应体内容断言无降级页）。收口复审 5 个问题由 Hotfix A（PR #47，`efdb3bc`）、Hotfix B（PR #48，`8fc0d3a`）、Hotfix C（PR #49，`713a7ad`）全部修复并合并；收口前补充复审修复、覆盖率并发配置与验收记录随 **PR #51 (`6ba7032`)** 合并；**M3 收口验收记录 `docs/milestone-M3-closure.md`，负责人 2026-12-30 已确认 M3 收口并同意 TD-077 替代口径（TD-077 关闭）**；技术债共 84 条（TD-001~TD-084）。**未上线**（层 3 未启动，本期无域名无 HTTPS）。
 
 ## 先读哪份
 
@@ -19,7 +19,7 @@
 | M2 收口验收证据 | `docs/milestone-M2-closure.md` |
 | M3 收口验收记录（负责人已确认） | `docs/milestone-M3-closure.md` |
 | DR-041 鉴权设计简报（K1–K8 已确认） | `docs/design-briefs/DR-041.md` |
-| DR-042 收藏与反馈设计简报（待负责人确认 K1–K6） | `docs/design-briefs/DR-042.md` |
+| DR-042 收藏与反馈设计简报（K1–K6 已确认） | `docs/design-briefs/DR-042.md` |
 | 采哪些 App | `docs/product-candidates.md` |
 
 ## 目录约定
@@ -51,7 +51,7 @@ curl http://127.0.0.1:8000/healthz
 
 初始化采集目录（仅首次 / 灾后重建）：`docker compose exec -T api python -m app.cli products seed`
 初始化运营管理员（幂等，读 `.env` 的 `ADMIN_EMAIL` / `ADMIN_INIT_PASSWORD`）：`docker compose exec -T api python -m app.cli users ensure-admin`
-前台登录 / 注册 / 后台入口：<http://127.0.0.1:3000/login>、<http://127.0.0.1:3000/register>、<http://127.0.0.1:3000/admin>
+前台登录 / 注册 / 账号与数据 / 后台入口：<http://127.0.0.1:3000/login>、<http://127.0.0.1:3000/register>、<http://127.0.0.1:3000/account>、<http://127.0.0.1:3000/admin>
 手工采集一款产品：`docker compose exec -T api python -m app.cli collect reviews --track-id 6449834812`
 证据入库与向量补齐：`docker compose exec -T api python -m app.cli evidence run`（先 normalize 再 embed；仅补空向量）
 

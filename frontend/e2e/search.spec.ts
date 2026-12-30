@@ -213,11 +213,8 @@ test.describe("搜索三分支（DR-034）", () => {
       page.locator('[data-testid="closest-clusters"] [data-testid="cluster-card"]'),
     ).toHaveCount(3);
 
-    // “我要关注这类问题”：登录上线前只提示，不写库
-    await page.locator('[data-testid="watch-cta"]').click();
-    await expect(page.locator('[data-testid="watch-cta-notice"]')).toHaveText(
-      "关注功能将在登录上线后开放",
-    );
+    // “我要关注这类问题”按钮可见（DR-042 起游客点击会引导登录，见 engagement.spec.ts）
+    await expect(page.locator('[data-testid="watch-cta"]')).toBeVisible();
 
     // “这其实是某产品”纠错：真实提交一次（写 feedback 候选池）
     const select = page.locator('[data-testid="search-correction-select"]');
