@@ -1,15 +1,18 @@
+import { createElement } from "react";
 import { notFound } from "next/navigation";
 
-import {
-  ProductProfileDegraded,
-  ProductProfileView,
-} from "@/components/ProductProfileView";
 import { getProductProfile, getProductThemeEvidence } from "@/lib/api";
+import { isProfilePageDegraded } from "@/lib/degraded";
+import { getCachedPageHtml, pageCacheTtlMs } from "@/lib/page-html-cache";
 import { parseProfileQuery } from "@/lib/profile-url";
 import { isFromSearch } from "@/lib/search-url";
 
-// 档案页每次请求现做 SSR，仅由后端 Redis 做 300s 单层缓存（不加前端 HTML 缓存）。
+// 档案页仍按请求进入，但成功的页面渲染结果走进程内页面级 HTML 缓存
+// （lib/page-html-cache.ts，默认 300 秒、PROFILE_HTML_CACHE_TTL_MS 可调）：
+// 200 并发压测下 React SSR 是 CPU 瓶颈；过期后重建，降级页只缓存 5 秒。
 export const dynamic = "force-dynamic";
+
+const PROFILE_HTML_CACHE_TTL_MS = pageCacheTtlMs("PROFILE_HTML_CACHE_TTL_MS", 300_000);
 
 function isValidProductId(value: string): boolean {
   if (!/^[1-9]\d*$/.test(value)) {
@@ -33,32 +36,57 @@ export default async function ProductProfilePage({
 
   const rawSearch = await searchParams;
   const query = parseProfileQuery(rawSearch);
-  const result = await getProductProfile(id);
+  const fromSearch = isFromSearch(rawSearch.from);
+  const cacheKey = [
+    "profile",
+    id,
+    query.theme ?? "",
+    query.rating ?? "",
+    query.page,
+    fromSearch ? "search" : "direct",
+  ].join(":");
 
-  if (result.kind === "not_found") {
-    notFound();
-  }
-  if (result.kind === "error") {
-    return <ProductProfileDegraded />;
-  }
+  const html = await getCachedPageHtml({
+    key: cacheKey,
+    ttlMs: PROFILE_HTML_CACHE_TTL_MS,
+    render: async () => {
+      const result = await getProductProfile(id);
+      if (result.kind === "not_found") {
+        notFound();
+      }
+      // 动态导入：Next 禁止 Server Component 顶层静态导入 react-dom/server。
+      const [{ renderToStaticMarkup }, views] = await Promise.all([
+        import("react-dom/server"),
+        import("@/components/ProductProfileView"),
+      ]);
+      if (result.kind === "error") {
+        return {
+          html: renderToStaticMarkup(createElement(views.ProductProfileDegraded)),
+          degraded: true,
+        };
+      }
+      const profile = result.data;
+      const evidence = query.theme
+        ? await getProductThemeEvidence(profile.product.id, {
+            theme: query.theme,
+            rating: query.rating !== null ? String(query.rating) : null,
+            page: query.page > 1 ? String(query.page) : null,
+          })
+        : null;
+      const rendered = renderToStaticMarkup(
+        createElement(views.ProductProfileView, {
+          profile,
+          evidence,
+          activeTheme: query.theme,
+          activeRating: query.rating,
+          activePage: query.page,
+          fromSearch,
+        }),
+      );
+      // 下钻证据接口失败时视图渲染“暂时加载失败”降级块，整页同样按降级页只缓存 5 秒
+      return { html: rendered, degraded: isProfilePageDegraded(query.theme, evidence) };
+    },
+  });
 
-  const profile = result.data;
-  const evidence = query.theme
-    ? await getProductThemeEvidence(profile.product.id, {
-        theme: query.theme,
-        rating: query.rating !== null ? String(query.rating) : null,
-        page: query.page > 1 ? String(query.page) : null,
-      })
-    : null;
-
-  return (
-    <ProductProfileView
-      profile={profile}
-      evidence={evidence}
-      activeTheme={query.theme}
-      activeRating={query.rating}
-      activePage={query.page}
-      fromSearch={isFromSearch(rawSearch.from)}
-    />
-  );
+  return <div dangerouslySetInnerHTML={{ __html: html }} />;
 }

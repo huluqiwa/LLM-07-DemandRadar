@@ -106,10 +106,18 @@ function runHome() {
 
 function runProfile() {
   const id = pick(PRODUCT_IDS);
-  const res = http.get(`${FRONTEND}/product/${id}`, { tags: { name: 'profile' } });
+  // 带响应体的内容检查阶段交替访问档案首页与主题下钻页（?theme=unclassified），
+  // 后者能同时验证“证据区块未降级”（theme-evidence-degraded 不出现）。
+  const withTheme = __ITER % 2 === 1;
+  const url = withTheme
+    ? `${FRONTEND}/product/${id}?theme=unclassified`
+    : `${FRONTEND}/product/${id}`;
+  const res = http.get(url, { tags: { name: 'profile' } });
   const validators = { ...RECEIVED, 'status is 200': (r) => r.status === 200 };
   if (!DISCARD_BODIES) {
     validators['profile renders header'] = (r) => hasMarker(r, 'data-testid="profile-header"');
+    validators['profile evidence not degraded'] = (r) =>
+      !hasMarker(r, 'data-testid="theme-evidence-degraded"');
   }
   check(res, validators);
 }
@@ -121,6 +129,9 @@ function runCluster() {
   if (!DISCARD_BODIES) {
     validators['cluster renders top blocks'] = (r) =>
       hasMarker(r, 'data-testid="cluster-top-blocks"');
+    // 证据接口失败时 cluster-top-blocks 仍在，但会出现 evidence-degraded；一并断言
+    validators['cluster evidence not degraded'] = (r) =>
+      !hasMarker(r, 'data-testid="evidence-degraded"');
   }
   check(res, validators);
 }
@@ -131,6 +142,8 @@ function runSearchSsr() {
   const validators = { ...RECEIVED, 'status is 200': (r) => r.status === 200 };
   if (!DISCARD_BODIES) {
     validators['search page renders expected block'] = (r) => hasMarker(r, query.ssrMarker);
+    validators['search page not degraded'] = (r) =>
+      !hasMarker(r, 'data-testid="search-degraded"');
   }
   check(res, validators);
 }

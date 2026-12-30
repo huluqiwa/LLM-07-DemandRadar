@@ -8,10 +8,20 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api_config import ApiConfig, get_api_config
@@ -51,10 +61,14 @@ from app.services.public_search import (
     CorrectionProductNotFoundError,
     CorrectionRateLimitedError,
     InvalidSearchQueryError,
+    count_search_results,
     create_search_correction,
     get_public_search,
     get_search_embedder,
+    record_search_log,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["public"])
 
@@ -237,20 +251,37 @@ async def public_search(
     q: Annotated[str, Query(min_length=1, max_length=100, description="查询词")],
     session: Annotated[AsyncSession, Depends(get_session)],
     embedder: Annotated[Embedder | None, Depends(get_search_embedder)],
+    background_tasks: BackgroundTasks,
 ) -> Any:
     """搜索三分支入口：返回产品跳转、验证假设或宽泛探索结果。
+
+    搜索日志交给响应之后的后台任务记（进程内缓冲、合并批量落库），不占用请求的连接与响应时间。
 
     参数:
         q: 查询词，归一化后 1~100 字符。
         session: 数据库会话。
         embedder: 查询向量客户端（可降级跳过）。
+        background_tasks: FastAPI 后台任务，用于写搜索日志。
     异常:
         HTTPException 422: 查询词为空、超长或参数不合法。
     """
     try:
-        return await get_public_search(session, raw_query=q, embedder=embedder)
+        response = await get_public_search(session, raw_query=q, embedder=embedder, write_log=False)
     except InvalidSearchQueryError as exc:
         raise HTTPException(status_code=422, detail="查询词不能为空或超过长度上限") from exc
+    # 结果已算完，立即结束读事务把数据库连接还给连接池：后台日志任务（可能等别的请求落库）
+    # 不再占着本请求的连接，否则并发下连接池会被“握着连接等写日志”的请求占满（压测实测死锁）。
+    try:
+        await session.rollback()
+    except Exception as exc:  # noqa: BLE001 - 释放连接失败不影响已算好的响应
+        logger.warning("search session release skipped: %s", type(exc).__name__)
+    background_tasks.add_task(
+        record_search_log,
+        query=response.query[: get_search_config().max_query_chars],
+        intent=response.intent,
+        result_count=count_search_results(response),
+    )
+    return response
 
 
 @router.post("/search/corrections", response_model=SearchCorrectionResponse)

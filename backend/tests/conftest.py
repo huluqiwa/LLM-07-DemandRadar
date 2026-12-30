@@ -48,3 +48,15 @@ def migrated_db() -> Iterator[str]:
     else:
         os.environ["DATABASE_URL"] = old
     get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _reset_search_reference_cache() -> Iterator[None]:
+    """每个用例前后清空搜索参考表与搜索日志缓冲，避免用例之间相互串数据。"""
+    from app.services import public_search as search_service
+
+    search_service.reset_reference_cache()
+    search_service.reset_search_log_buffer()
+    yield
+    search_service.reset_reference_cache()
+    search_service.reset_search_log_buffer()

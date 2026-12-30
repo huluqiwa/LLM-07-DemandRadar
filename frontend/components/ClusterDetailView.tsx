@@ -1,4 +1,3 @@
-import Link from "next/link";
 
 import { AngleList } from "@/components/AngleList";
 import { ClusterEvidenceChain } from "@/components/ClusterEvidenceChain";
@@ -27,12 +26,12 @@ function PageHeader({ cutoff }: { cutoff: string | null }) {
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link
+          <a
             href="/"
             className="text-sm font-semibold tracking-wide text-slate-500 transition hover:text-slate-900"
           >
             需求雷达 Demand Radar
-          </Link>
+          </a>
           <span
             data-testid="data-cutoff"
             className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200"
@@ -85,9 +84,9 @@ export function ClusterDetailView({
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         <nav aria-label="面包屑" className="text-xs text-slate-500">
-          <Link href="/" className="hover:text-slate-900">
+          <a href="/" className="hover:text-slate-900">
             榜单首页
-          </Link>
+          </a>
           <span className="mx-2">/</span>
           <span>需求卡 · {cluster.title}</span>
         </nav>
@@ -277,12 +276,12 @@ export function ClusterDetailDegraded() {
             暂时无法加载这张需求卡，请稍后重试；你仍然可以使用搜索框。
           </p>
           <div className="mt-6">
-            <Link
+            <a
               href="/"
               className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-4 text-sm font-medium text-white transition hover:bg-slate-700"
             >
               返回榜单首页
-            </Link>
+            </a>
           </div>
         </section>
       </main>

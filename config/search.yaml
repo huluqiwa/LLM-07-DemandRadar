@@ -44,6 +44,18 @@ product_option_limit: 50
 embedding_timeout_ms: 500
 vector_top_evidence: 50
 
+# 参考表（产品/品类/意图词/主题 + 数据截止日）的进程内缓存秒数；0 表示不缓存。
+# 词表/产品改动最长延迟这么多秒生效（配置热改仍需重启）。
+reference_cache_ttl_seconds: 30
+
+# 搜索日志后台批量落库：进程内缓冲，满一批或距上次落库超过间隔时合并写一次；
+# 应用启动后台定时任务按间隔把剩余缓冲落库（可用性优先：日志可丢少量，见 TD-074）。
+search_log_flush_batch: 200
+search_log_flush_interval_seconds: 1.0
+search_log_max_buffer: 5000
+# 定时任务每次间隔最多连续写的批数（极端积压时分多个间隔清完）
+search_log_flush_max_batches_per_tick: 5
+
 # 产品档案最近 7 天新增主题变化
 recent_days: 7
 previous_days: 7

@@ -227,6 +227,34 @@
 - **修复后**：按 AGENTS 8.3.7“只有 Minor 可修复后随汇报说明”，未再起独立复审轮次；修复内容为单行缺陷修复 + 文档/测试加强 + 查询简化，均由实现者自审并在完成汇报中列明。
 - **PR / CI**：PR #48（`hotfix/DR-032-profile-consistency`，3 个提交：`27cbaad` 资料页 / `cb52e05` 指标 / `43e8e7e` 文档）四 check 全绿（run 52511744979：变更范围识别 / 前端门禁 / 后端门禁 / 密钥扫描）；待负责人合并。
 
+## Hotfix C 独立审查（分支 `hotfix/D17-performance`，2026-12-30）
+
+- 审查方式：独立子 Agent 审查 `git diff --staged`（35 个文件，+2159/−221），逐项对照 AGENTS §6.2 / §3.1 / §3.2 / §6.1.5 / §6.1.7 / §8.3、`docs/spec.md` D14 K6 修订 / D15 K6 修订 / D16 性能修订 / D17 P5、`docs/design.md` 与 `docs/tech-debt.md`；核对 `benchmarks/k6-m3.md §7` 与 CSV/本机 summary JSON 数字一致性；检查缓存键、降级路径、连接释放、并发单飞、日志缓冲、前端缓存与测试覆盖。
+- **第 1 轮：Blocker 0 / Major 5 / Minor 4，结论“不可合并”。** 10 条 finding 与修复（全部按建议修复）：
+  - **F1（Major）降级页误按正常页缓存 300s**：档案页下钻证据接口失败（`getProductThemeEvidence` 返回 null）、需求卡证据接口失败（`getClusterEvidence` 返回 null）时视图渲染降级块，但页面 `degraded` 仍为 false。修复：`product/[id]/page.tsx` 返回 `degraded: query.theme !== null && evidence === null`；`cluster/[id]/page.tsx` 返回 `degraded: evidence === null`；补前端缓存单测覆盖降级 TTL。
+  - **F2（Major）需求卡元数据缓存 300s 与 spec 30s 冲突**：`getClusterDetailCached` 用了页面缓存 TTL 且无单飞、页面 TTL=0 时元数据也被关。修复：独立 `CLUSTER_META_CACHE_TTL_MS`（默认 30000，0 关闭）；`ssrCacheGetOrLoad` 单飞、只缓存成功结果；design/spec/.env/compose 同步。
+  - **F3（Major）搜索日志无定时落库（低流量最后一批无限期留内存），TD-074 边界描述不成立**：修复：`main.py` lifespan 启动 `search_log_flush_loop` 后台任务按间隔把剩余缓冲落库，停机取消并写完剩余批次；每批按 `search_log_flush_batch` 截断；`_log_dropped` / `_log_failed` 计数并 warning（`dropped_total` / `failed_total`）；三个参数移入 `config/search.yaml`（F10）；TD-074 / spec / design 改写为真实边界；新增 3 项测试（定时落库、lifespan 停机落库、批次上限与丢弃计数）。
+  - **F4（Major）复测无法证明页面未降级**：`DISCARD_BODIES=1` 时只有状态码断言。修复：最终镜像上重跑——低并发带响应体内容冒烟 + 五场景 5 分钟 + 逐场景前端/API 错误日志计数 + 200 VU 带响应体内容断言（结果见 `benchmarks/k6-m3.md §7` 与 `benchmarks/k6-m3-final-checks.txt`）。
+  - **F5（Major）新增前端缓存无自动化测试**：修复：新增 `frontend/tests/cache.test.mjs`（`npm run test:cache`，CI 前端 job 新增步骤；第 2 轮 R5 后共 10 项），覆盖 TTL 解析空串/非法、命中、ttl=0、单飞、抛错清理、降级 TTL 取 min、FIFO 淘汰与上限、SSR 缓存读写/单飞/只缓存可缓存结果/失败清理、降级页判定纯函数与两类缓存互不影响。
+  - **F6（Minor）handoff / README 状态、测试数偏差、k6 报告措辞**：修复：测试数更正；`test_search_api_keeps_skipped_vector_timeout_short` 更名 `test_search_api_returns_200_when_embedder_unavailable`；handoff/README 回填分支、门禁、E2E 与审查结果；k6 报告“4 个渲染 worker”改“4 个 Node worker”。
+  - **F7（Minor）连接池参数无取值校验、注释漏 worker/scheduler**：修复：`Field(ge/le/gt)` 校验三个池参数 + 测试覆盖非法值；注释补公式。
+  - **F8（Minor）TTL 环境变量空串被解析为 0**：修复：`envNumber` 对空串/空白回落默认；测试覆盖。
+  - **F9（Minor）参考表单飞锁无超时、reset 非并发安全**：修复：reset docstring 标明仅供测试；登记 TD-076（stale-while-revalidate 与锁等待超时评估）。
+  - **F10（Minor）关键阈值写死**：修复：后端 `search_log_flush_batch` / `search_log_flush_interval_seconds` / `search_log_max_buffer` 进 `config/search.yaml`；前端 `PAGE_HTML_CACHE_MAX_ENTRIES` / `PAGE_HTML_CACHE_DEGRADED_TTL_MS` / `SSR_DATA_CACHE_MAX_ENTRIES` / `CLUSTER_META_CACHE_TTL_MS` 进 `.env` 与 compose；design 配置表同步。
+- **第 2 轮复审（增量）：Blocker 0 / Major 0 / Minor 8，结论“可合并”。** 上一轮 F1–F10 修复逐项复核通过（仅 F4 最终报告与 F6 最终文档待回填）；8 条 Minor 处置：
+  - **R1** 停机取消定时任务可能丢正在写的一批：`_flush_search_log_buffer` 捕获 `asyncio.CancelledError` 时把本批放回缓冲队首再抛出（停机收尾强制 flush 重写，极端可能重复少量日志）；`main.py` 对后台任务非取消异常记 warning；TD-074/spec/design 措辞改为“尽量写完”。
+  - **R2** `flush_search_log_buffer` 终止条件与积压吞吐：`_flush_search_log_buffer` 改为返回本批条数，`flush_search_log_buffer` 按“返回 0 才停”循环；定时任务每次最多连续写 `search_log_flush_max_batches_per_tick`（默认 5 批，配置项）后等下一间隔。
+  - **R3** 测试用了越界配置（3600s > le=60）与略紧的 3s 截止：改为合法值 60s，轮询截止放宽到 5s；新增 `test_search_log_cancelled_flush_requeues_batch`（取消时批次放回缓冲）。
+  - **R4** `ssrCacheGetOrLoad` 先查缓存后判 `ttlMs<=0`：把 `ttlMs<=0` 判断提到缓存读取之前（0 关闭缓存时不读旧值也不写），测试补“旧缓存存在时 ttl=0 仍直接回源且不覆盖”。
+  - **R5** 30ms 命中断言在慢 CI 上偏紧；页面级降级判定无直接测试：测试 TTL 调整为 200ms/等待 260ms；新增 `frontend/lib/degraded.ts` 纯函数（`isProfilePageDegraded` / `isClusterPageDegraded`）供两页使用并加单测；新增“页面 TTL=0 时元数据缓存仍生效（两类缓存互不影响）”测试。
+  - **R6** 复测脚本前端错误 grep 口径不全、`cluster` 内容断言未排除证据块降级、`home` 未进 200 VU 内容断言、脚本/证据未入库：`k6-m3.js` 的带响应体内容断言增加 `!theme-evidence-degraded`（档案页奇数迭代访问 `?theme=unclassified`）、`!evidence-degraded`（需求卡）与 `!search-degraded`；最终复测后重新统计日志（`api status=|api error=|unexpected shape|degraded`）、补跑 `home` 200 VU × 30s 带响应体内容断言；脚本/TSV/最终校验摘要入库并在 `benchmarks/k6-m3.md §7` 重写数字。
+  - **R7** 文档与测试数未对齐、staged 与工作树不一致：最终全量测试数以 `pytest -q` 输出为准统一（Hotfix C 新增 15 项 → 390 passed；其中 `test_public_search.py` 新增 12 项、`test_config.py` 新增 3 项），提交前统一重新 `git add` 全部文档并核对；`review-log` 引用的证据文件改为实际入库的 `benchmarks/k6-m3-final-checks.txt` 与 `benchmarks/k6-m3-rerun.tsv`。
+  - **R8** design/简报旧句未标注 Hotfix C 修订：`design.md` ADR-12/13 与 §4.6/§4.7 旧状态段、`DR-032`/`DR-033` 简报旧句补“Hotfix C 已修订”指针；`DR-034` 附记补 TD-076 归属说明。
+- **复审后最终验证（实现者执行，2026-12-30）**：后端全量 `pytest -q` **390 passed**、关键包分支覆盖率 **89%**、ruff/format/mypy 通过；前端 lint/typecheck/`test:cache`（10 项）/build 通过；Playwright E2E **31 passed**（最终镜像）；最终构建五场景 200 VU × 5 分钟 P95 89/196/193/433/73 ms、错误率 0%，200 VU × 30s 带响应体内容断言全部通过，14 个阶段前后端错误日志 0 命中（`benchmarks/k6-m3.md §7`、`benchmarks/k6-m3-final-checks.txt`、`benchmarks/k6-m3-rerun.tsv`）；`docker compose config --quiet` 通过；测试/压测数据已清理（`search_log` 271 行基线、`feedback` e2e 0 行、Redis 总闸键已清）。
+- **PR / CI**：PR #49（`hotfix/D17-performance`，5 个提交：后端 / 前端 / 部署配置 / 压测证据 / 文档）四 check 全绿（run 52610410235：变更范围识别 / 前端门禁含 `test:cache` / 后端门禁 / 密钥扫描）；待负责人授权合并。
+- **未验证/如实记录**：复审者（独立子 Agent）只跑了 `pytest --collect-only`、`npm run test:cache` 与针对新文件的 ESLint，未复跑全量测试/构建/E2E；**Node 22 上 `test:cache` 已在 PR #49 CI 的前端门禁中通过**（本机 Node 24.11 验证通过，`.nvmrc` 为 22 且 GitHub Actions 取最新 22.x，依赖 Node ≥22.18 原生类型剥离）；F4 压测报告在复审后由实现者回填，复审轮次内未复核数字；CI 只覆盖 lint/typecheck/test:cache/build 与后端全量，不包含 k6/E2E（E2E 与 k6 由本地最终镜像执行）。
+- **新增技术债**：TD-074 改写、TD-075、TD-076；TD-069 更新（缓存模块已有 node:test 单测）。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。

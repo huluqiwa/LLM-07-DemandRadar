@@ -1,4 +1,3 @@
-import Link from "next/link";
 
 import { EvidenceSummary } from "@/components/EvidenceSummary";
 import { buildProfileHref } from "@/lib/profile-url";
@@ -41,9 +40,8 @@ export function ThemeEvidencePanel({
         role="navigation"
         aria-label="按星级过滤"
       >
-        <Link
+        <a
           href={buildProfileHref(productId, { theme: themeKey })}
-          prefetch={false}
           aria-current={activeRating === null ? "page" : undefined}
           className={`rounded-full border px-3 py-1 text-xs transition ${
             activeRating === null
@@ -52,12 +50,11 @@ export function ThemeEvidencePanel({
           }`}
         >
           全部
-        </Link>
+        </a>
         {RATING_OPTIONS.map((rating) => (
-          <Link
+          <a
             key={rating}
             href={buildProfileHref(productId, { theme: themeKey, rating })}
-            prefetch={false}
             aria-current={activeRating === rating ? "page" : undefined}
             className={`rounded-full border px-3 py-1 text-xs transition ${
               activeRating === rating
@@ -66,7 +63,7 @@ export function ThemeEvidencePanel({
             }`}
           >
             {rating}星
-          </Link>
+          </a>
         ))}
       </div>
 
@@ -117,17 +114,16 @@ export function ThemeEvidencePanel({
           className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm"
         >
           {evidence.page > 1 ? (
-            <Link
+            <a
               href={buildProfileHref(productId, {
                 theme: themeKey,
                 rating: activeRating,
                 page: evidence.page - 1,
               })}
-              prefetch={false}
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-700 hover:border-slate-500"
             >
               上一页
-            </Link>
+            </a>
           ) : (
             <span className="rounded-lg border border-slate-200 px-3 py-1.5 text-slate-300">
               上一页
@@ -137,17 +133,16 @@ export function ThemeEvidencePanel({
             第 {evidence.page} / {evidence.total_pages} 页
           </span>
           {evidence.page < evidence.total_pages ? (
-            <Link
+            <a
               href={buildProfileHref(productId, {
                 theme: themeKey,
                 rating: activeRating,
                 page: evidence.page + 1,
               })}
-              prefetch={false}
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-700 hover:border-slate-500"
             >
               下一页
-            </Link>
+            </a>
           ) : (
             <span className="rounded-lg border border-slate-200 px-3 py-1.5 text-slate-300">
               下一页

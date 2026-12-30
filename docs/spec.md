@@ -348,6 +348,7 @@
 - **K4 样本不足**：评论覆盖天数 `< 30` 天或快照 `sample_sufficient=false`，任一满足即标“样本区间不足”，且不参与同品类横向排序（排序见 K2 修订：在架且样本充足在前、缺口分降序 → 在架但样本不足 → 已停用最后；不可比行与已停用行均不参与排名）。
 - **K5 主题下钻**：同页 query 参数（`?theme=<id|unclassified>&rating=1-5&page=n`）SSR 渲染 + 独立证据 API；堆叠条补“未归类”残差段；支持星级过滤与分页。
 - **K6 缓存与 60 字**：档案页只做后端 Redis 300s 单层缓存（不加前端 HTML 缓存）；后端只返回 `summary_60`，前端统一由 `EvidenceSummary` 组件按字符截断至 ≤60 字，后续需求卡页复用同一组件。
+  - **K6 修订（2026-12-30，Hotfix C，D17-P5）**：档案页新增前端进程内页面级 HTML 缓存（默认 300s，`PROFILE_HTML_CACHE_TTL_MS` 可覆盖、0 关闭；`frontend/lib/page-html-cache.ts`）。缓存键含产品 id、`theme`、`rating`、`page` 与 `from=search` 标记（不同下钻/筛选/来源互不串页）；同一键并发请求只渲染一次（单飞），整页失败或下钻证据接口失败（显示“暂时加载失败”的降级页）都按降级页只缓存 5s（`PAGE_HTML_CACHE_DEGRADED_TTL_MS` 可调）；最多保留 64 条（`PAGE_HTML_CACHE_MAX_ENTRIES` 可调），超出按写入顺序淘汰最旧一条；页面内导航改用原生 `<a>`（服务端渲染后的 HTML 不再依赖 Next 路由脚本接管导航）。前端缓存与后端 Redis 缓存叠加后极端相位最多约 600s 陈旧（TD-050）。
 - **验收结果**：DR-032 GWT-1~5 已实现并在真实容器 / 真库测试验证，证据见 `docs/design-briefs/DR-032.md §10` 与 `docs/review-log.md`；新增 TD-052~TD-055，TD-042 关闭；性能压测与 Playwright E2E 留 M3 收口；一期未上线。
 
 ### 3.8 需求卡页口径（D15，2026-12-26 负责人确认）
@@ -359,6 +360,7 @@
 - **K4 可切入角度**：`config/cluster_angles.yaml` 配置 13 个主题 + `default`（各 1–2 条方向提示）；主题 code 已配置取对应列表，主题为空/None 取 `default`，主题 code 存在但未配置返回 `[]`；页面固定标注“方向提示（配置模板，不是结论）”；配置不合法启动即失败。
 - **K5 同赛道参照产品**：同品类、启用、非本簇成员、快照样本充足且覆盖 ≥30 天、同主题缺口分低于本簇缺口分的候选，按 `gap_score ASC NULLS FIRST → product_id ASC` 取最多 3 个；快照缺该主题条目按 `gap_score=null` + “近 30 日无该主题负面记录”展示；`generic_rant`/簇主题为空/本簇缺口为空直接返回 `[]`；页面固定声明“参照候选（同品类同主题缺口推断，不代表已上线同类功能）”。
 - **K6 缓存**：详情后端 Redis 300s 单层缓存（`demandradar:public:cluster:{id}`），Redis 超时/连接失败/坏 JSON 降级直查 DB；证据接口不缓存；前端详情不设页面级 HTML 缓存；发布后无主动失效见 TD-050。
+  - **K6 修订（2026-12-30，Hotfix C，D17-P5）**：前端新增两层进程内缓存：① 簇详情元数据缓存 30s（键 `cluster-detail:{id}`，只缓存成功结果，`generateMetadata` 与页面共用；`CLUSTER_META_CACHE_TTL_MS` 可调、0 关闭，同键并发单飞）；② 页面级 HTML 缓存（默认 300s，`CLUSTER_HTML_CACHE_TTL_MS` 可覆盖、0 关闭），缓存键含簇 id、`rating`、`page`，单飞重建、整页失败或证据接口失败（降级页）只缓存 5s（`PAGE_HTML_CACHE_DEGRADED_TTL_MS` 可调）、最多 64 条（`PAGE_HTML_CACHE_MAX_ENTRIES` 可调）。页面内导航改用原生 `<a>`；证据接口仍不缓存。前端缓存与后端 Redis 缓存叠加后极端相位最多约 600s 陈旧（TD-050）。
 - **验收结果**：DR-033 GWT-1~4 已实现并在真库测试与真实容器验证，证据见 `docs/design-briefs/DR-033.md §11` 与 `docs/review-log.md`；后端全量 279 passed、前端 lint/typecheck/build 全绿；新增 TD-056~TD-058，关闭 TD-049，扩展 TD-050/TD-045/TD-055；性能压测与 Playwright E2E 留 M3 收口；一期未上线。
 
 ### 3.9 搜索三分支口径（D16，2026-12-26 负责人确认 K1–K6）
@@ -377,6 +379,7 @@
     - **Next 同源代理转发前校验**：来源必须同源（带 `sec-fetch-site` 时只接受 `same-origin` / `none`；带 `Origin` 时主机必须与访问主机一致，忽略大小写；两者都不带的请求不是浏览器发出，交给后两项检查）否则 403；内容类型必须 JSON 否则 415；请求体超过上限返回 413（边读边拦，不整体读入内存；读取中断或请求体不是合法 UTF-8 按 400）。代理只原样转发放行头，不读取 `x-real-ip`、不伪造占位地址。
     - **配置位置**：防刷阈值在 `config/search.yaml`（`correction_*`）；请求体上限属于前端进程的传输层限制，用环境变量 `CORRECTION_MAX_BODY_BYTES`（`.env` 经 `docker-compose.yml` 透传，默认 2048 字节）。
     - **已接受的取舍**：全站总闸不区分来源，有人恶意刷满 30 次后一小时内其他访客的纠错也会被拒（TD-063）。
+  - **性能修订（2026-12-30，Hotfix C，D17-P5）**：① 意图参考表（产品名/别名、品类、评价词、主题关键词、数据截止日）在 API 进程内缓存（`config/search.yaml` 的 `reference_cache_ttl_seconds`，默认 30s，0 关闭；全进程单飞重新加载，换词/改截止日最长延迟 30s 生效，TD-075）；② 向量补充召回前先释放数据库连接（回滚当前只读事务），等嵌入 Embedding 时不占连接池；③ 搜索接口返回前先结算并释放请求的连接，搜索日志改为响应后由后台任务写入：进程内缓冲（上限 `search_log_max_buffer` 默认 5000 条，满则丢弃并计数、记 warning），满 `search_log_flush_batch`（默认 200）条或距上次落库 ≥ `search_log_flush_interval_seconds`（默认 1s）时在后台合并成一次事务写入（每批 ≤ 200 条，`SET LOCAL synchronous_commit = off`；落库进行中其它请求不排队等锁）；应用启动的后台定时任务每隔该间隔把剩余缓冲落库（每次最多连续写 `search_log_flush_max_batches_per_tick` 默认 5 批，低流量下不依赖下一次搜索），停机时取消任务并尽量写完剩余批次（写库中途被取消会把本批放回缓冲重写，极端情况下可能重复少量日志）；写入失败整批丢弃并计入失败条数（warning 记 `failed_total`），进程异常退出时缓冲中日志可能丢失（TD-074）；④ 前端搜索页对接口结果做进程内 30s 缓存（`SEARCH_RESULT_CACHE_TTL_MS` 可覆盖、0 关闭，只缓存成功结果，键为查询词，同键并发单飞）；搜索接口本身不缓存响应；⑤ API 默认 8 个 uvicorn 进程（`API_WORKERS`），每进程连接池 `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` / `DB_POOL_TIMEOUT_SECONDS`（默认 8 / 8 / 5，取值在读取配置时校验），PostgreSQL `max_connections` 默认 200（`POSTGRES_MAX_CONNECTIONS`）；⑥ 改配置需重启对应进程生效；前端页面缓存/结果缓存最多条数与降级时长由 `PAGE_HTML_CACHE_MAX_ENTRIES` / `PAGE_HTML_CACHE_DEGRADED_TTL_MS` / `SSR_DATA_CACHE_MAX_ENTRIES` 配置。
 - **GWT 验收结果**：GWT-1~7 已实现并在真库测试（`test_search_units.py` 25 项 + `test_public_search.py` 20 项，全量 **324 passed**）、dev 真容器 API/SSR 冒烟与 Chrome CDP 375/1280 无横向溢出检查验证；证据见 `docs/design-briefs/DR-034.md §15` 与 `docs/review-log.md`。PR #44 squash 合并 main `3fe1b18`，main 推送 CI（run `51972236381`）success。
 - **已知边界**：① dev 产品 `aliases` 为空，当前“查竞品”实测命中的是产品名本身（H6 保留：别名数据录入后走同一匹配路径）；② 未单独跑搜索 k6 压测（搜索 P95 ≤800ms 目标留 M3 收口）；③ Playwright 全链路 E2E 与纠错表单真实浏览器提交未跑（M3 收口）；④ 新增 TD-059~TD-062，关闭 TD-048，TD-010 更新为已完成；一期未上线。
 
@@ -388,13 +391,15 @@ M3 收口对 PR #35 / #38 / #41 / #44 做了独立复审，合计 1 Blocker / 4 
 |-|-|-|-|
 | P1 | 纠错防刷能被绕过：服务采信请求方自填的转发头第一跳，换个假地址就是一份新额度；不带地址的人全部挤在“unknown”一个桶里 | 两级计数闸（全站总闸始终生效 + 按客户端闸默认关闭）；可信跳数决定是否采信转发头与采信哪一跳；计数键创建即带过期时间 | Hotfix A → D16 K6 修订 |
 | P2 | 横幅“最近 7 天新增主题变化”不看该产品评论覆盖到哪天，数据早就断了仍写“暂无新增” | 以覆盖区间为前提：数据止于窗口前标记 `coverage_stale` 并说明止于哪天；窗口没被包住标记 `coverage_short` 并附“仅供参考”，前端显示“样本区间不足” | Hotfix A → D16 K4 修订 |
-| P3 | “替代品流向”和“横向对照表”会把已下架、样本不足的产品当成候选 | 候选排除停用与样本不足的产品；对照表逐行标注不可比原因 | Hotfix B（已实现，PR 待合并）→ D14 K2 修订 |
-| P4 | 指标任务每天改写已发布簇的数字，而需求卡读的是发布时冻结的快照，两处可能对不上 | 指标任务只改写草稿簇；已发布簇的数字只在发布时进入快照 | Hotfix B（已实现，PR 待合并）→ D15 修订 |
-| P5 | 200 并发压测不达标（档案页、需求卡、搜索首屏、搜索接口均超阈值）：数据库连接池太小、等向量时占着连接、接口单进程、前端每次请求都现算页面 | 连接池可配置、等向量时释放连接、参考表进程内缓存、搜索日志后台写、接口多进程、档案/需求卡/搜索页加可配置页面缓存；修完重跑压测 | Hotfix C → D14 K6 / D15 K6 修订 |
+| P3 | “替代品流向”和“横向对照表”会把已下架、样本不足的产品当成候选 | 候选排除停用与样本不足的产品；对照表逐行标注不可比原因 | Hotfix B（已合并 main `8fc0d3a`，PR #48）→ D14 K2 修订 |
+| P4 | 指标任务每天改写已发布簇的数字，而需求卡读的是发布时冻结的快照，两处可能对不上 | 指标任务只改写草稿簇；已发布簇的数字只在发布时进入快照 | Hotfix B（已合并 main `8fc0d3a`，PR #48）→ D15 修订 |
+| P5 | 200 并发压测不达标（档案页、需求卡、搜索首屏、搜索接口均超阈值）：数据库连接池太小、等向量时占着连接、接口单进程、前端每次请求都现算页面 | 连接池可配置、等向量时释放连接、参考表进程内缓存、搜索日志后台写、接口多进程、档案/需求卡/搜索页加可配置页面缓存；修完重跑压测 | Hotfix C（已实现并通过两轮独立审查，PR #49 CI 全绿）→ D14 K6 / D15 K6 / D16 性能修订 |
 
 **Hotfix A 的默认取值与取舍（阈值均为配置项，负责人可改；未经进一步确认前按此实现）**：全站总闸 30 次/小时；按客户端闸 5 次/10 分钟（默认关闭，可信跳数 0）；代理请求体上限 2048 字节；候选池记录内容上限 500 字；横幅“数据停滞” = 覆盖终点早于最近窗口起点，“覆盖不足” = 未停滞但覆盖起点晚于上一窗口起点或覆盖终点早于最近窗口终点，边界未知的那一侧不参与判定。**措辞定稿（2026-12-29 负责人确认，TD-071 已完成）**：覆盖不足时不再出现“暂无新增…仅供参考”的搭配——有新增项写“（该产品评论仅覆盖 X 至 Y，天数不足，以上变化仅供参考）”，无新增项写“该产品评论仅覆盖 X 至 Y，天数不足，暂无法判断最近 N 天是否有新增主题变化”。
 
-**Hotfix B 实现（2026-12-29，分支 `hotfix/DR-032-profile-consistency`）**：P3 / P4 已按上表落地（独立审查 0 Blocker / 0 Major / 9 Minor，明细见 `docs/review-log.md`“Hotfix B 独立审查”）；PR 合并后由回填提交把 D17 表 P3/P4 标为已合并。新增 TD-073：已发布簇的分数冻结到下次发布（重新发布能力归 DR-043）。
+**Hotfix B 实现（2026-12-29，分支 `hotfix/DR-032-profile-consistency`）**：P3 / P4 已按上表落地（独立审查 0 Blocker / 0 Major / 9 Minor，明细见 `docs/review-log.md`“Hotfix B 独立审查”）；PR #48 squash 合并 main `8fc0d3a`，main 推送 CI（run `52567936144`）success。新增 TD-073：已发布簇的分数冻结到下次发布（重新发布能力归 DR-043）。
+
+**Hotfix C 实现（2026-12-30，分支 `hotfix/D17-performance`）**：P5 已按上表落地（D14 K6 修订、D15 K6 修订、D16 性能修订）；独立审查两轮（第 1 轮 0 Blocker / 5 Major / 4 Minor，第 2 轮 0 Blocker / 0 Major / 8 Minor，明细见 `docs/review-log.md`“Hotfix C 独立审查”）；后端新增 15 项测试（全量 390 passed，关键包分支覆盖率 89%），前端 `test:cache` 10 项与 Playwright E2E 31 passed；最终镜像上五场景 200 VU × 5 分钟复测全部达标、错误率 0%，并带响应体断言页面未降级（数字与证据见 `benchmarks/k6-m3.md §7`、`benchmarks/k6-m3-final-checks.txt`、`benchmarks/k6-m3-rerun.tsv`）；新增 TD-074（搜索日志进程内缓冲、定时落库与 `synchronous_commit=off` 的丢失边界）、TD-075（意图参考表 30s 进程内缓存）、TD-076（参考表单飞锁无超时 / reset 仅测试），TD-068 已完成、TD-069 更新；**PR #49 已开、CI 四 check 全绿（run 52610410235），待负责人授权合并**，合并后在本段回填合并提交与 main CI。
 
 ---
 

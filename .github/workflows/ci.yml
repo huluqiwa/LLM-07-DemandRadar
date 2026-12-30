@@ -120,6 +120,10 @@ jobs:
         working-directory: frontend
         run: npm run typecheck
 
+      - name: 缓存逻辑单测
+        working-directory: frontend
+        run: npm run test:cache
+
       - name: 构建
         working-directory: frontend
         run: npm run build

@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "test:cache": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/cache.test.mjs",
     "e2e": "playwright test"
   },
   "dependencies": {

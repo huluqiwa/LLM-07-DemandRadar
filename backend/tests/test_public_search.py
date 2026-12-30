@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
-from contextlib import asynccontextmanager
+import time
+from contextlib import asynccontextmanager, suppress
 from datetime import date
 from typing import Any
 
@@ -440,6 +442,7 @@ async def session(migrated_db: str):
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with factory() as s:
+            s.info["test_session_factory"] = factory
             yield s
     finally:
         await engine.dispose()
@@ -453,19 +456,23 @@ async def seeded(session: AsyncSession) -> dict[str, Any]:
 
 @asynccontextmanager
 async def _api_client(session: AsyncSession, cache: Any):
-    """挂载测试会话与指定缓存 stub 的 HTTP 客户端。"""
+    """挂载测试会话与指定缓存 stub 的 HTTP 客户端；后台日志写入改用测试库工厂。"""
+    factory = session.info.get("test_session_factory")
 
     async def _override_session():
         yield session
 
-    app.dependency_overrides[app_db.get_session] = _override_session
-    app.dependency_overrides[public_router.get_cache_client] = lambda: cache
-    transport = ASGITransport(app=app, raise_app_exceptions=False)
-    try:
-        async with AsyncClient(transport=transport, base_url="http://test") as client:
-            yield client
-    finally:
-        app.dependency_overrides.clear()
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        if factory is not None:
+            monkeypatch.setattr(search_service, "_log_session_factory", lambda: factory)
+        app.dependency_overrides[app_db.get_session] = _override_session
+        app.dependency_overrides[public_router.get_cache_client] = lambda: cache
+        transport = ASGITransport(app=app, raise_app_exceptions=False)
+        try:
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                yield client
+        finally:
+            app.dependency_overrides.clear()
 
 
 def _digits(text_value: str) -> set[str]:
@@ -1348,6 +1355,316 @@ async def test_search_log_write_failure_does_not_block(
     ]
     count = (await session.execute(text("SELECT count(*) FROM search_log"))).scalar_one()
     assert count == 0
+
+
+# ------------------------------------------------------------------ Hotfix C 性能（D17-P5）
+
+
+async def test_reference_inputs_cached_between_searches(
+    session: AsyncSession, seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """产品/品类/词表/主题参考表在 TTL 内只查一次；reset 后重查；TTL=0 时每次都查。"""
+    calls = 0
+    original = search_repo.list_products_for_matching
+
+    async def _counting(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(search_repo, "list_products_for_matching", _counting)
+    async with _search_config(reference_cache_ttl_seconds=30):
+        await get_public_search(session, raw_query="记账")
+        await get_public_search(session, raw_query="记账 广告")
+        assert calls == 1, "同一 TTL 窗口内参考表只应加载一次"
+        search_service.reset_reference_cache()
+        await get_public_search(session, raw_query="记账")
+        assert calls == 2, "清空缓存后应重新加载"
+    async with _search_config(reference_cache_ttl_seconds=0):
+        await get_public_search(session, raw_query="记账")
+        await get_public_search(session, raw_query="记账")
+        assert calls == 4, "TTL 为 0 时每次搜索都直查数据库"
+
+
+async def test_reference_reload_is_single_flight(
+    session: AsyncSession, seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """缓存过期时同一进程只让一个请求查库重建，其余并发请求复用同一次结果。"""
+    calls = 0
+    original = search_repo.list_products_for_matching
+
+    async def _slow_counting(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0.05)
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(search_repo, "list_products_for_matching", _slow_counting)
+    factory = session.info["test_session_factory"]
+
+    async def _one_search() -> str:
+        async with factory() as own_session:
+            result = await get_public_search(own_session, raw_query="记账")
+        return result.intent
+
+    async with _search_config(reference_cache_ttl_seconds=30):
+        results = await asyncio.gather(*(_one_search() for _ in range(8)))
+    assert results == ["explore"] * 8
+    assert calls == 1, "8 个并发请求同时遇到缓存为空时只应触发一次参考表加载"
+
+
+async def test_vector_recall_releases_db_connection_before_embedding(
+    session: AsyncSession, seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """等待嵌入服务前先回滚读事务释放数据库连接（否则 200 并发会耗尽连接池）。"""
+    events: list[str] = []
+    original_rollback = session.rollback
+
+    async def _spy_rollback() -> None:
+        events.append("rollback")
+        await original_rollback()
+
+    class _SpyEmbedder:
+        async def embed(self, texts: list[str]) -> list[list[float]]:
+            events.append("embed")
+            return [[1.0 if index == 0 else 0.0 for index in range(1024)]]
+
+    monkeypatch.setattr(session, "rollback", _spy_rollback)
+    rows = await search_service._vector_recall(
+        session, query="记账", cfg=get_search_config(), embedder=_SpyEmbedder()
+    )
+    assert events[:2] == ["rollback", "embed"], "必须先释放连接再等待嵌入"
+    assert isinstance(rows, list)
+
+
+async def test_search_api_writes_log_in_background(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """搜索接口把日志写入放在响应之后的后台任务（独立会话），响应返回时首条日志已落库。"""
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get("/api/search", params={"q": "记账"})
+    assert resp.status_code == 200
+    assert resp.json()["intent"] == "explore"
+    row = (await session.execute(text("SELECT query, intent, result_count FROM search_log"))).one()
+    assert row == ("记账", "explore", 3)
+
+
+async def test_search_api_releases_db_connection_before_background_log(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """搜索接口算完就结束读事务：响应与后台日志阶段不再占着本请求的数据库连接。"""
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get("/api/search", params={"q": "记账"})
+    assert resp.status_code == 200
+    assert session.in_transaction() is False, "请求结束后会话不应还开着只读事务（连接已归还连接池）"
+
+
+async def test_search_log_buffer_batches_writes(
+    session: AsyncSession, seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """密集搜索日志先进内存缓冲：首条立即落库，其余攒批合并写一次（慢盘下不打满连接池）。"""
+    opened = 0
+    real_factory = session.info["test_session_factory"]
+
+    def _counting_factory() -> Any:
+        nonlocal opened
+        opened += 1
+        return real_factory
+
+    monkeypatch.setattr(search_service, "_log_session_factory", _counting_factory)
+    for index in range(30):
+        await search_service.record_search_log(
+            query=f"批量查询{index}", intent="explore", result_count=1
+        )
+    assert opened == 1, "只有首条（距上次落库超过间隔）立即落库"
+    count = (await session.execute(text("SELECT count(*) FROM search_log"))).scalar_one()
+    assert count == 1
+
+    await search_service.flush_search_log_buffer()
+    assert opened == 2, "剩余缓冲合并写一次"
+    count = (await session.execute(text("SELECT count(*) FROM search_log"))).scalar_one()
+    assert count == 30
+
+
+async def test_search_log_background_writer_failure_is_swallowed(
+    session: AsyncSession, seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """后台日志写入抛错时只记 warning，不影响搜索响应与后续请求。"""
+
+    def _boom(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("log sink down")
+
+    monkeypatch.setattr(search_repo, "add_search_log", _boom)
+    cache = FakeRedis()
+    async with _api_client(session, cache) as client:
+        resp = await client.get("/api/search", params={"q": "记账"})
+        again = await client.get("/api/search", params={"q": "记账 广告"})
+    assert resp.status_code == 200 and again.status_code == 200
+    # 失败批次被丢弃不影响响应；缓冲里剩下的记录用强制落库也不会抛错
+    await search_service.flush_search_log_buffer()
+    count = (await session.execute(text("SELECT count(*) FROM search_log"))).scalar_one()
+    assert count == 0
+
+
+async def test_search_log_periodic_flush_loop_writes_remaining_batch(
+    session: AsyncSession, seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """低流量下没有新搜索时，定时落库任务也会在一个间隔内把缓冲里的日志写入数据库。"""
+    factory = session.info["test_session_factory"]
+    monkeypatch.setattr(search_service, "_log_session_factory", lambda: factory)
+    async with _search_config(
+        search_log_flush_interval_seconds=0.3,
+        search_log_flush_batch=200,
+        search_log_max_buffer=5000,
+    ) as cfg:
+        await search_service.record_search_log(query="第一条", intent="explore", result_count=1)
+        # 模拟“刚落过库”：紧接的第二条留在缓冲里，只能等定时任务
+        search_service._log_last_flush = time.monotonic()  # noqa: SLF001
+        await search_service.record_search_log(query="第二条", intent="explore", result_count=1)
+        assert len(search_service._log_buffer) == 1  # noqa: SLF001
+        count = (await session.execute(text("SELECT count(*) FROM search_log"))).scalar_one()
+        assert count == 1
+        task = asyncio.create_task(search_service.search_log_flush_loop(config=cfg))
+        try:
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                count = (
+                    await session.execute(text("SELECT count(*) FROM search_log"))
+                ).scalar_one()
+                if count == 2:
+                    break
+                await asyncio.sleep(0.05)
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        assert count == 2, "定时任务应把缓冲中的第二条日志落库"
+
+
+async def test_search_log_lifespan_starts_loop_and_flushes_on_shutdown(
+    session: AsyncSession, seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """应用 lifespan 启动定时任务，停机时把缓冲里剩余的日志写完。"""
+    factory = session.info["test_session_factory"]
+    monkeypatch.setattr(search_service, "_log_session_factory", lambda: factory)
+    async with _search_config(search_log_flush_interval_seconds=30.0):
+        async with app.router.lifespan_context(app):
+            await search_service.record_search_log(query="停机前", intent="explore", result_count=1)
+            search_service._log_last_flush = time.monotonic()  # noqa: SLF001
+            await search_service.record_search_log(
+                query="停机前二", intent="explore", result_count=1
+            )
+            assert len(search_service._log_buffer) == 1  # noqa: SLF001
+        count = (await session.execute(text("SELECT count(*) FROM search_log"))).scalar_one()
+    assert count == 2, "停机时应把缓冲里剩余的一条日志写出"
+
+
+async def test_search_log_flush_caps_batch_and_counts_drops(
+    session: AsyncSession, seeded: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """每批最多 search_log_flush_batch 条并循环写完；缓冲满则丢弃并计数。"""
+    opened = 0
+    real_factory = session.info["test_session_factory"]
+
+    def _counting_factory() -> Any:
+        nonlocal opened
+        opened += 1
+        return real_factory
+
+    monkeypatch.setattr(search_service, "_log_session_factory", _counting_factory)
+    # 阶段 1：写锁被占用时缓冲可攒到超过一批；放锁后按每批 2 条分两次事务写完
+    async with _search_config(
+        search_log_flush_interval_seconds=60.0,
+        search_log_flush_batch=2,
+        search_log_max_buffer=10,
+    ) as cfg:
+        await search_service.record_search_log(query="首条", intent="explore", result_count=1)
+        opened_after_first = opened
+        search_service._log_last_flush = time.monotonic()  # noqa: SLF001
+        lock = search_service._log_flush_lock_for_loop()
+        await lock.acquire()
+        try:
+            await search_service.record_search_log(query="a", intent="explore", result_count=1)
+            await search_service.record_search_log(query="b", intent="explore", result_count=1)
+            await search_service.record_search_log(query="c", intent="explore", result_count=1)
+        finally:
+            lock.release()
+        assert len(search_service._log_buffer) == 3  # noqa: SLF001
+        await search_service.flush_search_log_buffer(config=cfg)
+        assert len(search_service._log_buffer) == 0  # noqa: SLF001
+        assert opened - opened_after_first == 2, "3 条缓冲按每批 2 条分两次事务写完"
+        count = (await session.execute(text("SELECT count(*) FROM search_log"))).scalar_one()
+    assert count == 4, "首条 + 缓冲里的 3 条"
+
+    # 阶段 2：缓冲达到上限后继续来的日志被丢弃并计数（不无限增长）
+    async with _search_config(
+        search_log_flush_interval_seconds=60.0,
+        search_log_flush_batch=10,
+        search_log_max_buffer=3,
+    ) as cfg:
+        search_service._log_last_flush = time.monotonic()  # noqa: SLF001
+        await search_service.record_search_log(query="x", intent="explore", result_count=1)
+        await search_service.record_search_log(query="y", intent="explore", result_count=1)
+        await search_service.record_search_log(query="z", intent="explore", result_count=1)
+        await search_service.record_search_log(query="被丢1", intent="explore", result_count=1)
+        await search_service.record_search_log(query="被丢2", intent="explore", result_count=1)
+        assert search_service._log_dropped == 2  # noqa: SLF001
+        assert len(search_service._log_buffer) == 3  # noqa: SLF001
+        await search_service.flush_search_log_buffer(config=cfg)
+        count = (await session.execute(text("SELECT count(*) FROM search_log"))).scalar_one()
+    assert count == 7, "首条 + 阶段 1 的 3 条 + 阶段 2 的 3 条（被丢的 2 条不写）"
+
+
+async def test_search_log_cancelled_flush_requeues_batch(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """写库中途被停机取消时，本批日志放回缓冲队首，交给停机收尾再写一次。"""
+    cfg = get_search_config().model_copy(update={"search_log_flush_interval_seconds": 60.0})
+    search_service._log_last_flush = time.monotonic()  # noqa: SLF001
+    await search_service.record_search_log(
+        query="待重写", intent="explore", result_count=1, config=cfg
+    )
+    assert len(search_service._log_buffer) == 1  # noqa: SLF001
+
+    class _CancelledSession:
+        async def __aenter__(self) -> _CancelledSession:
+            return self
+
+        async def __aexit__(self, *args: Any) -> bool:
+            return False
+
+        async def execute(self, *args: Any, **kwargs: Any) -> Any:
+            raise asyncio.CancelledError
+
+        async def commit(self) -> None:
+            return None
+
+    monkeypatch.setattr(search_service, "_log_session_factory", lambda: _CancelledSession)
+    with pytest.raises(asyncio.CancelledError):
+        await search_service._flush_search_log_buffer(config=cfg)
+    assert len(search_service._log_buffer) == 1  # noqa: SLF001
+    assert search_service._log_buffer[0][0] == "待重写"  # noqa: SLF001
+
+
+async def test_search_api_returns_200_when_embedder_unavailable(
+    session: AsyncSession, seeded: dict[str, Any]
+) -> None:
+    """嵌入服务不可用时搜索仍返回 200（可降级向量召回不影响主链路）。"""
+    cache = FakeRedis()
+
+    async def _broken_embedder() -> Any:
+        return _FakeEmbedder(fail=True)
+
+    app.dependency_overrides[public_router.get_search_embedder] = _broken_embedder
+    try:
+        async with _api_client(session, cache) as client:
+            resp = await client.get("/api/search", params={"q": "记账 广告"})
+    finally:
+        app.dependency_overrides.pop(public_router.get_search_embedder, None)
+    assert resp.status_code == 200
+    assert resp.json()["intent"] == "verify_hypothesis"
 
 
 # ------------------------------------------------------------------ 种子灌库与约束
