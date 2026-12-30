@@ -2,16 +2,16 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-31 · **M3 已收口并获负责人确认**；M4 DR-041 已合并 main `abec1f5`；DR-042 收藏与反馈已实现并通过本地门禁/E2E；独立审查首轮 0B/2M/6m + 复审 0B/0M/5m 已全部处理（分支 `feature/DR-042-favorites-feedback`，**待提交 PR**））
+## 1. 当前状态（2026-12-31 · **M3 已收口并获负责人确认**；M4 DR-041 已合并 main `abec1f5`；DR-042 收藏与反馈已合并 main `e3fad1b`（PR #57，main CI run 52810956392 success；独立审查 0B/2M/6m → 复审 0B/0M/5m 已全部处理）；下一步进入 DR-043 设计简报）
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：**M3 已收口（负责人 2026-12-30 确认）**；M4 第一个功能点 **DR-041 鉴权登录已合并 main `abec1f5`（PR #54）**：注册/登录/刷新/登出/me + JWT 双令牌 + `/api/admin/*` 中间件 + 登录锁定 + JSONL 审计 + `/login`、`/register`、`/admin` 壳；本地门禁与 E2E 通过；独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已修复；main 推送 CI run 52769454585 success；DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，本地门禁 435 passed / 关键包 93% / 前端单测 21 / E2E 44；独立审查可合并，待提交 PR）→ 之后 DR-043 → DR-044 → DR-045 → DR-046 → DR-047 |
+| 当前阶段 | 阶段三 层 1：**M3 已收口（负责人 2026-12-30 确认）**；M4 第一个功能点 **DR-041 鉴权登录已合并 main `abec1f5`（PR #54）**：注册/登录/刷新/登出/me + JWT 双令牌 + `/api/admin/*` 中间件 + 登录锁定 + JSONL 审计 + `/login`、`/register`、`/admin` 壳；本地门禁与 E2E 通过；独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已修复；main 推送 CI run 52769454585 success；DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，本地门禁 435 passed / 关键包 93% / 前端单测 21 / E2E 44；已合并 main `e3fad1b`（PR #57，main CI run 52810956392 success）→ 进入 DR-043 后台簇审核发布（高风险，先出设计简报待确认）→ DR-044 → DR-045 → DR-046 → DR-047 |
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行（60 评价词 + 29 品类别名，迁移 0003 已应用并 seed）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
 | 技术债 | **84 条**（TD-001~TD-084；已完成 18 / 已采纳 36 / 已延后 29 / 已拒绝 1，无未处置条目）：DR-042 更新 TD-061（关注按钮写 general 反馈，已完成）、TD-083（前端自动刷新接线，已完成），新增 TD-084（后台待处理反馈只读，无处理动作，去 DR-045/DR-043）；DR-041 新增 TD-078~083（TD-083 已完成）；其余见 `docs/tech-debt.md`；TD-077 已关闭 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 4 workers；api 8 进程；postgres max_connections=200） |
-| 分支 | `main` 最新 `0f24b67`（DR-042 设计简报 PR #56 合并后）；当前分支 `feature/DR-042-favorites-feedback`（DR-042 实现 + 测试 + 文档；复审可合并，待提交 PR）；DR-043 分支在 DR-042 合并后从 `main` 拉 |
-| 最近 CI | main 最新 `0f24b67`（PR #56 纯文档合并后）推送 CI（run 52787795869）success；PR #55 合并 `613deae` main CI run 52770378810 success；PR #54 合并 `abec1f5` main CI run 52769454585 success |
+| 分支 | `main` 最新 `e3fad1b`（PR #57 squash 合并后，feature 分支已删）；DR-043 分支从 `main` 拉 |
+| 最近 CI | main 最新 `e3fad1b`（PR #57 合并后）推送 CI（run 52810956392）success；PR #57 最终提交 `8ff7fe5` CI（run 52808746723）四 check 全绿；上一轮 main `0f24b67`（PR #56 合并后）run 52787795869 success |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
@@ -92,7 +92,7 @@
 | 未验证/遗留 | 未做 200 VU 压测（登录不在 M3/M4 在线性能门槛内；bcrypt cost 12 单次约 0.35s，已 `asyncio.to_thread` 避免阻塞）；管理员壳 E2E 依赖临时测试管理员（环境变量），默认跳过；未上线 |
 | 下一步 | ✅ 负责人授权后 squash 合并 main `abec1f5`，feature 分支已删，main 推送 CI（run 52769454585）success；下一步进入 DR-042 收藏与反馈（含账号删除，接入 `revoke_user_sessions` 与前端刷新 TD-083） |
 
-### 1.21 DR-042 收藏与反馈做到哪了（2026-12-31，已实现，复审可合并待 PR）
+### 1.21 DR-042 收藏与反馈做到哪了（2026-12-31，已合并 PR #57 → main `e3fad1b`）
 
 | 项 | 结果 |
 | --- | --- |
@@ -102,7 +102,7 @@
 | 关键坑 | ① `backend/app/**/*.py` 继续避开主题/意图静态关键词（如「账号」改「用户」、「泄露」改「暴露」、「密码错误」改「当前密码不正确」）；② 缓存页只加无用户态占位，交互必须由外层客户端 Portal 注入；③ refresh Cookie Path=/api/auth，`/admin` 请求不会带它，SSR 续期必须经 `/api/auth/session-refresh` 且重定向用请求 Host 拼公开 origin（容器内 `request.url` 可能是 0.0.0.0）；④ 客户端并发 401 需单飞刷新（刷新令牌轮换，重复并发只有一个成功）；⑤ 删除用户记录通过 `APP_RUNTIME_DIR` 解析，测试/E2E 后清理 `logs/account_deletions.jsonl`；⑥ E2E 清理需删 `feedback` 的 `e2e-%` 内容与 `关注意向：%` 行 |
 | 新增/更新技术债 | TD-061、TD-083 → 已完成；新增 TD-084（后台待处理反馈只读，无处理动作，去 DR-045/DR-043）；合计 84 条（已完成 18 / 已采纳 36 / 已延后 29 / 已拒绝 1） |
 | 未验证/遗留 | 未做 200 VU 压测（收藏/反馈是登录写接口，不在首屏门槛；本地 E2E 已覆盖交互与代理）；管理员后台反馈处理动作（accepted/rejected）未做（TD-084）；未上线 |
-| 下一步 | 独立审查（高风险：删除/越权/幂等/缓存页水合/刷新）→ 修复复审 → 原子提交 → PR → CI → 请负责人授权合并；然后进入 DR-043 后台簇审核发布（高风险，需简报确认） |
+| 下一步 | ✅ 负责人确认后 squash 合并 main `e3fad1b`，feature 分支已删，main 推送 CI（run 52810956392）success；下一步进入 DR-043 后台簇审核发布（高风险，先出设计简报待确认） |
 
 ### 1.20 DR-042 收藏与反馈设计简报（2026-12-30，待负责人确认 K1–K6）
 
@@ -385,7 +385,7 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 
 1. **M3 收口已完成（层 2，负责人确认）**：PR #51 合并 main `6ba7032`；确认记录 PR #52 合并 `cda1cdd`；DR-041 设计简报 PR #53 合并 `7deed03`。
 2. **DR-041 鉴权登录已完成并合并**：PR #54 squash 合并 main `abec1f5`（main CI run 52769454585 success），feature 分支已删；独立审查首轮 0B/2M/11m + 复审 0B/0M/4m 全部修复，逐条明细见 `docs/review-log.md`；持久化文档回填 PR #55 合并 `613deae`。
-3. **DR-042 收藏与反馈（当前）**：设计简报 K1–K6 已确认并合并 main `0f24b67`（PR #56，main CI run 52787795869 success）；分支 `feature/DR-042-favorites-feedback` 本地门禁 435 passed / 关键包覆盖率 93% / 前端单测 21 / E2E 44；独立审查首轮 0B/2M/6m → 复审 0B/0M/5m 已全部处理 → **待原子提交 → push → 开 PR → CI 全绿 → 请负责人授权合并**。
+3. **DR-042 收藏与反馈已完成并合并**：PR #57 squash 合并 main `e3fad1b`（feature 分支已删，main CI run 52810956392 success）；设计简报 PR #56；本地门禁 435 passed / 关键包覆盖率 93% / 前端单测 21 / E2E 44；独立审查首轮 0B/2M/6m → 复审 0B/0M/5m 全部修复并落盘 `docs/review-log.md`；下一步 DR-043 设计简报。
 4. **后续 M4 功能点**：DR-043 后台簇审核发布（高风险，含 TD-050 缓存失效钩子、TD-073 重新发布、TD-056 版本成员冻结）→ DR-044 主题/意图词表配置（含 TD-059、TD-075 主动刷新、TD-027/029）→ DR-045 任务监控与更新日志（含 TD-018/023/037/041/046/080/082/084）→ DR-046 每日调度（含 TD-038/043）→ DR-047 采集目录管理（含 TD-020）。
 5. **M4 需跟踪的 M3 遗留**：TD-050（发布后缓存时效 5–10 分钟）、TD-074/075/076（日志缓冲丢失边界、参考表缓存、锁超时）、TD-062/011（召回质量与重排序留二期）、TD-055/051（SEO 与 gzip 留层 3）；M4 起独立审查逐条明细必须写入 `review-log.md`（TD-077 约定）。
 6. **其他已知不阻塞 M4 的差距**：28 个已发布簇缺 `one_liner`（TD-034）、4362 个单条簇碎片化（TD-031）、归档快照 11 条残留（TD-041）、发布仅最小 CLI（TD-044~047）、B3 通知接入尚未实现（TD-004）、需求卡证据成员未随版本冻结（TD-056）、切入角度不能后台编辑（TD-057）、同赛道参照无功能清单（TD-058）。

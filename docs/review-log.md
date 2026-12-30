@@ -313,6 +313,7 @@
 - **修复后复测（实现者）**：后端全量 **435 passed**（新增 17 项：`test_engagement_units.py` 9 + `test_engagement.py` 8；M2 修复新增并发同键与删除密码锁 2 项），关键包分支覆盖率 **93%**；ruff/format/mypy 与静态词表扫描通过；前端 lint/typecheck/`test:unit` **21 项**/build 通过；Playwright E2E **44 passed**（真实 access 过期续期、多行反馈、/account 续期；管理员临时账号跑后清理）；测试数据已清理。
 - **第 2 轮复审（增量）**：0 Blocker / 0 Major / 5 Minor，结论“可合并”；原 M1/M2、m1–m5 逐项复核通过。5 条 Minor 处置：① 暂存区缺 `backend/app/routers/auth.py` 的 `trace_id` 传递（工作树已改未暂存）→ 已重新暂存；② 删除用户审计与 trace_id 缺测试断言 → `test_gwt4` 断言 `account_deleted`（user_id、result、path、trace_id 与响应头一致、无密码），锁定用例断言失败/锁定事件 trace_id 非空；③ handoff §7 编号仍乱 → 重排为连续 1–7 并移除重复的“接着 DR-042”；④ `proxy.ts` 首跳 origin 依赖 `request.url` → 复用与 session-refresh 一致的公开 origin（Host/转发头）；⑤ 文档一致性：补 `refresh_rejected` 缺 Cookie 不记审计例外、TD-083 补 `/account`、README 改“DR-042 实现后”、handoff/设计简报状态更新为复审可合并待 PR。
 - **未验证/如实记录**：复审者未复跑全量（只读审查 + 引用实现者门禁结果）；未上线；管理员后台反馈处理动作未做（TD-084）；未做 200 VU 压测（登录写接口不在首屏门槛）。
+- **PR / CI / 合并**：PR #57（`feature/DR-042-favorites-feedback`，4 个提交：后端 / 前端 / 文档 / gitleaks 幂等键白名单）；首次 PR CI 因 gitleaks 把测试里的 `Idempotency-Key` UUID 误判为 generic-api-key 失败（修复提交 `8ff7fe5` 在 `.gitleaks.toml` 增加只匹配幂等键形状的精确白名单），最终提交 `8ff7fe5` CI run 52808746723 四 check 全绿（变更范围 / 密钥扫描 / 前端门禁 28s / 后端门禁 1m40s）；负责人确认授权后 squash 合并 main `e3fad1b`、feature 分支已删，main 推送 CI（run 52810956392）success。
 - **新增/更新技术债**：TD-061、TD-083 → 已完成；新增 TD-084（后台待处理反馈只读，去 DR-045/DR-043）；合计 84 条（已完成 18 / 已采纳 36 / 已延后 29 / 已拒绝 1）。
 
 ## 特别约定
