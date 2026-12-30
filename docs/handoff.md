@@ -2,7 +2,7 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-30 · **M3 已收口并获负责人确认**；M4 DR-041 鉴权登录已按确认的 K1–K8 实现并通过本地门禁/E2E；独立审查首轮 0B/2M/11m 修复后复审 0B/0M/4m 已全部处理，**待提交 PR**）
+## 1. 当前状态（2026-12-30 · **M3 已收口并获负责人确认**；M4 DR-041 鉴权登录已按确认的 K1–K8 实现并通过本地门禁/E2E；独立审查首轮 0B/2M/11m 修复后复审 0B/0M/4m 已全部处理，**PR #54 已开、远端 CI 全绿，待负责人授权合并**）
 
 | 项 | 状态 |
 | --- | --- |
@@ -10,7 +10,7 @@
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行（60 评价词 + 29 品类别名，迁移 0003 已应用并 seed）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
 | 技术债 | **83 条**（TD-001~TD-083；已完成 16 / 已采纳 37 / 已延后 29 / 已拒绝 1，无未处置条目）：DR-041 新增 TD-078（自注册无邮箱验证/来源限流）、TD-079（登出后 access 最长 2h 有效）、TD-080（审计 JSONL 无轮转/保留自动化，含同步写入与匿名 401 放大说明）、TD-081（过期/撤销 session 行不清理）、TD-082（无后台踢下线/停用界面，服务层已留 `revoke_user_sessions`）、TD-083（前端自动刷新未接线，DR-042 接入）；其余见 `docs/tech-debt.md`；TD-077 已关闭 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 4 workers；api 8 进程；postgres max_connections=200） |
-| 分支 | `main` 最新 `7deed03`（PR #53 合并后）；当前分支 `feature/DR-041-auth`（DR-041 实现 + 测试 + 文档；独立审查与复审完成，待提交 PR）；DR-042 分支在 DR-041 合并后从 `main` 拉 |
+| 分支 | `main` 最新 `7deed03`（PR #53 合并后）；当前分支 `feature/DR-041-auth`（DR-041 实现 + 测试 + 文档；独立审查与复审完成；PR #54 已开、CI run 52748950920 四 check 全绿，待负责人授权合并）；DR-042 分支在 DR-041 合并后从 `main` 拉 |
 | 最近 CI | main 最新 `7deed03`（PR #53 合并后）推送 CI（run 52728711929）success（纯文档）；主干上一轮 `cda1cdd`（PR #52）run 52727259614 success；`6ba7032`（PR #51）run 52726576714 四 check success；`713a7ad`（PR #49）run 52712051685 success；PR #53 CI（run 52728564655）变更范围识别 + 密钥扫描通过（前后端门禁 skipping 属纯文档预期） |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
@@ -90,7 +90,7 @@
 | 关键偏差/坑 | ① 后端代码/日志/错误文案避开主题种子关键词字面量（如「账号」「权限」「密码错误」等），改用「用户」「角色」「邮箱或密码不正确」；② 刷新令牌 Cookie Path=/api/auth，访问令牌 Path=/；③ 登出代理 204 不能传空串 body（`new NextResponse(null)`），否则 Response 构造抛错变 502；④ `/api/admin` 中间件注册在 trace_id 中间件之前（trace 外层先跑），403 响应与审计 trace_id 一致；⑤ 登录锁定分支 `SELECT ... FOR UPDATE` 后未写库需 `rollback` 释放行锁；⑥ 测试用 `APP_RUNTIME_DIR` 临时目录隔离 `audit.jsonl`，E2E 产生的 `e2e-*@example.com` 用户/会话与 `logs/audit.jsonl` 已清理；⑦ 公开页面缓存不改，登录入口与收藏按钮随 DR-042；⑧ 独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor，已全部修复：M1 注册/登录/CLI 邮箱比较统一 `lower(email)`（旧库大写邮箱可登录、`ensure-admin` 归一后入库）；M2 API 启动加载校验 `config/auth.yaml`，`JWT_SECRET` ≥32 字节、`ACCESS_TOKEN_MINUTES` 1–1440、`REFRESH_TOKEN_DAYS` 1–365 启动即校验；Minor 补 429 剩余分钟提示、鉴权响应 `Cache-Control: no-store`、代理本地拒绝统一 `{code,message,trace_id}`、删除用户/路径变体 401/403、guard 查询失败 503+审计、JWT 拒绝 Unicode 数字/超长 sub/越界时间戳、Cookie Secure 开关测试、e2e 锁定用例、代理允许 refresh/logout 空 body、guard 503/no-store/密钥不外泄测试、完整审查记录落盘；前端刷新接线登记 TD-083 |
 | 新增技术债 | TD-078 自注册无邮箱验证/来源限流；TD-079 登出后 access 最长 2h 有效；TD-080 审计 JSONL 无轮转/保留自动化（含同步写/匿名 401 放大）；TD-081 过期/撤销 session 行不清理；TD-082 无后台踢下线/停用界面（服务层留 `revoke_user_sessions`）；TD-083 前端自动刷新未接线（DR-042 接入） |
 | 未验证/遗留 | 未做 200 VU 压测（登录不在 M3/M4 在线性能门槛内；bcrypt cost 12 单次约 0.35s，已 `asyncio.to_thread` 避免阻塞）；管理员壳 E2E 依赖临时测试管理员（环境变量），默认跳过；未上线 |
-| 下一步 | 复审修复结果 → 原子提交 → PR → CI → 请负责人授权合并；然后进入 DR-042 收藏与反馈（含账号删除，接入 `revoke_user_sessions` 与前端刷新 TD-083） |
+| 下一步 | 等负责人授权合并 PR #54（CI 全绿）；合并后确认 main 推送 CI 绿并回填；然后进入 DR-042 收藏与反馈（含账号删除，接入 `revoke_user_sessions` 与前端刷新 TD-083） |
 
 ### 1.12 DR-033 做到哪了（2026-12-26，已合并 PR #41）
 
@@ -364,7 +364,7 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 ## 7. 下一步
 
 1. **M3 收口已完成（层 2，负责人确认）**：PR #51 合并 main `6ba7032`（main CI run 52726576714 success）；负责人 2026-12-30 确认 M3 收口并同意 TD-077 替代口径（TD-077 关闭）；确认记录随 PR #52 合并 main `cda1cdd`（main CI run 52727259614 success）；DR-041 设计简报随 PR #53 合并 main `7deed03`（main CI run 52728711929 success）。
-2. **完成 DR-041 鉴权登录（层 1 门禁）**：负责人已确认 K1–K8 按推荐；分支 `feature/DR-041-auth` 已实现并通过本地门禁（418 passed / 覆盖率 93% / 前端单测 16 / E2E 38）；独立审查（高风险：越权/Cookie/状态机/审计）首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已全部修复 → 原子提交 → push → 开 PR → CI → 请负责人授权合并。
+2. **完成 DR-041 鉴权登录（层 1 门禁）**：负责人已确认 K1–K8 按推荐；分支 `feature/DR-041-auth` 已实现并通过本地门禁（418 passed / 覆盖率 93% / 前端单测 16 / E2E 38）；独立审查（高风险：越权/Cookie/状态机/审计）首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已全部修复 → 原子提交 → push → 开 PR #54 → CI 全绿（run 52748950920）→ **待负责人授权合并**。
 3. **随后 DR-042 收藏反馈**（含账号删除，接入 `revoke_user_sessions`；依赖 DR-041）→ DR-043 后台簇审核发布（高风险，含 TD-050 缓存失效钩子、TD-073 重新发布、TD-056 版本成员冻结）→ DR-044 主题/意图词表配置（含 TD-059、TD-075 主动刷新、TD-027/029）→ DR-045 任务监控与更新日志（含 TD-018/023/037/041/046/080/082）→ DR-046 每日调度（含 TD-038/043）→ DR-047 采集目录管理（含 TD-020）。
 3. M4 过程中需跟踪的 M3 遗留：TD-050（发布后缓存时效 5–10 分钟）、TD-074/075/076（日志缓冲丢失边界、参考表缓存、锁超时）、TD-062/011（召回质量与重排序留二期）、TD-055/051（SEO 与 gzip 留层 3）；M4 起独立审查逐条明细必须写入 `review-log.md`（TD-077 约定）。
 4. 其他已知不阻塞 M4 的差距：28 个已发布簇缺 `one_liner`（TD-034）、4362 个单条簇碎片化（TD-031）、归档快照 11 条残留（TD-041）、发布仅最小 CLI（TD-044~047）、B3 通知接入尚未实现（TD-004）、需求卡证据成员未随版本冻结（TD-056）、切入角度不能后台编辑（TD-057）、同赛道参照无功能清单（TD-058）。

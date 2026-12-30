@@ -294,7 +294,8 @@
   - **r3（Minor，已修）**：JWT `sub` 超长数字串 `int()` 可抛 `ValueError` → 限制长度 ≤19 并 try/except 转 `TokenInvalidError`，补 20 位/5000 位 sub 用例。
   - **r4（Minor，已修）**：handoff/设计简报状态落后、review-log 缺 DR-041 章节、design §8 缺新语义 → 本记录落盘，handoff/设计简报状态与 design §8 同步。
 - **修复后复测（实现者）**：后端全量 **418 passed**（新增 27 项：`test_auth_units.py` 9 + `test_auth.py` 17 + `test_config.py` 1；复审后新增 guard 503 与 no-store 两项），关键包分支覆盖率 **93%**；ruff/format/mypy 通过；前端 lint/typecheck/`test:unit` 16 项/build 通过；Playwright E2E **38 passed**（登录用例扩展空 body refresh/logout 与代理 415 trace_id 断言）；`docker compose config --quiet` 通过；测试数据已清理（用户恢复 1 个管理员/会话 0/feedback e2e 0/`search_log` 20814 基线/审计测试文件已删/Redis 总闸键已删）。
-- **未验证/如实记录**：复审者未复跑全量测试/构建/E2E（只读审查 + 引用实现者门禁结果）；无 PR/CI 结论（待 push 后补齐）；管理员壳 E2E 使用临时测试管理员（`e2e-admin@example.com`）跑后清理；未上线。
+- **未验证/如实记录**：复审者未复跑全量测试/构建/E2E（只读审查 + 引用实现者门禁结果）；管理员壳 E2E 使用临时测试管理员（`e2e-admin@example.com`）跑后清理；未上线。
+- **PR / CI**：PR #54（`feature/DR-041-auth`，5 个提交）；首次推送 CI 后端门禁 1 failed（`test_config` 用例逐项删 `JWT_SECRET` 后依赖本地根 `.env`，CI 无 `.env` 导致后续用例报缺键），修复提交 `525d4d3` 固定 baseline 后，PR CI 四 check 全绿（run 52748950920：变更范围识别 / 密钥扫描 / 前端门禁 35s / 后端门禁 2m33s，后端 418 passed、关键包覆盖率门槛通过）；待负责人授权合并。
 - **新增技术债**：TD-078~TD-083（TD-083 前端自动刷新未接线；TD-080 更新同步写/匿名 401 放大说明）。
 
 ## 特别约定
