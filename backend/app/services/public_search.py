@@ -458,11 +458,14 @@ async def _verify_fallback(
     templates: ConclusionTemplates,
     low_score: bool,
 ) -> SearchVerifyResponse:
-    """构造验证假设的兜底/降级响应。"""
+    """构造验证假设的兜底/降级响应。
+
+    所有无证据兜底（低分、高分但窗口无聚合、长句无主题、缺字段等）都返回最接近的 3 个
+    已发布簇，并统一提供“我要关注这类问题”与“这其实是某产品”纠错入口（AGENTS §2.1、
+    design §4.8/§5.1）；只有 `intent_source` 区分低分 fallback 与高分 scored。
+    """
     closest = await _closest_cluster_items(session, query=query, cfg=cfg)
-    options: list[SearchProductOption] = []
-    if low_score:
-        options = await _product_options(session, cfg)
+    options = await _product_options(session, cfg)
     return SearchVerifyResponse(
         query=query,
         intent=INTENT_VERIFY,
@@ -474,9 +477,9 @@ async def _verify_fallback(
         evidence=[],
         clusters=[],
         closest_clusters=closest,
-        correction_enabled=low_score,
+        correction_enabled=True,
         product_options=options,
-        watch_cta_enabled=low_score,
+        watch_cta_enabled=True,
     )
 
 

@@ -688,15 +688,16 @@ async def test_high_score_verify_without_aggregate_degrades(
         seeded["c2"].id,
         seeded["c3"].id,
     ]
-    assert body["correction_enabled"] is False
-    assert body["watch_cta_enabled"] is False
+    assert body["correction_enabled"] is True
+    assert body["watch_cta_enabled"] is True
+    assert len(body["product_options"]) == 5
     _assert_public_payload_safe(body)
 
 
 async def test_length_only_verify_does_not_guess_theme(
     session: AsyncSession, seeded: dict[str, Any]
 ) -> None:
-    """长句无评价词：判 verify 但无目标主题，不猜数字，给兜底文案与最接近簇。"""
+    """长句无评价词：判 verify 但无目标主题，不猜数字，给兜底文案与最接近簇（含关注/纠错入口）。"""
     cache = FakeRedis()
     async with _api_client(session, cache) as client:
         resp = await client.get(
@@ -712,6 +713,9 @@ async def test_length_only_verify_does_not_guess_theme(
     assert body["evidence"] == []
     assert body["clusters"] == []
     assert len(body["closest_clusters"]) == 3
+    assert body["correction_enabled"] is True
+    assert body["watch_cta_enabled"] is True
+    assert len(body["product_options"]) == 5
     _assert_public_payload_safe(body)
 
 
