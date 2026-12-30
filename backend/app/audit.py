@@ -31,6 +31,71 @@ def audit_log_path(config: AuthConfig | None = None) -> Path:
     return resolve_runtime_path(cfg.audit_log_path)
 
 
+def account_deletion_log_path(config: AuthConfig | None = None) -> Path:
+    """返回当前生效的用户删除记录文件路径（配置 `account_deletion_log_path`）。"""
+    cfg = config or get_auth_config()
+    return resolve_runtime_path(cfg.account_deletion_log_path)
+
+
+def write_account_deletion_record(
+    *,
+    favorites_deleted: int,
+    feedback_deleted: int,
+    sessions_revoked: int,
+    watch_deleted: int,
+    config: AuthConfig | None = None,
+) -> dict[str, Any]:
+    """追加一行用户删除记录（只含时间与条目数，不含 user_id/邮箱/IP/令牌）。
+
+    参数:
+        favorites_deleted: 清除的收藏条数。
+        feedback_deleted: 清除的反馈条数。
+        sessions_revoked: 清除/撤销的会话条数。
+        watch_deleted: 清除的监控订阅条数（一期未写业务，正常为 0）。
+        config: 可选配置覆盖（测试用）。
+    返回:
+        写入的记录字典；写入失败只记 warning，不抛异常。
+    """
+    record: dict[str, Any] = {
+        "ts": datetime.now(UTC).isoformat(),
+        "favorites_deleted": int(favorites_deleted),
+        "feedback_deleted": int(feedback_deleted),
+        "sessions_revoked": int(sessions_revoked),
+        "watch_deleted": int(watch_deleted),
+    }
+    try:
+        target = account_deletion_log_path(config)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        line = json.dumps(record, ensure_ascii=False, default=str)
+        with _AUDIT_WRITE_LOCK, target.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+    except OSError as exc:
+        logger.warning("account deletion record append failed err=%s", type(exc).__name__)
+    return record
+
+
+def read_account_deletion_records(config: AuthConfig | None = None) -> list[dict[str, Any]]:
+    """读取全部用户删除记录（测试与只读核查用；文件不存在返回空列表）。"""
+    target = account_deletion_log_path(config)
+    if not target.exists():
+        return []
+    try:
+        raw_text = target.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    records: list[dict[str, Any]] = []
+    for raw_line in raw_text.splitlines():
+        if not raw_line.strip():
+            continue
+        try:
+            item = json.loads(raw_line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(item, dict):
+            records.append(item)
+    return records
+
+
 def write_audit_event(
     event: str,
     *,

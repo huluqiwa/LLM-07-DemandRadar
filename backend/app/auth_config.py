@@ -28,6 +28,7 @@ class AuthConfig(BaseModel):
     refresh_cookie_name: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
     refresh_cookie_path: str = Field(min_length=1, max_length=128)
     audit_log_path: str = Field(min_length=1, max_length=255)
+    account_deletion_log_path: str = Field(min_length=1, max_length=255)
 
     @model_validator(mode="after")
     def _validate_pairs(self) -> AuthConfig:

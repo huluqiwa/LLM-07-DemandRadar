@@ -12,3 +12,5 @@ access_cookie_name: dr_access
 refresh_cookie_name: dr_refresh
 refresh_cookie_path: /api/auth
 audit_log_path: logs/audit.jsonl
+# 账号删除记录（DR-042）：JSONL 仅追加，一行含时间与条目数，不含个人标识
+account_deletion_log_path: logs/account_deletions.jsonl

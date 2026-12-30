@@ -385,15 +385,7 @@ async def refresh_session(
     cfg_settings = settings or get_settings()
     current = now or datetime.now(UTC)
     if not refresh_token:
-        write_audit_event(
-            "refresh_rejected",
-            result="denied",
-            reason="missing",
-            trace_id=trace_id,
-            method="POST",
-            path="/api/auth/refresh",
-            config=cfg,
-        )
+        # 无 refresh Cookie 的刷新请求（例如游客页面初始探测）不写审计，避免匿名流量放大审计文件
         raise InvalidRefreshError()
     token_hash = hash_refresh_token(refresh_token)
     result = await session.execute(
