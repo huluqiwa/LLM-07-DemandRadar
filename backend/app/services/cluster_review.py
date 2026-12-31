@@ -124,6 +124,7 @@ def build_cluster_snapshot(
     *,
     evidence_count: int,
     product_count: int,
+    evidence_ids: Sequence[int] = (),
 ) -> dict[str, Any]:
     """把簇整行关键字段转成可 JSON 序列化的版本快照（日期/Decimal 显式转字符串）。"""
     return {
@@ -152,6 +153,8 @@ def build_cluster_snapshot(
             cluster.published_at.isoformat() if cluster.published_at is not None else None
         ),
         "published_by": int(cluster.published_by) if cluster.published_by is not None else None,
+        # DR-043：发布瞬间冻结成员证据 ID（按升序），前台需求卡证据链按此读取
+        "evidence_ids": sorted(int(eid) for eid in evidence_ids),
     }
 
 
@@ -240,6 +243,25 @@ async def _real_member_counts(
     return {int(row[0]): (int(row[1] or 0), int(row[2] or 0)) for row in rows}
 
 
+async def member_evidence_ids(
+    session: AsyncSession, cluster_ids: Sequence[int]
+) -> dict[int, list[int]]:
+    """按簇汇总成员证据 ID（升序），供发布快照冻结版本成员使用。"""
+    if not cluster_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(ClusterEvidence.cluster_id, ClusterEvidence.evidence_id)
+            .where(ClusterEvidence.cluster_id.in_(list(cluster_ids)))
+            .order_by(ClusterEvidence.cluster_id.asc(), ClusterEvidence.evidence_id.asc())
+        )
+    ).all()
+    result: dict[int, list[int]] = {}
+    for cid, eid in rows:
+        result.setdefault(int(cid), []).append(int(eid))
+    return result
+
+
 def _normalize_cluster_ids(cluster_ids: Sequence[int], max_batch: int) -> list[int]:
     """校验显式簇 ID 列表：去重保序、正整数、不超过批量上限。"""
     if not cluster_ids:
@@ -296,6 +318,7 @@ async def publish_clusters(
         )
         by_id = {int(row.id): row for row in rows}
         counts = await _real_member_counts(session, ids)
+        evidence_ids_map = await member_evidence_ids(session, ids)
 
         ready: list[tuple[Cluster, int, int]] = []
         blocked: list[PublishBlockedItem] = []
@@ -357,7 +380,10 @@ async def publish_clusters(
             cluster.published_by = int(operator.id)
             cluster.updated_at = now
             snapshot = build_cluster_snapshot(
-                cluster, evidence_count=ev_count, product_count=prod_count
+                cluster,
+                evidence_count=ev_count,
+                product_count=prod_count,
+                evidence_ids=evidence_ids_map.get(int(cluster.id), []),
             )
             session.add(
                 ClusterVersion(

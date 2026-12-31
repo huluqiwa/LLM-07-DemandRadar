@@ -11,21 +11,53 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from sqlalchemy import and_, case, func, select, text
+from sqlalchemy import BigInteger, Integer, Numeric, and_, case, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.catalog import Category, Evidence, Product
 from app.models.search import IntentTerm
-from app.models.theme import Cluster, Theme
+from app.models.theme import Cluster, ClusterVersion, Theme
 from app.models.users import Feedback, SearchLog
 from app.repositories.clusters import PublicClusterRow
 
-_CLUSTER_ORDER = (
-    Cluster.gap_score.desc().nulls_last(),
-    Cluster.evidence_count.desc().nulls_last(),
-    Cluster.updated_at.desc(),
-    Cluster.id.asc(),
-)
+
+def _latest_version_subquery() -> Any:
+    """每个簇最新发布版本号（关联子查询）。"""
+    return (
+        select(func.max(ClusterVersion.version))
+        .where(ClusterVersion.cluster_id == Cluster.id)
+        .correlate(Cluster)
+        .scalar_subquery()
+    )
+
+
+def _category_id_expr() -> Any:
+    return func.cast(ClusterVersion.snapshot["category_id"].astext, BigInteger)
+
+
+def _theme_id_expr() -> Any:
+    return func.cast(ClusterVersion.snapshot["theme_id"].astext, BigInteger)
+
+
+def _title_expr() -> Any:
+    return ClusterVersion.snapshot["title"].astext
+
+
+def _gap_expr() -> Any:
+    return func.cast(ClusterVersion.snapshot["gap_score"].astext, Numeric)
+
+
+def _evidence_count_expr() -> Any:
+    return func.cast(ClusterVersion.snapshot["evidence_count"].astext, Integer)
+
+
+def _cluster_order() -> tuple[Any, ...]:
+    return (
+        _gap_expr().desc().nulls_last(),
+        _evidence_count_expr().desc().nulls_last(),
+        ClusterVersion.published_at.desc(),
+        Cluster.id.asc(),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,44 +152,82 @@ class ExploreStatsRow:
     top_gap_score: float | None
 
 
-def _to_cluster_row(
-    cluster: Cluster,
-    theme_code: str | None,
-    theme_name: str | None,
-    category_code: str | None,
-    category_name: str | None,
-) -> PublicClusterRow:
-    """把 ORM 行转换为首页卡片同款只读结构。"""
+def _to_cluster_row(row: Any) -> PublicClusterRow:
+    """把“最新快照 + 分类/主题名称”行转换为公开卡片结构（不读工作列）。"""
+    cluster_id, snapshot, theme_code, theme_name, category_code, category_name = row[:6]
+    snap = snapshot if isinstance(snapshot, dict) else {}
+
+    def _txt(value: object) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+    def _flt(value: object) -> float | None:
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            return float(str(value))
+        except (TypeError, ValueError):
+            return None
+
+    def _int(value: object) -> int:
+        if value is None or isinstance(value, bool):
+            return 0
+        try:
+            return int(str(value))
+        except (TypeError, ValueError):
+            return 0
+
+    def _dt(value: object) -> date | None:
+        if isinstance(value, date):
+            return value
+        if isinstance(value, str):
+            try:
+                return date.fromisoformat(value[:10])
+            except ValueError:
+                return None
+        return None
+
     return PublicClusterRow(
-        id=int(cluster.id),
-        title=cluster.title,
-        one_liner=cluster.one_liner,
-        theme_code=theme_code,
-        theme_name=theme_name,
-        category_code=category_code,
-        category_name=category_name,
-        gap_score=float(cluster.gap_score) if cluster.gap_score is not None else None,
-        trend=cluster.trend,
-        signal_level=cluster.signal_level,
-        evidence_count=int(cluster.evidence_count or 0),
-        product_count=int(cluster.product_count or 0),
-        coverage_start=cluster.coverage_start,
-        coverage_end=cluster.coverage_end,
+        id=int(cluster_id),
+        title=_txt(snap.get("title")) or "",
+        one_liner=_txt(snap.get("one_liner")),
+        theme_code=str(theme_code) if theme_code is not None else None,
+        theme_name=str(theme_name) if theme_name is not None else None,
+        category_code=str(category_code) if category_code is not None else None,
+        category_name=str(category_name) if category_name is not None else None,
+        gap_score=_flt(snap.get("gap_score")),
+        trend=_txt(snap.get("trend")),
+        signal_level=_txt(snap.get("signal_level")),
+        evidence_count=_int(snap.get("evidence_count")),
+        product_count=_int(snap.get("product_count")),
+        coverage_start=_dt(snap.get("coverage_start")),
+        coverage_end=_dt(snap.get("coverage_end")),
     )
 
 
 def _cluster_select() -> Any:
-    """已发布簇的公共选择列（带主题与品类名称）。"""
+    """已发布簇最新快照的公共选择列（名称按快照归属编号解析）。"""
+    latest = _latest_version_subquery()
     return (
         select(
-            Cluster,
+            Cluster.id,
+            ClusterVersion.snapshot,
             Theme.code,
             Theme.name,
             Category.code,
             Category.name,
         )
-        .outerjoin(Theme, Theme.id == Cluster.theme_id)
-        .outerjoin(Category, Category.id == Cluster.category_id)
+        .join(
+            ClusterVersion,
+            and_(
+                ClusterVersion.cluster_id == Cluster.id,
+                ClusterVersion.version == latest,
+            ),
+        )
+        .outerjoin(Theme, Theme.id == _theme_id_expr())
+        .outerjoin(Category, Category.id == _category_id_expr())
     )
 
 
@@ -425,17 +495,17 @@ async def list_structured_clusters(
     theme_id: int | None,
     limit: int,
 ) -> list[PublicClusterRow]:
-    """按品类/主题条件取已发布簇；两个条件都为空时返回空列表。"""
+    """按品类/主题条件取已发布簇（按最新快照字段）；两个条件都为空时返回空列表。"""
     if category_id is None and theme_id is None:
         return []
     stmt = _cluster_select().where(Cluster.status == "published")
     if category_id is not None:
-        stmt = stmt.where(Cluster.category_id == category_id)
+        stmt = stmt.where(_category_id_expr() == category_id)
     if theme_id is not None:
-        stmt = stmt.where(Cluster.theme_id == theme_id)
-    stmt = stmt.order_by(*_CLUSTER_ORDER).limit(limit)
+        stmt = stmt.where(_theme_id_expr() == theme_id)
+    stmt = stmt.order_by(*_cluster_order()).limit(limit)
     rows = (await session.execute(stmt)).all()
-    return [_to_cluster_row(*row) for row in rows]
+    return [_to_cluster_row(row) for row in rows]
 
 
 async def list_trgm_clusters(
@@ -445,33 +515,28 @@ async def list_trgm_clusters(
     threshold: float,
     limit: int,
 ) -> list[tuple[PublicClusterRow, float]]:
-    """按标题三元组相似度取已发布簇，返回（簇, 相似度）。"""
-    similarity = func.similarity(Cluster.title, query)
+    """按快照标题三元组相似度取已发布簇，返回（簇, 相似度）。"""
+    similarity = func.similarity(_title_expr(), query)
     stmt = (
         _cluster_select()
         .add_columns(similarity.label("similarity"))
         .where(Cluster.status == "published", similarity >= threshold)
-        .order_by(
-            similarity.desc(),
-            Cluster.gap_score.desc().nulls_last(),
-            Cluster.evidence_count.desc().nulls_last(),
-            Cluster.id.asc(),
-        )
+        .order_by(similarity.desc(), *_cluster_order())
         .limit(limit)
     )
     rows = (await session.execute(stmt)).all()
-    return [(_to_cluster_row(*row[:5]), float(row[5])) for row in rows]
+    return [(_to_cluster_row(row), float(row[6])) for row in rows]
 
 
 async def list_clusters_by_ids(
     session: AsyncSession, cluster_ids: list[int]
 ) -> list[PublicClusterRow]:
-    """按 id 集合取已发布簇（未发布的不返回）。"""
+    """按 id 集合取已发布簇（未发布/缺快照的不返回）。"""
     if not cluster_ids:
         return []
     stmt = _cluster_select().where(Cluster.status == "published", Cluster.id.in_(cluster_ids))
     rows = (await session.execute(stmt)).all()
-    return [_to_cluster_row(*row) for row in rows]
+    return [_to_cluster_row(row) for row in rows]
 
 
 async def list_vector_cluster_scores(
@@ -490,13 +555,33 @@ async def list_vector_cluster_scores(
             WHERE embedding IS NOT NULL
             ORDER BY embedding <=> CAST(:vec AS vector)
             LIMIT :top_evidence
+        ),
+        latest AS (
+            SELECT c.id AS cluster_id, cv.snapshot
+            FROM cluster c
+            JOIN LATERAL (
+                SELECT snapshot FROM cluster_version
+                WHERE cluster_id = c.id
+                ORDER BY version DESC
+                LIMIT 1
+            ) cv ON TRUE
+            WHERE c.status = 'published'
         )
-        SELECT ce.cluster_id, MAX(1 - n.dist)::double precision AS similarity
+        SELECT l.cluster_id, MAX(1 - n.dist)::double precision AS similarity
         FROM nearest n
-        JOIN cluster_evidence ce ON ce.evidence_id = n.id
-        JOIN cluster c ON c.id = ce.cluster_id AND c.status = 'published'
-        GROUP BY ce.cluster_id
-        ORDER BY similarity DESC, ce.cluster_id ASC
+        JOIN latest l ON (
+            (l.snapshot ? 'evidence_ids'
+             AND (l.snapshot->'evidence_ids') @> to_jsonb(n.id))
+            OR (
+                NOT (l.snapshot ? 'evidence_ids')
+                AND EXISTS (
+                    SELECT 1 FROM cluster_evidence ce
+                    WHERE ce.cluster_id = l.cluster_id AND ce.evidence_id = n.id
+                )
+            )
+        )
+        GROUP BY l.cluster_id
+        ORDER BY similarity DESC, l.cluster_id ASC
         LIMIT :limit
         """
     )
@@ -516,53 +601,62 @@ async def list_closest_clusters(
     similarity_floor: float,
     limit: int,
 ) -> list[PublicClusterRow]:
-    """最接近的若干个已发布簇：标题相似度达标优先，其后按缺口分等字段排序。"""
-    similarity = func.similarity(Cluster.title, query)
+    """最接近的若干个已发布簇（按快照字段排序）。"""
+    similarity = func.similarity(_title_expr(), query)
     bucket = case((similarity >= similarity_floor, 0), else_=1)
     stmt = (
         _cluster_select()
         .where(Cluster.status == "published")
-        .order_by(
-            bucket.asc(),
-            similarity.desc(),
-            Cluster.gap_score.desc().nulls_last(),
-            Cluster.evidence_count.desc().nulls_last(),
-            Cluster.updated_at.desc(),
-            Cluster.id.asc(),
-        )
+        .order_by(bucket.asc(), similarity.desc(), *_cluster_order())
         .limit(limit)
     )
     rows = (await session.execute(stmt)).all()
-    return [_to_cluster_row(*row) for row in rows]
+    return [_to_cluster_row(row) for row in rows]
 
 
 async def get_explore_stats(session: AsyncSession, *, category_id: int) -> ExploreStatsRow:
-    """统计品类已发布簇总数、最大缺口分与簇数最多的主题。"""
-    totals_stmt = select(func.count(Cluster.id), func.max(Cluster.gap_score)).where(
-        Cluster.status == "published", Cluster.category_id == category_id
+    """统计品类已发布簇总数、最大缺口分与簇数最多的主题（均基于最新快照）。"""
+    latest = _latest_version_subquery()
+    base = select(Cluster.id, ClusterVersion.snapshot).join(
+        ClusterVersion,
+        and_(ClusterVersion.cluster_id == Cluster.id, ClusterVersion.version == latest),
     )
-    totals = (await session.execute(totals_stmt)).first()
-    cluster_count = int(totals[0]) if totals is not None and totals[0] is not None else 0
-    top_gap = float(totals[1]) if totals is not None and totals[1] is not None else None
+    totals_stmt = base.add_columns(_gap_expr().label("gap")).where(
+        Cluster.status == "published", _category_id_expr() == category_id
+    )
+    totals = (await session.execute(totals_stmt)).all()
+    cluster_count = len(totals)
+    gaps = [float(row[2]) for row in totals if row[2] is not None]
+    top_gap = max(gaps) if gaps else None
 
-    top_theme_stmt = (
-        select(
-            Theme.name,
-            func.count(Cluster.id).label("theme_cluster_count"),
-            func.max(Cluster.gap_score).label("theme_max_gap"),
+    theme_rows = (
+        await session.execute(
+            base.add_columns(_theme_id_expr().label("theme_id"), _gap_expr().label("gap")).where(
+                Cluster.status == "published", _category_id_expr() == category_id
+            )
         )
-        .join(Theme, Theme.id == Cluster.theme_id)
-        .where(Cluster.status == "published", Cluster.category_id == category_id)
-        .group_by(Theme.id, Theme.name)
-        .order_by(
-            func.count(Cluster.id).desc(),
-            func.max(Cluster.gap_score).desc().nulls_last(),
-            Theme.id.asc(),
-        )
-        .limit(1)
-    )
-    top_theme = (await session.execute(top_theme_stmt)).first()
-    top_theme_name = str(top_theme.name) if top_theme is not None else None
+    ).all()
+    theme_ids = {int(row[2]) for row in theme_rows if row[2] is not None}
+    theme_names: dict[int, str] = {}
+    if theme_ids:
+        for row in (
+            await session.execute(select(Theme.id, Theme.name).where(Theme.id.in_(theme_ids)))
+        ).all():
+            theme_names[int(row[0])] = str(row[1])
+    theme_counts: dict[tuple[int, str], list[float]] = {}
+    for row in theme_rows:
+        if row[2] is None:
+            continue
+        tid = int(row[2])
+        bucket = theme_counts.setdefault((tid, theme_names.get(tid, "")), [])
+        bucket.append(float(row[3]) if row[3] is not None else float("-inf"))
+    top_theme_name: str | None = None
+    if theme_counts:
+        best_key = sorted(
+            theme_counts.items(),
+            key=lambda item: (-len(item[1]), -max(item[1]), item[0][0]),
+        )[0]
+        top_theme_name = best_key[0][1] or None
     return ExploreStatsRow(
         cluster_count=cluster_count,
         top_theme_name=top_theme_name,

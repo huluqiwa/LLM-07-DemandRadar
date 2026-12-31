@@ -29,3 +29,11 @@ async def require_active_user(
     if user is None:
         raise UnauthorizedError()
     return user
+
+
+def require_admin_actor(request: Request) -> int:
+    """取 `/api/admin/*` 中间件查库校验后写入的管理员主键；缺失视为未登录（401 兜底）。"""
+    actor = getattr(request.state, "admin_user_id", None)
+    if not isinstance(actor, int):
+        raise UnauthorizedError()
+    return actor

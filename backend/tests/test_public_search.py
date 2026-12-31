@@ -11,7 +11,7 @@ import json
 import re
 import time
 from contextlib import asynccontextmanager, suppress
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -23,7 +23,7 @@ from app import db as app_db
 from app.main import app
 from app.models.catalog import Category, Evidence, Product
 from app.models.search import IntentTerm
-from app.models.theme import Cluster, ClusterEvidence, Theme
+from app.models.theme import Cluster, ClusterEvidence, ClusterVersion, Theme
 from app.models.users import Feedback
 from app.repositories import public_search as search_repo
 from app.routers import public as public_router
@@ -395,6 +395,43 @@ async def _seed(session: AsyncSession) -> dict[str, Any]:
     )
     session.add_all([c1, c2, c3, c4, c_privacy, c_notes, c_draft])
     await session.flush()
+    now = datetime.now(UTC)
+    for cluster in (c1, c2, c3, c4, c_privacy, c_notes):
+        cluster.version = 1
+        cluster.published_at = now
+        snapshot = {
+            "id": int(cluster.id),
+            "title": cluster.title,
+            "one_liner": cluster.one_liner,
+            "category_id": int(cluster.category_id),
+            "theme_id": int(cluster.theme_id),
+            "scene_tags": [],
+            "audience_tags": [],
+            "counter_evidence": None,
+            "status": "published",
+            "version": 1,
+            "gap_score": str(cluster.gap_score) if cluster.gap_score is not None else None,
+            "signal_level": cluster.signal_level,
+            "trend": cluster.trend,
+            "evidence_count": int(cluster.evidence_count or 0),
+            "product_count": int(cluster.product_count or 0),
+            "coverage_start": (
+                cluster.coverage_start.isoformat() if cluster.coverage_start else None
+            ),
+            "coverage_end": cluster.coverage_end.isoformat() if cluster.coverage_end else None,
+            "published_at": now.isoformat(),
+            "published_by": None,
+            "evidence_ids": [int(ev_p2_privacy.id)] if cluster is c_privacy else [],
+        }
+        session.add(
+            ClusterVersion(
+                cluster_id=int(cluster.id),
+                version=1,
+                snapshot=snapshot,
+                published_by=None,
+                published_at=now,
+            )
+        )
     session.add(ClusterEvidence(cluster_id=c_privacy.id, evidence_id=ev_p2_privacy.id))
     await session.commit()
 

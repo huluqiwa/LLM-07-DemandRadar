@@ -33,6 +33,13 @@ class ClusterConfig(BaseModel):
     publish_min_products: int = Field(ge=1, le=10000)
     publish_batch_max: int = Field(ge=1, le=1000)
     counter_evidence_max_chars: int = Field(ge=1, le=2000)
+    # DR-043 后台审核工作台：列表分页、字段编辑上限
+    admin_list_default_page_size: int = Field(default=20, ge=1, le=200)
+    admin_list_max_page_size: int = Field(default=100, ge=1, le=500)
+    admin_title_max_chars: int = Field(default=80, ge=1, le=200)
+    admin_one_liner_max_chars: int = Field(default=60, ge=1, le=500)
+    admin_tags_max_items: int = Field(default=10, ge=1, le=50)
+    admin_tag_max_chars: int = Field(default=30, ge=1, le=100)
 
 
 def load_cluster_config(path: Path | None = None) -> ClusterConfig:

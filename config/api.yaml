@@ -23,3 +23,6 @@ cluster_evidence_page_size: 20
 cluster_evidence_max_page_size: 50
 cluster_reference_count: 3
 cluster_angle_config_file: "cluster_angles.yaml"
+
+# DR-043 发布/归档后缓存失效广播频道（前端各 worker 订阅；与 compose 环境变量保持一致）
+cache_invalidate_channel: "demandradar:cache:invalidate"

@@ -48,6 +48,16 @@ export function authBodyLimit(): number {
   return Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_MAX_BODY_BYTES;
 }
 
+/** 后台簇编辑代理的请求体上限（字节）；默认 16384，兼容字段上限的中文 JSON 载荷。 */
+export function adminBodyLimit(): number {
+  const rawValue = process.env.ADMIN_MAX_BODY_BYTES;
+  if (rawValue === undefined || rawValue.trim() === "") {
+    return 16384;
+  }
+  const raw = Number(rawValue);
+  return Number.isInteger(raw) && raw > 0 ? raw : 16384;
+}
+
 /**
  * 登录后跳转目标只允许站内绝对路径：以单个 `/` 开头，不含反斜杠/控制字符，
  * 解析后仍是本站（防 `//evil.com`、`https://evil.com`、`javascript:` 等开放跳转）。

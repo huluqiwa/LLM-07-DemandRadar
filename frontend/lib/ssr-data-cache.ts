@@ -15,7 +15,12 @@ type Entry = { value: unknown; expiresAt: number };
 const globalForSsrData = globalThis as unknown as {
   __demandRadarSsrData?: Map<string, Entry>;
   __demandRadarSsrInflight?: Map<string, Promise<unknown>>;
+  __demandRadarSsrGeneration?: number;
 };
+
+function currentGeneration(): number {
+  return globalForSsrData.__demandRadarSsrGeneration ?? 0;
+}
 
 function store(): Map<string, Entry> {
   globalForSsrData.__demandRadarSsrData ??= new Map();
@@ -102,9 +107,11 @@ export async function ssrCacheGetOrLoad<T>(
   if (pending) {
     return pending as Promise<T>;
   }
+  const startGeneration = currentGeneration();
   const task = load()
     .then((value) => {
-      if (isCacheable(value)) {
+      // 失效广播后丢弃在途加载的回写，避免旧数据重新进入缓存
+      if (isCacheable(value) && currentGeneration() === startGeneration) {
         ssrCacheSet(key, value, ttlMs);
       }
       return value;

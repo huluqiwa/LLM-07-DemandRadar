@@ -69,3 +69,187 @@ export async function fetchPendingFeedback(cookieHeader: string): Promise<AdminF
     return { kind: "error" };
   }
 }
+
+/** DR-043 后台簇审核类型（与 backend/app/schemas/admin_clusters.py 对齐）。 */
+export type AdminClusterListItem = {
+  id: number;
+  title: string;
+  status: string;
+  version: number;
+  evidence_count: number;
+  product_count: number;
+  coverage_start: string | null;
+  coverage_end: string | null;
+  gap_score: number | null;
+  trend: string | null;
+  signal_level: string | null;
+  published_at: string | null;
+  published_by: number | null;
+  published_version: number | null;
+  gate_blockers: string[];
+};
+
+export type AdminClusterListResponse = {
+  items: AdminClusterListItem[];
+  page: number;
+  size: number;
+  total: number;
+  total_pages: number;
+};
+
+export type AdminClusterFields = {
+  id: number;
+  title: string;
+  one_liner: string | null;
+  category_id: number | null;
+  category_name: string | null;
+  theme_id: number | null;
+  theme_name: string | null;
+  scene_tags: string[];
+  audience_tags: string[];
+  counter_evidence: string | null;
+  status: string;
+  version: number;
+  gap_score: number | null;
+  signal_level: string | null;
+  trend: string | null;
+  evidence_count: number;
+  product_count: number;
+  coverage_start: string | null;
+  coverage_end: string | null;
+  published_at: string | null;
+  published_by: number | null;
+  gate_blockers: string[];
+};
+
+export type AdminClusterMemberItem = {
+  evidence_id: number;
+  product_id: number;
+  product_name: string;
+  summary_60: string;
+  rating: number | null;
+  review_date: string;
+  theme_id: number | null;
+};
+
+export type AdminClusterVersionItem = {
+  version: number;
+  published_at: string;
+  published_by: number | null;
+};
+
+export type AdminClusterLatestPublished = {
+  version: number;
+  published_at: string;
+  published_by: number | null;
+  published_by_email: string | null;
+};
+
+export type AdminClusterDetailResponse = {
+  cluster: AdminClusterFields;
+  latest_published: AdminClusterLatestPublished | null;
+  members: AdminClusterMemberItem[];
+  versions: AdminClusterVersionItem[];
+};
+
+export type AdminClustersFetchResult =
+  | { kind: "ok"; data: AdminClusterListResponse }
+  | { kind: "error" };
+
+export type AdminClusterDetailFetchResult =
+  | { kind: "ok"; data: AdminClusterDetailResponse }
+  | { kind: "not_found" }
+  | { kind: "error" };
+
+function isAdminListResponse(value: unknown): value is AdminClusterListResponse {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const body = value as Record<string, unknown>;
+  return (
+    Array.isArray(body.items) &&
+    typeof body.page === "number" &&
+    typeof body.size === "number" &&
+    typeof body.total === "number" &&
+    typeof body.total_pages === "number"
+  );
+}
+
+function isAdminDetailResponse(value: unknown): value is AdminClusterDetailResponse {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const body = value as Record<string, unknown>;
+  return (
+    typeof body.cluster === "object" &&
+    body.cluster !== null &&
+    Array.isArray(body.members) &&
+    Array.isArray(body.versions)
+  );
+}
+
+/** 拉取后台簇审核列表（服务端页面首屏用）。 */
+export async function fetchAdminClusters(
+  cookieHeader: string,
+  params: { status: string; q: string; page: number },
+): Promise<AdminClustersFetchResult> {
+  const query = new URLSearchParams({
+    status: params.status,
+    page: String(params.page),
+  });
+  if (params.q.trim()) {
+    query.set("q", params.q.trim());
+  }
+  try {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (cookieHeader) {
+      headers.Cookie = cookieHeader;
+    }
+    const resp = await fetch(`${API_BASE}/api/admin/clusters?${query.toString()}`, {
+      cache: "no-store",
+      headers,
+      signal: AbortSignal.timeout(timeoutMs()),
+    });
+    if (!resp.ok) {
+      return { kind: "error" };
+    }
+    const body: unknown = await resp.json();
+    if (!isAdminListResponse(body)) {
+      return { kind: "error" };
+    }
+    return { kind: "ok", data: body };
+  } catch {
+    return { kind: "error" };
+  }
+}
+
+/** 拉取后台簇审核详情（服务端页面首屏用）。 */
+export async function fetchAdminClusterDetail(
+  cookieHeader: string,
+  clusterId: number,
+): Promise<AdminClusterDetailFetchResult> {
+  try {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (cookieHeader) {
+      headers.Cookie = cookieHeader;
+    }
+    const resp = await fetch(`${API_BASE}/api/admin/clusters/${clusterId}`, {
+      cache: "no-store",
+      headers,
+      signal: AbortSignal.timeout(timeoutMs()),
+    });
+    if (resp.status === 404) {
+      return { kind: "not_found" };
+    }
+    if (!resp.ok) {
+      return { kind: "error" };
+    }
+    const body: unknown = await resp.json();
+    if (!isAdminDetailResponse(body)) {
+      return { kind: "error" };
+    }
+    return { kind: "ok", data: body };
+  } catch {
+    return { kind: "error" };
+  }
+}

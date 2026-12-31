@@ -19,7 +19,7 @@ from app import db as app_db
 from app.api_config import ApiConfig
 from app.main import app
 from app.models.catalog import Category, Evidence, Product
-from app.models.theme import Cluster, Theme
+from app.models.theme import Cluster, ClusterVersion, Theme
 from app.repositories.clusters import (
     count_published_clusters,
     get_latest_review_date,
@@ -189,6 +189,40 @@ async def _add_cluster(
     )
     session.add(cluster)
     await session.flush()
+    if status == "published":
+        published_at = updated_at or datetime(2026, 12, 20, tzinfo=UTC)
+        snapshot = {
+            "id": int(cluster.id),
+            "title": title,
+            "one_liner": one_liner,
+            "category_id": category_id,
+            "theme_id": theme_id,
+            "scene_tags": [],
+            "audience_tags": [],
+            "counter_evidence": None,
+            "status": "published",
+            "version": int(cluster.version),
+            "gap_score": str(gap_score) if gap_score is not None else None,
+            "signal_level": signal_level,
+            "trend": trend,
+            "evidence_count": int(evidence_count or 0),
+            "product_count": int(product_count or 0),
+            "coverage_start": coverage_start.isoformat() if coverage_start else None,
+            "coverage_end": coverage_end.isoformat() if coverage_end else None,
+            "published_at": published_at.isoformat(),
+            "published_by": None,
+            "evidence_ids": [],
+        }
+        session.add(
+            ClusterVersion(
+                cluster_id=int(cluster.id),
+                version=int(cluster.version),
+                snapshot=snapshot,
+                published_by=None,
+                published_at=published_at,
+            )
+        )
+        await session.flush()
     return cluster
 
 

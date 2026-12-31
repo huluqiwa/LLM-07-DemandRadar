@@ -29,3 +29,11 @@ publish_min_products: 3
 publish_batch_max: 100
 # 单条反证文本长度上限（按字符计）
 counter_evidence_max_chars: 200
+
+# DR-043 后台审核工作台参数
+admin_list_default_page_size: 20
+admin_list_max_page_size: 100
+admin_title_max_chars: 80
+admin_one_liner_max_chars: 60
+admin_tags_max_items: 10
+admin_tag_max_chars: 30

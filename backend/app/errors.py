@@ -25,6 +25,7 @@ def error_response(
     message: str,
     *,
     headers: Mapping[str, str] | None = None,
+    extra: Mapping[str, object] | None = None,
 ) -> JSONResponse:
     """统一错误响应体：{code, message, trace_id} + 响应头 X-Trace-Id（可附加 Retry-After 等）。
 
@@ -39,8 +40,11 @@ def error_response(
     response_headers = {"X-Trace-Id": trace_id}
     if headers:
         response_headers.update(headers)
+    content: dict[str, object] = {"code": code, "message": message, "trace_id": trace_id}
+    if extra:
+        content.update(extra)
     return JSONResponse(
         status_code=status_code,
-        content={"code": code, "message": message, "trace_id": trace_id},
+        content=content,
         headers=response_headers,
     )

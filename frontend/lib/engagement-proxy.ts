@@ -45,6 +45,7 @@ export function requireSameOrigin(request: Request): NextResponse | null {
 /** 校验 JSON POST/DELETE 入站请求体；成功返回原始 JSON 文本。 */
 export async function readJsonRequest(
   request: Request,
+  limit: number = authBodyLimit(),
 ): Promise<{ ok: true; raw: string } | { ok: false; response: NextResponse }> {
   if (mediaTypeOf(request) !== JSON_MEDIA_TYPE) {
     return {
@@ -54,7 +55,7 @@ export async function readJsonRequest(
   }
   let raw: string | null;
   try {
-    raw = await readBodyWithin(request, authBodyLimit());
+    raw = await readBodyWithin(request, limit);
   } catch (err) {
     console.error(`[engagement] body read error=${err instanceof Error ? err.name : "unknown"}`);
     return {
@@ -102,7 +103,7 @@ export async function forwardToBackend(
   request: Request,
   path: string,
   options: {
-    method: "GET" | "POST" | "DELETE";
+    method: "GET" | "POST" | "DELETE" | "PATCH";
     body?: string;
     idempotencyKey?: string | null;
   },

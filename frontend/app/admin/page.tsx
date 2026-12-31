@@ -84,9 +84,18 @@ export default async function AdminPage() {
           登录与角色校验已接入。簇审核发布、主题词表配置、任务监控与采集目录管理将随
           DR-043 ~ DR-047 陆续开放。
         </p>
-        <Link href="/" className="mt-4 inline-block text-sm font-medium text-slate-900 underline">
-          返回榜单首页
-        </Link>
+        <div className="mt-4 flex flex-wrap items-center gap-4">
+          <Link
+            href="/admin/clusters"
+            data-testid="admin-clusters-link"
+            className="text-sm font-medium text-slate-900 underline"
+          >
+            进入簇审核发布 →
+          </Link>
+          <Link href="/" className="text-sm font-medium text-slate-900 underline">
+            返回榜单首页
+          </Link>
+        </div>
       </section>
       <section
         data-testid="admin-feedback-section"

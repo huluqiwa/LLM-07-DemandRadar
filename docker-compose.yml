@@ -192,6 +192,10 @@ services:
       CORRECTION_MAX_BODY_BYTES: ${CORRECTION_MAX_BODY_BYTES:-2048}
       # 鉴权代理（登录/注册/刷新/登出）的单次请求体上限（字节，DR-041）
       AUTH_MAX_BODY_BYTES: ${AUTH_MAX_BODY_BYTES:-4096}
+      ADMIN_MAX_BODY_BYTES: ${ADMIN_MAX_BODY_BYTES:-16384}
+      # DR-043：前端 worker 订阅公共缓存失效频道（只读订阅，不做会话存储）
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CACHE_INVALIDATE_CHANNEL: ${CACHE_INVALIDATE_CHANNEL:-demandradar:cache:invalidate}
       TZ: ${TZ:-Asia/Shanghai}
     ports:
       - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:3000"
