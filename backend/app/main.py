@@ -25,6 +25,7 @@ from app.feedback_config import get_feedback_config
 from app.models.users import AppUser
 from app.routers import admin_clusters as admin_clusters_router
 from app.routers import admin_feedback as admin_feedback_router
+from app.routers import admin_vocab as admin_vocab_router
 from app.routers import auth as auth_router
 from app.routers import favorites as favorites_router
 from app.routers import feedback as feedback_router
@@ -33,6 +34,8 @@ from app.search_config import get_search_config
 from app.search_templates import get_conclusion_templates
 from app.services import public_search as search_service
 from app.services.auth import AuthError
+from app.services.reference_invalidation import reference_invalidation_loop
+from app.vocab_admin_config import get_vocab_admin_config
 
 logger = logging.getLogger("demand_radar")
 
@@ -41,9 +44,16 @@ logger = logging.getLogger("demand_radar")
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """启动搜索日志定时落库任务；停机时取消任务并把缓冲里剩余的日志写完（尽力而为）。"""
     flush_task = asyncio.create_task(search_service.search_log_flush_loop())
+    reference_task = asyncio.create_task(reference_invalidation_loop())
     try:
         yield
     finally:
+        reference_task.cancel()
+        try:
+            with suppress(asyncio.CancelledError):
+                await reference_task
+        except Exception as exc:  # noqa: BLE001 - 订阅任务异常不阻断停机
+            logger.warning("reference invalidation loop exited with error: %s", type(exc).__name__)
         flush_task.cancel()
         try:
             with suppress(asyncio.CancelledError):
@@ -65,6 +75,8 @@ app.include_router(favorites_router.router, prefix="/api")
 app.include_router(feedback_router.router, prefix="/api")
 app.include_router(admin_feedback_router.router, prefix="/api")
 app.include_router(admin_clusters_router.router, prefix="/api")
+app.include_router(admin_vocab_router.themes_router, prefix="/api")
+app.include_router(admin_vocab_router.intent_router, prefix="/api")
 
 
 def _is_admin_path(path: str) -> bool:
@@ -238,6 +250,7 @@ def _bootstrap() -> None:
     get_cluster_angles_config()
     get_auth_config()
     get_feedback_config()
+    get_vocab_admin_config()
     get_search_config()
     get_conclusion_templates()
     logging.basicConfig(
