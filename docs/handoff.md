@@ -2,16 +2,16 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-31 · **M3 已收口并获负责人确认**；M4 DR-041 已合并 main `abec1f5`；DR-042 收藏与反馈已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；DR-043 设计简报 PR #59 合并 main `d091472`；**DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60，main CI run 52949923706 success；独立审查 0B/0M/7m 已全部修复）；下一步进入 DR-044 设计简报**）
+## 1. 当前状态（2026-12-31 · **M3 已收口并获负责人确认**；M4 DR-041 已合并 main `abec1f5`；DR-042 收藏与反馈已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；DR-043 设计简报 PR #59 合并 main `d091472`；**DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60，main CI run 52949923706 success）并回填 `6f965f3`（PR #61，main CI run 52950364993 success）；DR-044 主题词表配置与试跑设计简报已产出，待负责人确认 K1–K6**）
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：**M3 已收口（负责人 2026-12-30 确认）**；M4 第一个功能点 **DR-041 鉴权登录已合并 main `abec1f5`（PR #54）**：注册/登录/刷新/登出/me + JWT 双令牌 + `/api/admin/*` 中间件 + 登录锁定 + JSONL 审计 + `/login`、`/register`、`/admin` 壳；本地门禁与 E2E 通过；独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已修复；main 推送 CI run 52769454585 success；DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，本地门禁 435 passed / 关键包 93% / 前端单测 21 / E2E 44；已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；**DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60，main CI run 52949923706 success）**→ 进入 DR-044 主题词表配置与试跑（先出设计简报）→ DR-045 → DR-046 → DR-047 |
+| 当前阶段 | 阶段三 层 1：**M3 已收口（负责人 2026-12-30 确认）**；M4 第一个功能点 **DR-041 鉴权登录已合并 main `abec1f5`（PR #54）**：注册/登录/刷新/登出/me + JWT 双令牌 + `/api/admin/*` 中间件 + 登录锁定 + JSONL 审计 + `/login`、`/register`、`/admin` 壳；本地门禁与 E2E 通过；独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已修复；main 推送 CI run 52769454585 success；DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，本地门禁 435 passed / 关键包 93% / 前端单测 21 / E2E 44；已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；**DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；DR-044 主题词表配置与试跑设计简报（`docs/design-briefs/DR-044.md`）待负责人确认 K1–K6（中风险：试跑误写库/正则 ReDoS）**→ 之后 DR-045 → DR-046 → DR-047 |
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30（11 个合并目标 v2 / 19 个 v1）；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行（60 评价词 + 29 品类别名，迁移 0003 已应用并 seed）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
 | 技术债 | **85 条**（TD-001~TD-085；已完成 24 / 已采纳 31 / 已延后 29 / 已拒绝 1，无未处置条目）：DR-043 关闭 TD-044/045/047/050/056/073，新增 TD-085（缓存失效依赖 Redis pub/sub 与前端 redis 依赖，去层 3 复核）；DR-042 更新 TD-061/083 已完成、新增 TD-084；DR-041 新增 TD-078~083（TD-083 已完成）；其余见 `docs/tech-debt.md`；TD-077 已关闭 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 4 workers；api 8 进程；postgres max_connections=200） |
-| 分支 | `main` 最新 `a4a0a69`（PR #60 squash 合并后，feature 分支已删）；DR-044 分支从 `main` 拉 |
-| 最近 CI | main 最新 `a4a0a69`（PR #60 合并后）推送 CI（run 52949923706）success；PR #60 最终提交 `72017dc` CI（run 52948944870）四 check 全绿；上一轮 main `d091472`（PR #59 合并后）run 52937291617 success |
+| 分支 | `main` 最新 `6f965f3`（PR #61 文档回填合并后）；当前分支 `docs/DR-044-brief`（DR-044 设计简报待确认）；编码分支确认后从 `main` 拉 |
+| 最近 CI | main 最新 `6f965f3`（PR #61 文档回填合并后）推送 CI（run 52950364993）success；PR #60 合并 `a4a0a69` main CI run 52949923706 success；PR #60 最终提交 `72017dc` CI run 52948944870 四 check 全绿 |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
@@ -91,6 +91,14 @@
 | 新增技术债 | TD-078 自注册无邮箱验证/来源限流；TD-079 登出后 access 最长 2h 有效；TD-080 审计 JSONL 无轮转/保留自动化（含同步写/匿名 401 放大）；TD-081 过期/撤销 session 行不清理；TD-082 无后台踢下线/停用界面（服务层留 `revoke_user_sessions`）；TD-083 前端自动刷新未接线（DR-042 接入） |
 | 未验证/遗留 | 未做 200 VU 压测（登录不在 M3/M4 在线性能门槛内；bcrypt cost 12 单次约 0.35s，已 `asyncio.to_thread` 避免阻塞）；管理员壳 E2E 依赖临时测试管理员（环境变量），默认跳过；未上线 |
 | 下一步 | ✅ 负责人授权后 squash 合并 main `abec1f5`，feature 分支已删，main 推送 CI（run 52769454585）success；下一步进入 DR-042 收藏与反馈（含账号删除，接入 `revoke_user_sessions` 与前端刷新 TD-083） |
+
+### 1.24 DR-044 主题词表配置与试跑设计简报（2026-12-31，待负责人确认 K1–K6）
+
+| 项 | 结果 |
+| --- | --- |
+| 设计简报 | `docs/design-briefs/DR-044.md`：GWT-1~4、主题词表 CRUD（复用 theme 表无迁移/软停用/code 不可改/父级成环/正则静态拒绝）、最近 1000 条证据只读试跑对比（改前/改后/新增/丢失/改判）、意图词表 CRUD+搜索词试跑、保存后搜索参考缓存主动刷新（Redis 发布 + API 订阅 + 代际保护，退化 30s TTL 记 TD-086）、词表导出（TD-029）、后台 `/admin/themes` 双 Tab 页面；候选方案对比、TDD 与场景示例 |
+| K1–K6 待确认 | K1 主题 CRUD 与校验/审计；K2 主题试跑只读对比；K3 意图词 CRUD+试跑；K4 保存后生效（主题下次归类、意图词 Redis 主动刷新参考缓存）；K5 词表导出（关闭 TD-029）；K6 `/admin/themes` 页面与代理白名单 |
+| 下一步 | 本简报 PR → **等负责人逐项确认 K1–K6（确认前不写生产代码）** → 从 main 拉 `feature/DR-044-vocab-admin` 按数据→接口→界面 TDD 开发 → 独立审查（中风险：试跑零写入/正则校验/权限/缓存刷新）→ PR |
 
 ### 1.23 DR-043 后台簇审核与发布做到哪了（2026-12-31，已合并 PR #60 → main `a4a0a69`）
 
