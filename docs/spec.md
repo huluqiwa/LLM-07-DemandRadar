@@ -287,7 +287,7 @@
 - 导出：`GET /api/admin/themes/export`、`GET /api/admin/intent-terms/export` 返回当前 DB 词表 JSON 并写审计 `vocab_exported`（关闭 TD-029）。
 - 后台页面：`/admin/themes` 双 Tab（主题词表/意图词表）编辑表单、试跑结果面板、保存/导出、未命中候选池总数展示；`/admin` 增加入口；`/api/admin/[...path]` 白名单扩展 `themes`、`intent-terms`；`config/vocab_admin.yaml` 校验试跑条数/字段上限。
 - 验证：后端新增 13 项（`test_vocab_admin_units.py` 8 + `test_vocab_admin.py` 5），全量 **459 passed**，关键包分支覆盖率 **90%**（本地实测，CI 门槛 85%）；ruff/format/mypy 与静态词表扫描通过；前端 lint/typecheck/`test:unit` **23 项**（新增 reference 失效处理 1 项）/build 通过；Playwright E2E **49 passed**（新增 `admin-themes.spec.ts` 3 项：主题编辑→试跑零写入→保存→导出→恢复；意图词编辑→试跑→保存→导出→恢复；普通用户访问 403；真容器确认 `PUBSUB NUMSUB`=12：8 API + 4 前端）；`alembic` 仍 `0003 head`。
-- 技术债：TD-026/029/059/075 → 已完成；TD-027 保留已延后（静态校验已落地，运行期正则超时仍缺）；新增 TD-086（参考缓存主动刷新依赖 Redis pub/sub，故障退化 30s TTL）；独立审查第 3 轮 0 Blocker / 0 Major / 2 Minor 可合并（明细见 `docs/review-log.md`）；PR 信息待合并后回填。
+- 技术债：TD-026/029/059/075 → 已完成；TD-027 保留已延后（静态校验已落地，运行期正则超时仍缺）；新增 TD-086（参考缓存主动刷新依赖 Redis pub/sub，故障退化 30s TTL）；独立审查第 3 轮 0 Blocker / 0 Major / 2 Minor 可合并（明细见 `docs/review-log.md`）；PR #63 已合并 main `749c953`（squash），main 推送 CI（run 52993160695）success。
 
 #### DR-045 任务监控与更新日志
 
