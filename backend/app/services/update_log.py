@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models.catalog import Evidence
+from app.models.catalog import Evidence, SuggestTerm
 from app.models.tasks import DailyUpdateLog
 from app.models.theme import Cluster, ClusterVersion
 from app.repositories.clusters import get_latest_review_date
@@ -70,7 +70,8 @@ async def write_daily_update_log(
 
     口径（业务时区当日 [00:00, 次日 00:00)）：
     - data_cutoff：max(evidence.review_date)；
-    - source_added：env='live' 且 ingested_at 当日的 evidence 按 source 计数（排除 backfill）；
+    - source_added：env='live' 且 ingested_at 当日的 evidence 按 source 计数（排除 backfill），
+      并叠加 suggest_term.fetched_date=业务日的联想词计数；
     - new_clusters：当日创建 cluster 数；
     - published_clusters：当日 cluster_version.published_at 的不同 cluster_id 数。
     """
@@ -94,6 +95,16 @@ async def write_daily_update_log(
         )
     ).all()
     source_added: dict[str, int] = {str(row[0]): int(row[1]) for row in source_rows}
+    # 联想词不进入 evidence，单独按 fetched_date 统计，避免页脚“百度联想词”恒为 0。
+    suggest_rows = (
+        await session.execute(
+            select(SuggestTerm.source, func.count(SuggestTerm.id))
+            .where(SuggestTerm.fetched_date == target_date)
+            .group_by(SuggestTerm.source)
+        )
+    ).all()
+    for source, count in suggest_rows:
+        source_added[str(source)] = source_added.get(str(source), 0) + int(count)
     for task in cfg.monitor_tasks:
         if task.kind == "collector":
             source_added.setdefault(task.source, 0)

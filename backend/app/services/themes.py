@@ -169,6 +169,7 @@ async def classify_pending(
     *,
     limit: int | None = None,
     reclassify: bool = False,
+    trace_id: str | None = None,
 ) -> ClassifySummary:
     """给证据打主题标签（命中写 theme_id；未命中进候选池）。
 
@@ -219,7 +220,12 @@ async def classify_pending(
             .all()
         }
 
-    run = TaskRun(task_name=TASK_CLASSIFY, source=CLASSIFY_SOURCE, status="running")
+    run = TaskRun(
+        task_name=TASK_CLASSIFY,
+        source=CLASSIFY_SOURCE,
+        trace_id=trace_id,
+        status="running",
+    )
     session.add(run)
     await session.commit()
     run_id = int(run.id)

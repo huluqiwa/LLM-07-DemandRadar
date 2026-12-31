@@ -183,6 +183,21 @@ def build_parser() -> argparse.ArgumentParser:
     l_gen = l_sub.add_parser("generate", help="生成/覆盖指定业务日更新日志并失效公共缓存")
     l_gen.add_argument("--date", default=None, help="业务日 YYYY-MM-DD，缺省今天")
 
+    daily = sub.add_parser("daily", help="每日调度（DR-046）")
+    d_sub = daily.add_subparsers(dest="daily_command", required=True)
+    d_run = d_sub.add_parser("run", help="同步执行指定业务日每日流水线（缺省今天）")
+    d_run.add_argument("--date", default=None, help="业务日 YYYY-MM-DD，缺省今天")
+    d_run.add_argument(
+        "--steps",
+        default=None,
+        help=(
+            "只执行指定步骤（逗号分隔，调试/补跑用；未列步骤不算完成，"
+            "父任务保持 running 并释放租约，可后续续跑）"
+        ),
+    )
+    d_status = d_sub.add_parser("status", help="查看指定业务日父任务/步骤状态")
+    d_status.add_argument("--date", default=None, help="业务日 YYYY-MM-DD，缺省今天")
+
     users = sub.add_parser("users", help="用户与管理员维护")
     u_sub = users.add_subparsers(dest="users_command", required=True)
     u_sub.add_parser(
@@ -540,6 +555,47 @@ async def _cmd_logs(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _cmd_daily(args: argparse.Namespace) -> int:
+    """执行 daily run/status；失败返回退出码 1，非法日期/参数返回 2。"""
+    from app.services.daily_pipeline import load_daily_status, run_daily_manual
+    from app.services.update_log import UpdateLogInputError, parse_log_date
+
+    try:
+        target_date = parse_log_date(args.date)
+    except UpdateLogInputError as exc:
+        print(f"错误: {exc}", file=sys.stderr)
+        return 2
+    async with get_session_factory()() as session:
+        if args.daily_command == "status":
+            state = await load_daily_status(session, target_date)
+            print(json.dumps(state, ensure_ascii=False, default=str))
+            return 0 if state is not None else 1
+        if args.daily_command != "run":
+            return 2
+        selected = None
+        if args.steps:
+            from app.daily_config import get_daily_config
+
+            allowed = list(get_daily_config().steps)
+            selected = []
+            for part in args.steps.split(","):
+                name = part.strip()
+                if not name:
+                    continue
+                if name not in allowed:
+                    print(f"错误: 未知每日步骤 {name}；可选: {', '.join(allowed)}", file=sys.stderr)
+                    return 2
+                if name not in selected:
+                    selected.append(name)
+            if not selected:
+                print("错误: --steps 不能为空", file=sys.stderr)
+                return 2
+        summary = await run_daily_manual(session, target_date, only_steps=selected)
+    print(json.dumps(asdict(summary), ensure_ascii=False, default=str))
+    # skipped（已完成/正被其它执行器持有）不算失败；只有 failed 返回 1。
+    return 1 if summary.status == "failed" else 0
+
+
 async def _dispatch(args: argparse.Namespace) -> int:
     """按子命令分发，结束时释放数据库引擎。"""
     try:
@@ -559,6 +615,8 @@ async def _dispatch(args: argparse.Namespace) -> int:
             return await _cmd_users(args)
         if args.command == "logs":
             return await _cmd_logs(args)
+        if args.command == "daily":
+            return await _cmd_daily(args)
         return await _cmd_collect(args)
     finally:
         await get_engine().dispose()

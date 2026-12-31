@@ -14,3 +14,16 @@ appstore:
   backoff_max_seconds: 30.0
   request_interval_seconds: 0.5
   user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+suggest:
+  # 百度公开联想接口（JSON）；端点可配置，业务代码不写死 URL
+  endpoint: "https://www.baidu.com/sugrec?prod=pc&wd={seed}"
+  timeout_seconds: 5
+  max_retries: 2
+  backoff_base_seconds: 0.5
+  backoff_max_seconds: 5
+  request_interval_seconds: 0.2
+  max_seeds: 200
+  max_results_per_seed: 10
+  # 连续失败达到该次数即熔断本次联想采集，剩余种子不再请求（避免拖死整步）
+  max_consecutive_failures: 5
+  user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"

@@ -208,6 +208,7 @@ async def generate_clusters(
     *,
     min_similarity: float | None = None,
     config: ClusterConfig | None = None,
+    trace_id: str | None = None,
 ) -> GenerateSummary:
     """增量归簇：把尚未入簇的已归类证据聚成草稿态需求簇（整批单事务）。
 
@@ -225,7 +226,12 @@ async def generate_clusters(
     if not 0.0 <= threshold <= 1.0:
         raise ValueError(f"min_similarity 必须在 0..1 之间，收到 {threshold}")
 
-    run = TaskRun(task_name=TASK_CLUSTER_GENERATE, source=SOURCE_CLUSTER_ENGINE, status="running")
+    run = TaskRun(
+        task_name=TASK_CLUSTER_GENERATE,
+        source=SOURCE_CLUSTER_ENGINE,
+        trace_id=trace_id,
+        status="running",
+    )
     session.add(run)
     await session.commit()
     run_id = int(run.id)

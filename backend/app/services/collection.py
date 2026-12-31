@@ -101,6 +101,7 @@ async def collect_appstore_reviews(
     env: str = "live",
     target_date: date | None = None,
     task_run_id: int | None = None,
+    trace_id: str | None = None,
 ) -> RunSummary:
     """执行一次 App Store 评论采集（live 或 backfill 指定业务日）。
 
@@ -150,6 +151,7 @@ async def collect_appstore_reviews(
         run.source = source.source
         run.env = env
         run.target_date = target_date
+        run.trace_id = trace_id
         run.status = "running"
     else:
         run = TaskRun(
@@ -157,6 +159,7 @@ async def collect_appstore_reviews(
             source=source.source,
             env=env,
             target_date=target_date,
+            trace_id=trace_id,
             status="running",
         )
         session.add(run)

@@ -105,6 +105,7 @@ async def normalize_pending(
     tz_name: str | None = None,
     country: str = "cn",
     limit: int | None = None,
+    trace_id: str | None = None,
 ) -> NormalizeSummary:
     """把尚未加工的 `raw_review` 清洗、去重并写入 `evidence`（不调嵌入）。
 
@@ -141,7 +142,12 @@ async def normalize_pending(
         stmt = stmt.limit(limit)
     rows = list((await session.execute(stmt)).all())
 
-    run = TaskRun(task_name=TASK_NORMALIZE, source=APPSTORE_REVIEW_SOURCE, status="running")
+    run = TaskRun(
+        task_name=TASK_NORMALIZE,
+        source=APPSTORE_REVIEW_SOURCE,
+        trace_id=trace_id,
+        status="running",
+    )
     session.add(run)
     await session.flush()
     run_id = run.id
@@ -220,6 +226,7 @@ async def embed_pending(
     batch_size: int | None = None,
     max_chars: int | None = None,
     limit: int | None = None,
+    trace_id: str | None = None,
 ) -> EmbedSummary:
     """为 `embedding IS NULL` 的 evidence 补向量；已有向量的行不会被选中。
 
@@ -246,7 +253,7 @@ async def embed_pending(
         stmt = stmt.limit(limit)
     pending_rows = list((await session.execute(stmt)).scalars().all())
 
-    run = TaskRun(task_name=TASK_EMBED, source=EMBED_SOURCE, status="running")
+    run = TaskRun(task_name=TASK_EMBED, source=EMBED_SOURCE, trace_id=trace_id, status="running")
     session.add(run)
     await session.flush()
     run_id = run.id
