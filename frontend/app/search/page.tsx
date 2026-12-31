@@ -8,7 +8,7 @@ import {
   SearchTooLongState,
 } from "@/components/SearchPageView";
 import { SearchResultView } from "@/components/SearchResultView";
-import { getSearch } from "@/lib/api";
+import { getLatestUpdateLogCached, getSearch } from "@/lib/api";
 import { parseSearchQuery } from "@/lib/search-url";
 import { ssrCacheGetOrLoad, ssrCacheTtlMs } from "@/lib/ssr-data-cache";
 import type { SearchFetchResult } from "@/lib/types";
@@ -45,10 +45,11 @@ export default async function SearchPage({
 }) {
   const rawSearch = await searchParams;
   const { query, tooLong } = parseSearchQuery(rawSearch);
+  const updateLog = await getLatestUpdateLogCached();
 
   if (!query) {
     return (
-      <SearchPageShell query="" cutoff={null}>
+      <SearchPageShell query="" cutoff={null} updateLog={updateLog}>
         <SearchEmptyState />
       </SearchPageShell>
     );
@@ -56,7 +57,7 @@ export default async function SearchPage({
 
   if (tooLong) {
     return (
-      <SearchPageShell query={query} cutoff={null}>
+      <SearchPageShell query={query} cutoff={null} updateLog={updateLog}>
         <SearchTooLongState />
       </SearchPageShell>
     );
@@ -65,7 +66,7 @@ export default async function SearchPage({
   const result = await getSearchCached(query);
   if (result.kind === "error") {
     return (
-      <SearchPageShell query={query} cutoff={null}>
+      <SearchPageShell query={query} cutoff={null} updateLog={updateLog}>
         <SearchDegradedState />
       </SearchPageShell>
     );
@@ -75,7 +76,7 @@ export default async function SearchPage({
   if (data.intent === "product") {
     if (!isSafeProductRedirect(data.redirect_url)) {
       return (
-        <SearchPageShell query={query} cutoff={data.data_cutoff}>
+        <SearchPageShell query={query} cutoff={data.data_cutoff} updateLog={updateLog}>
           <SearchDegradedState />
         </SearchPageShell>
       );
@@ -84,7 +85,7 @@ export default async function SearchPage({
   }
 
   return (
-    <SearchPageShell query={data.query} cutoff={data.data_cutoff}>
+    <SearchPageShell query={data.query} cutoff={data.data_cutoff} updateLog={updateLog}>
       <SearchResultView data={data} />
     </SearchPageShell>
   );

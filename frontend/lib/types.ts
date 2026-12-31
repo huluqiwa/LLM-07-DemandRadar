@@ -317,3 +317,14 @@ export interface SearchCorrectionResponse {
   feedback_id: number;
   status: string;
 }
+
+/** DR-045 每日更新日志（与 backend/app/schemas/tasks_admin.py 对齐）。 */
+export interface UpdateLogItem {
+  id: number;
+  log_date: string;
+  data_cutoff: string | null;
+  source_added: Record<string, number>;
+  new_clusters: number;
+  published_clusters: number;
+  generated_at: string;
+}

@@ -2,7 +2,11 @@ import { createElement } from "react";
 import { notFound } from "next/navigation";
 
 import { SitePortals } from "@/components/SitePortals";
-import { getProductProfile, getProductThemeEvidence } from "@/lib/api";
+import {
+  getLatestUpdateLogCached,
+  getProductProfile,
+  getProductThemeEvidence,
+} from "@/lib/api";
 import { isProfilePageDegraded } from "@/lib/degraded";
 import { getCachedPageHtml, pageCacheTtlMs } from "@/lib/page-html-cache";
 import { parseProfileQuery } from "@/lib/profile-url";
@@ -51,7 +55,10 @@ export default async function ProductProfilePage({
     key: cacheKey,
     ttlMs: PROFILE_HTML_CACHE_TTL_MS,
     render: async () => {
-      const result = await getProductProfile(id);
+      const [result, updateLog] = await Promise.all([
+        getProductProfile(id),
+        getLatestUpdateLogCached(),
+      ]);
       if (result.kind === "not_found") {
         notFound();
       }
@@ -62,7 +69,9 @@ export default async function ProductProfilePage({
       ]);
       if (result.kind === "error") {
         return {
-          html: renderToStaticMarkup(createElement(views.ProductProfileDegraded)),
+          html: renderToStaticMarkup(
+            createElement(views.ProductProfileDegraded, { updateLog }),
+          ),
           degraded: true,
         };
       }
@@ -82,6 +91,7 @@ export default async function ProductProfilePage({
           activeRating: query.rating,
           activePage: query.page,
           fromSearch,
+          updateLog,
         }),
       );
       // 下钻证据接口失败时视图渲染“暂时加载失败”降级块，整页同样按降级页只缓存 5 秒

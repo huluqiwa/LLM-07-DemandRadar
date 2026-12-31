@@ -61,6 +61,13 @@ $env:E2E_ADMIN_EMAIL="e2e-admin@example.com"; $env:E2E_ADMIN_PASSWORD="E2e-Admin
 - 主题/意图词用例会选第一条主题/意图词：先改关键词或权重 → 试跑（校验结果面板且数据库未变）→ 保存（校验 API 已变）→ 导出 JSON（下载文件名）→ 最后在 `finally` 里恢复原值。跑完可核对 `theme`/`intent_term` 已恢复；`logs/audit.jsonl` 会追加后台操作审计，本地测试后可删除。
 - 普通用户用例会注册 `e2e-vocab-*@example.com`、访问 `/admin/themes` 断言 403，并在结束时调用账号删除接口清理自己；主题/意图词内容会恢复原值，但 `updated_at` 会变化、`logs/audit.jsonl` 会留下审计事件，本地跑完仍建议按上面的命令清理残留测试用户与审计文件。
 
+## 后台任务监控与更新日志用例（DR-045，`admin-tasks.spec.ts`）
+
+- 需要 `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD`；未提供时第一条跳过，普通用户 403 用例始终执行。
+- 用例会在 `/admin/tasks` 点击「立即生成更新日志」，生成/覆盖当日 `daily_update_log` 一行，并断言后台日志表与首页页脚显示同一组数字；补跑按钮通过 Playwright 路由拦截返回 202，不触发真实外网 RSS 采集。
+- 跑完后清理测试生成的更新日志与审计文件：
+  `DELETE FROM daily_update_log WHERE log_date = CURRENT_DATE;`（或按实际测试日期删除）；`logs/audit.jsonl` 可删除；普通用户用例会自删账号。
+
 ## 约定
 
 - 用例不写死 dev 库 ID，运行时从公开 API 取；页面数字与文案必须与 API 返回一致。

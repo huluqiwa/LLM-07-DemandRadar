@@ -7,7 +7,7 @@
  */
 import { createElement } from "react";
 
-import { getHomeClusters } from "@/lib/api";
+import { getHomeClusters, getLatestUpdateLogCached } from "@/lib/api";
 
 const DEFAULT_CACHE_TTL_MS = 300_000;
 const DEGRADED_CACHE_TTL_MS = 5_000;
@@ -30,13 +30,16 @@ function cacheTtlMs(): number {
 }
 
 async function renderHomeHtml(): Promise<string> {
-  const data = await getHomeClusters();
+  const [data, updateLog] = await Promise.all([
+    getHomeClusters(),
+    getLatestUpdateLogCached(),
+  ]);
   // 动态导入：Next 禁止 Server Component 顶层静态导入 react-dom/server。
   const [{ renderToStaticMarkup }, { HomePageView }] = await Promise.all([
     import("react-dom/server"),
     import("@/components/HomePageView"),
   ]);
-  return renderToStaticMarkup(createElement(HomePageView, { data }));
+  return renderToStaticMarkup(createElement(HomePageView, { data, updateLog }));
 }
 
 /** 获取首页 HTML：缓存有效直接命中；过期时单飞回源重渲染并写回。 */
