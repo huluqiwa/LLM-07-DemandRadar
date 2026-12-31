@@ -316,6 +316,21 @@
 - **PR / CI / 合并**：PR #57（`feature/DR-042-favorites-feedback`，4 个提交：后端 / 前端 / 文档 / gitleaks 幂等键白名单）；首次 PR CI 因 gitleaks 把测试里的 `Idempotency-Key` UUID 误判为 generic-api-key 失败（修复提交 `8ff7fe5` 在 `.gitleaks.toml` 增加只匹配幂等键形状的精确白名单），最终提交 `8ff7fe5` CI run 52808746723 四 check 全绿（变更范围 / 密钥扫描 / 前端门禁 28s / 后端门禁 1m40s）；负责人确认授权后 squash 合并 main `e3fad1b`、feature 分支已删，main 推送 CI（run 52810956392）success。
 - **新增/更新技术债**：TD-061、TD-083 → 已完成；新增 TD-084（后台待处理反馈只读，去 DR-045/DR-043）；合计 84 条（已完成 18 / 已采纳 36 / 已延后 29 / 已拒绝 1）。
 
+## DR-043 后台簇审核与发布独立审查（2026-12-31，分支 `feature/DR-043-cluster-admin`，高风险）
+
+- **审查方式**：独立子 Agent（与实现者不同上下文）只读审查 `git diff --staged`（42 文件，约 +4282/−424）；实现者提供本地门禁结果（后端 446 passed / 关键包 92%；前端单测 22 / build；E2E 46），复审者未复跑全量。
+- **第 1 轮**：0 Blocker / 0 Major / 7 Minor，结论“可合并”。高风险红线核对通过：状态机矩阵（发布/重新发布/下架/归档终态/非法 409/合并拆分仅草稿）、编辑已发布簇不污染首页/搜索/需求卡/证据链（快照 + `evidence_ids` 冻结）、缺快照 published 不返回、旧快照回退、门禁用真实成员、行锁单事务、`/api/admin/clusters*` 全量受中间件保护且 `admin_user_id` 缺失 401、代理路径白名单、详情无 body、缓存前缀覆盖三类 key、提交后才失效、TD 计数 85（24/31/29/1）。
+  - **m1（Minor，已修）**：搜索向量召回仍 JOIN `cluster_evidence` 实时成员，未按快照 `evidence_ids` 约束 → SQL 改为 JOIN 最新快照：快照含 `evidence_ids` 时按数组包含过滤，旧快照缺键回退 `cluster_evidence`；测试夹具快照写入真实成员并复测通过。
+  - **m2（Minor，已修）**：失效前已在途的 SSR 加载完成后会把旧结果重新写回缓存（最多 30s）→ `ssr-data-cache` 增加全局 generation，加载开始捕获代际，失效广播递增代际后丢弃旧回写；单测断言代际递增。
+  - **m3（Minor，已修）**：后台编辑代理复用 4096 字节鉴权上限，字段上限的中文 JSON 可能被 413 → 新增 `ADMIN_MAX_BODY_BYTES`（默认 16384）与 `adminBodyLimit()`，后台代理独立使用，`.env.example`/compose 透传。
+  - **m4（Minor，已修）**：已归档簇列表显示“门禁满足”误导 → 前端按状态显示“已归档（不可发布）”。
+  - **m5（Minor，已修）**：后台详情返回完整发布人邮箱 → 服务层统一掩码（首字符 + `***@域名`），真库测试断言 `o***@example.com`。
+  - **m6（Minor，已修）**：重新发布更新了真实计数但未重算覆盖区间 → 发布时按成员证据 `min/max(review_date)` 重算 `coverage_start/end` 后再写快照；测试断言快照覆盖日期。
+  - **m7（Minor，已修）**：handoff §7 遗留清单仍列已关闭的 TD-044~047/050/056 → 已更新移除，保留真实剩余差距。
+- **修复后复测（实现者）**：后端全量 **446 passed**（含新增 `test_cluster_admin_units.py` 4 + `test_cluster_admin.py` 7），关键包分支覆盖率 **92%**；ruff/format/mypy 与静态词表扫描通过；前端 lint/typecheck/`test:unit` **22 项**/build 通过；Playwright E2E **46 passed**（真容器 4 个 worker 订阅 `demandradar:cache:invalidate`；发布→编辑前台不变→重新发布立即变化→下架；管理员临时账号与门禁夹具簇跑后清理）；测试数据已清理（cluster 30 published / 4670 draft、用户 1、feedback 0、search_log 20814 基线）。
+- **未验证/如实记录**：复审者未复跑全量（只读审查 + 引用实现者门禁结果）；未做 200 VU 压测（M4 收口复跑 k6 确认前台快照 join 不回归）；未上线；反馈处理动作未做（TD-084）；Redis 故障/订阅断开时缓存退化 TTL 300s（TD-085）。
+- **新增/更新技术债**：TD-044/045/047/050/056/073 → 已完成；新增 TD-085（缓存失效依赖 Redis pub/sub 与前端 redis 依赖，去层 3 复核）；合计 85 条（已完成 24 / 已采纳 31 / 已延后 29 / 已拒绝 1）。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。
