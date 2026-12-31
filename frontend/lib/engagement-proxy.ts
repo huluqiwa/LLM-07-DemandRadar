@@ -106,6 +106,7 @@ export async function forwardToBackend(
     method: "GET" | "POST" | "DELETE" | "PATCH";
     body?: string;
     idempotencyKey?: string | null;
+    timeoutMs?: number;
   },
 ): Promise<NextResponse> {
   const headers: Record<string, string> = { Accept: "application/json" };
@@ -125,7 +126,7 @@ export async function forwardToBackend(
       headers,
       body: options.body,
       cache: "no-store",
-      signal: AbortSignal.timeout(authRequestTimeoutMs()),
+      signal: AbortSignal.timeout(options.timeoutMs ?? authRequestTimeoutMs()),
     });
     const text = await upstream.text();
     const body = upstream.status === 204 || upstream.status === 304 ? null : text;

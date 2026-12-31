@@ -92,6 +92,13 @@ export default async function AdminPage() {
           >
             进入簇审核发布 →
           </Link>
+          <Link
+            href="/admin/themes"
+            data-testid="admin-themes-link"
+            className="text-sm font-medium text-slate-900 underline"
+          >
+            进入词表配置 →
+          </Link>
           <Link href="/" className="text-sm font-medium text-slate-900 underline">
             返回榜单首页
           </Link>

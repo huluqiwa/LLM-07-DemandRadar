@@ -48,14 +48,14 @@ export function authBodyLimit(): number {
   return Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_MAX_BODY_BYTES;
 }
 
-/** 后台簇编辑代理的请求体上限（字节）；默认 16384，兼容字段上限的中文 JSON 载荷。 */
+/** 后台管理代理的请求体上限（字节）；默认 1 MiB，兼容词表全量草稿试跑（DR-044）与字段上限的中文 JSON 载荷。 */
 export function adminBodyLimit(): number {
   const rawValue = process.env.ADMIN_MAX_BODY_BYTES;
   if (rawValue === undefined || rawValue.trim() === "") {
-    return 16384;
+    return 1048576;
   }
   const raw = Number(rawValue);
-  return Number.isInteger(raw) && raw > 0 ? raw : 16384;
+  return Number.isInteger(raw) && raw > 0 ? raw : 1048576;
 }
 
 /**
