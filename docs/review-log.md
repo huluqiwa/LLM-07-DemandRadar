@@ -372,6 +372,35 @@
 - **新增/更新技术债**：TD-023 已完成；TD-004 更新为已预留通知表/接口；新增 TD-087（进程内补跑不持久）、TD-088（百度联想采集器缺失）、TD-089（监控有界 N+1/聚合索引取舍）；合计 89 条（已完成 29 / 已采纳 29 / 已延后 30 / 已拒绝 1）。
 - **PR / CI / 合并**：PR #66（`feature/DR-045-task-monitor`，3 个提交：`16d8840` 后端 / `96aeb87` 前端 / `ff94fda` 文档）；最终提交 `ff94fda` PR CI run 53007891217 四 check 全绿（变更范围识别 / 密钥扫描 / 前端门禁 42s / 后端门禁 1m51s，后端 476 passed、关键包覆盖率门槛通过）；负责人确认授权后 squash 合并 main `bdfc521`、feature 分支已删，main 推送 CI（run 53008774963）四 check success。
 
+
+## DR-046 每日调度独立审查（2027-01-01，分支 `feature/DR-046-daily-scheduler`，中风险）
+
+- **审查方式**：独立子 Agent（与实现者不同上下文）只读审查 `git diff main` 全部改动（约 27 个文件）；实现者提供本地门禁（后端 511 passed / 关键包 90% / 前端单测 24 / E2E 50 passed+1 skipped），复审者未复跑全量。
+- **第 1 轮**：0 Blocker / 7 Major / 9 Minor，结论“不可进入 PR”。
+  - **M1（Major，已修）**：步骤超时清理按全局 `TaskRun.id > after_id` 扫描，会误把并发补跑/其它任务标 failed → 改为按 `STEP_CHILD_TASKS` 的 task_name 白名单 + `env='live'` + 起始 id 清理；测试在超时步骤中插入无关 running 任务并断言其保持 running。
+  - **M2（Major，已修）**：父任务 failed 后保留 `claimed_at`，CLI 人工重跑被自己的租约挡住 → `fail_daily_job` 和 `execute_daily_pipeline` 结束时释放 claim，`run_daily_manual` 重置 failed 时清 `claimed_at/claim_owner`；新增“失败后带 active lease CLI 可立即重跑”测试。
+  - **M3（Major，已修）**：`ensure_daily_job` 先查后插无锁，CLI/scheduler 并发可创建同日两条父任务 → 用 PostgreSQL 事务级 advisory lock（`hashtext('daily_collect:date')`）串行化查后插；新增两个会话并发 ensure 只建一条的测试。
+  - **M4（Major，已修）**：租约不续期、不校验 owner，默认租约等于最大运行时长，长步骤可被第二执行器重复领取 → 新增 `DailyClaim(parent_id, owner token)`；租约默认 6h（`claim_lease_seconds`，校验 > max runtime + step timeout）、每步 `_save_payload` 续租、写父 JSON 前校验 owner（fencing）、结束释放；单步超时按剩余预算截断；新增租约过期重领、旧 claim 拒绝、worker 领取执行测试。
+  - **M5（Major，已修）**：重跑成功后旧 `fatal_error` 不清除，success/partial 父任务仍展示历史失败 → 失败重置与失败兜底都清 `fatal_error`/claim，`daily_run_error` 对 success/partial 返回 None；新增失败→重跑→成功、旧 fatal 不展示测试。
+  - **M6（Major，已修）**：百度联想词不进入 `evidence`，更新日志 `source_added` 恒为 0 → `write_daily_update_log` 叠加 `suggest_term.fetched_date=业务日` 计数；新增“联想 3 条→日志 3 条”真库测试。
+  - **M7（Major，已修）**：核心链路测试缺口 → 新增 35 项 DR-046 测试（含 worker 领取执行、partial 继续、runtime_exceeded、联想 HTTP 编码/429 重试/坏 JSON/超时、产品刷新整批失败、CLI status、并发 ensure、租约/fencing、更新日志联想计数等）。
+  - **m1–m9（Minor，已修/记录）**：`get_daily_job` 扫描 1000 行开销与超长历史风险 → 新增 TD-092；单步可越过总时长上限 → 按剩余预算截断；死代码/中文 docstring → 删除 `business_day_bounds`、补齐 docstring；CLI `--steps` 帮助文本与实际 running 语义统一；联想 200+空结果误报 success → 记 degraded/`empty_response`；产品刷新只返回不可刷新字段时仍计 updated → 区分 updated/unchanged/empty，空字段记 degraded；`daily_collect` 监控只看 scheduler source → 配置 `match_source:false` 覆盖 CLI；租约文档表述过强 → 随 M2/M4 修复并更新 spec/design/brief；`write_daily_log` 失败路径可能二次异常 → 先 rollback 再重新加载子任务；worker/scheduler 启动不校验 suggest 配置 → main() 启动即加载 daily/collector 配置。
+- **第 2 轮复审（增量）**：0 Blocker / 5 Major / 10 Minor，结论“仍不可进 PR”。
+  - **M1（Major，已修）**：清理白名单只按 task_name + env + id，仍可能误伤同名并发 live 任务 → 子任务写 `trace_id` 批次 token（daily service 透传），清理按 `trace_id == 当前批次`；测试插入同名但不同批次的 running 任务并断言不被改。
+  - **M2（Major，已修）**：两个 CLI 并发重跑 failed 父任务时互相清租约 → failed→running 改条件更新 CAS（`WHERE status='failed' AND error_message=旧值`），只有一个 CLI rowcount=1；新增两个独立 session 并发重跑只执行一份的测试。
+  - **M3（Major，已修）**：owner 校验与写回非原子，`claim_owner is None` 可被旧执行器重新接管 → `_save_payload`/最终写回/`fail_daily_job` 对父行 `SELECT ... FOR UPDATE` 并精确校验 owner，None 不再视为无主可重取；新增“执行中 B 接管后 A 保存失败”的 fencing 测试与 fail owner 不匹配测试。
+  - **M4（Major，已修）**：联想同日幂等重跑 added_total=0 被误判 empty_response/degraded → 单独统计 `terms_received`，只有所有种子都返回空才 degraded；第二次重跑记 success/empty_response=false，测试断言 status。
+  - **M5（Major，已修）**：并发/幂等测试缺口且新测试文件未跟踪 → 新增并发 failed 重跑、fencing 接管、fail owner、同名任务清理、联想幂等状态等测试；`test_suggest_collector_units.py` 已纳入提交；全量 516/40 项与文档一致。
+  - **m1–m10（Minor，已修/记录）**：补充精确 owner、partial 时展示降级步骤、status 暴露 claim 信息、产品刷新 bundle/seller 可用字段、调度双查/TD-092、文档措辞、update_log docstring、同名 source 防回归说明等；`claim=None` 仍仅测试路径使用并在 TD-090 注明残余风险。
+- **第 3 轮复审（增量）**：0 Blocker / 1 Major / 7 Minor。
+  - **M1（Major，已修）**：`claim_daily_job` 的 `SELECT ... FOR UPDATE` 不刷新 identity map，CLI 先 ensure 后 worker 已领取时仍可能用旧对象覆盖活跃租约 → `claim_daily_job`/`get_daily_job` 查询加 `populate_existing=True`，CAS/claim 失败分支 `session.get` 同样刷新；新增“A ensure → B claim → A claim 返回 None 且 DB owner 仍 W”的两 session 测试。
+  - **m1–m7（Minor，已修/记录）**：owner 不匹配提前 return 前 `rollback` 释放行锁；旧批次孤儿 running 子任务登记 TD-090；补 ContextVar 两父任务并发 token 隔离与复位测试、CAS loser 状态断言；`claim=None` 仅测试直调且不再清理租约；`metrics.py` CRLF 恢复（diff 804→8 行）；brief/handoff 措辞同步；`test_suggest_collector_units.py` 已 `git add`。
+- **第 4 轮复审（只读增量）**：**0 Blocker / 0 Major / 5 Minor，结论“可进 PR”**。确认 claim 陈旧对象、fencing、CAS、trace_id 清理、联想幂等均已关闭；剩余 Minor 为旧批次孤儿清理（TD-090）、父任务扫描优化（TD-092）、ContextVar 全八步 trace 断言、claim=None 注释、handoff TD 摘要措辞，均不阻塞。
+- **修复后复测（实现者）**：后端全量 **516 passed**（新增 40 项：`test_daily_units.py` 8 + `test_daily_pipeline.py` 28 + `test_suggest_collector_units.py` 4），关键包分支覆盖率 **90%**（全量 app 89%，CI 门槛 85%）；ruff/format/mypy 与静态词表/意图种子词扫描通过；前端 lint/typecheck/`test:unit` 24/build 通过；Playwright E2E **50 passed / 1 skipped**（跳过为既有 `admin-clusters` 门禁满足夹具缺失，本点无新增页面）；`alembic` 0004 head。E2E 测试用户/反馈/日志/缓存键已清理（用户 1、feedback 0、session 0、daily_update_log 0、draft 4670）。
+- **未验证/如实记录**：复审未复跑全量/E2E（只读审查 + 引用实现者门禁结果）；未做 200 VU 压测（夜批低频，TD-025 时长目标留 M4 收口实测）；worker/scheduler 容器在 E2E 前临时停止、未做真实全链路夜批冒烟；未上线。
+- **新增/更新技术债**：TD-088 已完成（联想采集器）、TD-091 已完成（advisory lock 关闭并发创建）；TD-090 保留（步骤数据写入无法回滚/外部 HTTP 重复）；新增 TD-092（父任务扫描 1000 行/表达式索引）；合计 92 条（已完成 31 / 已采纳 30 / 已延后 30 / 已拒绝 1）。
+- **PR / CI / 合并**：待回填。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。
