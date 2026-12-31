@@ -187,6 +187,7 @@ def build_evidence_values(
     country: str = "cn",
     body_max_chars: int = 1000,
     summary_max_chars: int = 60,
+    env: str = "live",
 ) -> dict[str, Any] | None:
     """把一条 App Store 原始评论映射为 `insert_evidence` 的列值字典。
 
@@ -237,6 +238,6 @@ def build_evidence_values(
         "app_version": _label_of(payload, "im:version"),
         "theme_id": None,
         "embedding": None,
-        "env": "live",
+        "env": env,
         "dedup_hash": dedup_hash,
     }

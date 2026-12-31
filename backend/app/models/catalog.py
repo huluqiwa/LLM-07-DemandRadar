@@ -89,12 +89,16 @@ class RawReview(Base):
     """原始评论落库（只追加）。同一产品同一条评论由 `(product_id, source_ref)` 唯一约束兜底。"""
 
     __tablename__ = "raw_review"
-    __table_args__ = (UniqueConstraint("product_id", "source_ref", name="uq_raw_review_source"),)
+    __table_args__ = (
+        UniqueConstraint("product_id", "source_ref", name="uq_raw_review_source"),
+        CheckConstraint("env IN ('live','backfill')", name="ck_raw_review_env"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("product.id"), nullable=False)
     source_ref: Mapped[str] = mapped_column(Text, nullable=False)
     payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    env: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'live'"))
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )

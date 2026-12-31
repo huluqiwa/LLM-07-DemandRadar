@@ -39,7 +39,9 @@ from app.schemas.public import (
     SearchCorrectionResponse,
     ThemeEvidenceResponse,
 )
+from app.schemas.tasks_admin import UpdateLogLatestResponse
 from app.search_config import get_search_config
+from app.services import update_log as update_log_service
 from app.services.public_cluster_detail import (
     ClusterNotFoundError,
     get_public_cluster_detail,
@@ -121,6 +123,15 @@ async def public_meta(
 ) -> MetaResponse:
     """返回数据截止日与已发布簇总数（最小口径，供页脚/后续页面复用）。"""
     return await fetch_public_meta(session)
+
+
+@router.get("/update-log/latest", response_model=UpdateLogLatestResponse)
+async def public_update_log_latest(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> UpdateLogLatestResponse:
+    """公开最新一条每日更新日志（后台与前台页脚读同一行；无记录返回 null）。"""
+    item = await update_log_service.get_latest_update_log(session)
+    return UpdateLogLatestResponse(item=item)
 
 
 _POSITIVE_ID_PATTERN = re.compile(r"[1-9]\d{0,18}")

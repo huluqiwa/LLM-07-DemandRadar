@@ -178,6 +178,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="从 config/intent_terms.seed.yaml 幂等导入意图词表（不覆盖已存在行）",
     )
 
+    logs = sub.add_parser("logs", help="每日更新日志（DR-045）")
+    l_sub = logs.add_subparsers(dest="logs_command", required=True)
+    l_gen = l_sub.add_parser("generate", help="生成/覆盖指定业务日更新日志并失效公共缓存")
+    l_gen.add_argument("--date", default=None, help="业务日 YYYY-MM-DD，缺省今天")
+
     users = sub.add_parser("users", help="用户与管理员维护")
     u_sub = users.add_subparsers(dest="users_command", required=True)
     u_sub.add_parser(
@@ -504,6 +509,37 @@ async def _cmd_users(args: argparse.Namespace) -> int:
     return 1
 
 
+async def _cmd_logs(args: argparse.Namespace) -> int:
+    """执行 logs generate，打印更新日志 JSON；非法日期返回退出码 2。"""
+    from app.services.update_log import UpdateLogInputError, parse_log_date, write_daily_update_log
+
+    try:
+        target_date = parse_log_date(args.date)
+    except UpdateLogInputError as exc:
+        print(f"错误: {exc}", file=sys.stderr)
+        return 2
+    async with get_session_factory()() as session:
+        item = await write_daily_update_log(session, target_date, invalidate=True)
+    from app.audit import write_audit_event
+    from app.auth_config import get_auth_config
+
+    write_audit_event(
+        "update_log_generated",
+        result="success",
+        user_id=None,
+        role="cli",
+        method="CLI",
+        path="cli:logs generate",
+        reason=(
+            f"log_date={item.log_date.isoformat()};new_clusters={item.new_clusters};"
+            f"published_clusters={item.published_clusters}"
+        ),
+        config=get_auth_config(),
+    )
+    print(json.dumps(item.model_dump(mode="json"), ensure_ascii=False))
+    return 0
+
+
 async def _dispatch(args: argparse.Namespace) -> int:
     """按子命令分发，结束时释放数据库引擎。"""
     try:
@@ -521,6 +557,8 @@ async def _dispatch(args: argparse.Namespace) -> int:
             return await _cmd_search(args)
         if args.command == "users":
             return await _cmd_users(args)
+        if args.command == "logs":
+            return await _cmd_logs(args)
         return await _cmd_collect(args)
     finally:
         await get_engine().dispose()

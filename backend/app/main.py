@@ -25,6 +25,8 @@ from app.feedback_config import get_feedback_config
 from app.models.users import AppUser
 from app.routers import admin_clusters as admin_clusters_router
 from app.routers import admin_feedback as admin_feedback_router
+from app.routers import admin_logs as admin_logs_router
+from app.routers import admin_tasks as admin_tasks_router
 from app.routers import admin_vocab as admin_vocab_router
 from app.routers import auth as auth_router
 from app.routers import favorites as favorites_router
@@ -35,6 +37,7 @@ from app.search_templates import get_conclusion_templates
 from app.services import public_search as search_service
 from app.services.auth import AuthError
 from app.services.reference_invalidation import reference_invalidation_loop
+from app.tasks_config import get_tasks_config
 from app.vocab_admin_config import get_vocab_admin_config
 
 logger = logging.getLogger("demand_radar")
@@ -77,6 +80,8 @@ app.include_router(admin_feedback_router.router, prefix="/api")
 app.include_router(admin_clusters_router.router, prefix="/api")
 app.include_router(admin_vocab_router.themes_router, prefix="/api")
 app.include_router(admin_vocab_router.intent_router, prefix="/api")
+app.include_router(admin_tasks_router.router, prefix="/api")
+app.include_router(admin_logs_router.router, prefix="/api")
 
 
 def _is_admin_path(path: str) -> bool:
@@ -251,6 +256,7 @@ def _bootstrap() -> None:
     get_auth_config()
     get_feedback_config()
     get_vocab_admin_config()
+    get_tasks_config()
     get_search_config()
     get_conclusion_templates()
     logging.basicConfig(
