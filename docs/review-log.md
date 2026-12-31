@@ -354,7 +354,7 @@
 - **修复后复测（实现者）**：后端全量 **459 passed**（新增 13 项：`test_vocab_admin_units.py` 8 + `test_vocab_admin.py` 5），关键包分支覆盖率 **90%**（本地实测，CI 门槛 85%）；ruff/format/mypy 与静态词表扫描通过；前端 lint/typecheck/`test:unit` **23 项**/build 通过；Playwright E2E **49 passed**（最终镜像，含门禁夹具跑通 admin-clusters、主题试跑按主题表与 1000 条抽样断言、意图新增词试跑不落库、普通用户 403 并自删账号）；真容器 `PUBSUB NUMSUB demandradar:cache:invalidate` = 12（8 API + 4 前端）；E2E 测试用户/夹具/日志已清理（用户 1/feedback 0/session 0/search_log 271 基线/draft 4670）；`alembic` 仍 `0003 head`。
 - **未验证/如实记录**：第 3 轮复审未跑测试/E2E（只读代码审查，引用实现者门禁结果）；未做 200 VU 压测（词表管理低频，试跑限 1000 条 + 总量上限）；未上线；主题候选池后台处理仍未做。
 - **新增/更新技术债**：TD-026/029/059/075 → 已完成；TD-027 → 已延后（静态校验已落地，运行期正则超时/GIL 残余仍缺）；新增 TD-086（参考缓存主动刷新依赖 Redis pub/sub，故障退化 30s TTL，去层 3 告警/复核）；合计 86 条（已完成 28 / 已采纳 27 / 已延后 30 / 已拒绝 1）。
-- **PR / CI / 合并**：待 PR 创建后回填。
+- **PR / CI / 合并**：PR #63（`feature/DR-044-vocab-admin`，3 个提交：后端 / 前端与配置 / 文档）；最终提交 `51a0a4e` PR CI run 52961790486 四 check 全绿（变更范围识别 / 密钥扫描 / 前端门禁 41s / 后端门禁 2m22s，后端 459 passed、关键包覆盖率门槛通过）；负责人确认授权后 squash 合并 main `749c953`、feature 分支已删，main 推送 CI（run 52993160695）四 check success。
 
 ## 特别约定
 
