@@ -370,7 +370,7 @@
 - **修复后复测（实现者）**：后端全量 **476 passed**（新增 17 项：`test_tasks_units.py` 5 + `test_tasks_monitor.py` 10 + `test_migration.py` 2），关键包分支覆盖率 **90%**（本地实测，CI 门槛 85%）；ruff/format/mypy 与静态词表/意图种子词扫描通过；前端 lint/typecheck/`test:unit` **24 项**/build 通过；Playwright E2E **51 passed**（最终镜像，含 admin-tasks 2 项与全量复跑）；`alembic` 0004 head；真容器 `PUBSUB NUMSUB`=12；E2E 测试数据已清理（用户恢复到 1 管理员，反馈 0，日志 271 基线，daily_update_log 0，draft 4670）。
 - **未验证/如实记录**：复审未运行测试/E2E（只读静态审查，引用实现者门禁结果）；未做 200 VU 压测（低频后台，TD-089）；百度联想采集器未实现（TD-088）；E2E 生成的当日日志行需按 `frontend/e2e/README.md` 清理；未上线。
 - **新增/更新技术债**：TD-023 已完成；TD-004 更新为已预留通知表/接口；新增 TD-087（进程内补跑不持久）、TD-088（百度联想采集器缺失）、TD-089（监控有界 N+1/聚合索引取舍）；合计 89 条（已完成 29 / 已采纳 29 / 已延后 30 / 已拒绝 1）。
-- **PR / CI / 合并**：待 PR 创建后回填。
+- **PR / CI / 合并**：PR #66（`feature/DR-045-task-monitor`，3 个提交：`16d8840` 后端 / `96aeb87` 前端 / `ff94fda` 文档）；最终提交 `ff94fda` PR CI run 53007891217 四 check 全绿（变更范围识别 / 密钥扫描 / 前端门禁 42s / 后端门禁 1m51s，后端 476 passed、关键包覆盖率门槛通过）；负责人确认授权后 squash 合并 main `bdfc521`、feature 分支已删，main 推送 CI（run 53008774963）四 check success。
 
 ## 特别约定
 

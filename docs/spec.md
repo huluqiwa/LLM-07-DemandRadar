@@ -308,7 +308,7 @@
 - 前台与后台页面：`/admin/tasks`（任务监控表/补跑表单/更新日志表+立即生成/最近运行；`/admin` 入口；代理白名单扩展 `tasks|logs`）；首页/档案页/需求卡/搜索页页脚通过 `getLatestUpdateLogCached` 显示同一 `daily_update_log` 行的 `数据截止 + 各源新增 + 新建簇 + 发布簇`（无日志时只显示原数据截止，不编造数字）。
 - 验证：后端全量 **476 passed**（新增 17 项：`test_tasks_units.py` 5 + `test_tasks_monitor.py` 10 + 迁移对象 2），关键包分支覆盖率 **90%**（CI 门槛 85%）；ruff/format/mypy 与静态词表/意图种子词扫描通过；前端 lint/typecheck/`test:unit` **24 项**/build 通过；Playwright E2E **51 passed**（新增 `admin-tasks.spec.ts` 2 项：监控/补跑拦截/生成日志与首页页脚同源；普通用户 403 并自删账号）；`alembic` 已升级 `0004 head`；真容器 `PUBSUB NUMSUB`=12。
 - 告警口径补充：GWT-2 的告警在查询任务监控/看板（`GET /api/admin/tasks`）时按 live `task_run` 序列评估并写 warning 日志（同一最近失败运行（failed/degraded）id 进程内去重，`last_run_id` 为该失败运行 id），不是任务落库同步钩子；DR-046 每日调度可在任务收尾后调用同一评估；补跑失败/回滚不影响 live fail_streak。
-- 技术债：TD-023 已完成（raw_review/task_run env 透传）；TD-004 更新为 DR-045 已预留通知表/接口；新增 TD-087（进程内补跑不持久，DR-046/层 3 迁队列）、TD-088（百度联想采集器缺失，DR-046 前确认范围）与 TD-089（监控有界 N+1/更新日志聚合无复合索引，数据量评估后优化）；独立审查与 PR 信息待合并后回填。
+- 技术债：TD-023 已完成（raw_review/task_run env 透传）；TD-004 更新为 DR-045 已预留通知表/接口；新增 TD-087（进程内补跑不持久，DR-046/层 3 迁队列）、TD-088（百度联想采集器缺失，DR-046 前确认范围）与 TD-089（监控有界 N+1/更新日志聚合无复合索引，数据量评估后优化）；独立审查 3 轮 0 Blocker / 0 Major / 4 Minor 可合并（明细见 `docs/review-log.md`）；PR #66 已合并 main `bdfc521`（squash），main 推送 CI（run 53008774963）success。
 
 #### DR-046 每日调度
 
