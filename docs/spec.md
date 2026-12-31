@@ -279,6 +279,16 @@
 
 **依赖**：DR-021、DR-041。**风险**：中（试跑误写库是常见事故）。
 
+**实现结果（2026-12-31，K1–K6 已按推荐确认；实现分支 `feature/DR-044-vocab-admin`）**：
+- 主题词表：复用 `theme` 表无新迁移；`services/vocab_admin.py` 提供列表/新建/编辑/试跑/导出；code 唯一且创建后不可改，软停用不物理删除，父级成环与深度上限（5）校验，关键词去重/数量（≤200）/长度（≤50）、正则编译 + 长度（≤200）/数量（≤20）+ 被量词修饰的分组/反向引用/无界量词数量静态拒绝，优先级 0–1000，全部写 `logs/audit.jsonl`（`theme_created/updated/dryrun`）；保存后下次 `classify_pending` 现查 DB 生效，不自动重跑历史归类（界面提示）。
+- 主题试跑：`POST /api/admin/themes/dryrun` 取最近 1000 条证据（`review_date DESC, id DESC`），当前 DB 规则与草稿规则共用 `pipeline/theme_match.py` 纯函数，返回改前/改后命中数、新增命中/失配命中/改判计数与 ≤60 字摘要样例；严格 SELECT 后 `rollback`，不写任何业务表（审计只追加日志文件）；未保存离开无副作用。
+- 意图词表：`GET/POST/PATCH /api/admin/intent-terms` + `/dryrun` + `/export`；支持评价词/品类别名（品类必填且存在）、权重 0.01–1.00、同类型词条唯一、软停用；对最近 1000 条 `search_log.query` 用 `search_intent.evaluate_intent` 试跑改前/改后分布、改判数与截断样例，零写入；审计 `intent_term_created/updated/dryrun`。
+- 保存后生效：主题保存后下次归类直接生效；意图词保存后清本进程参考缓存（`public_search.invalidate_reference_cache` 代际保护，在途旧重建不回写）并向 Redis 频道 `demandradar:cache:invalidate` 发布 `{scope:"reference"}`，各 API 进程 lifespan 订阅任务收到后清缓存；前端各 worker 收到 `reference` 也清本地 SSR 搜索短缓存，下一次搜索立即按新词打分；Redis 故障只 warning 退化 30s TTL（TD-086）。
+- 导出：`GET /api/admin/themes/export`、`GET /api/admin/intent-terms/export` 返回当前 DB 词表 JSON 并写审计 `vocab_exported`（关闭 TD-029）。
+- 后台页面：`/admin/themes` 双 Tab（主题词表/意图词表）编辑表单、试跑结果面板、保存/导出、未命中候选池总数展示；`/admin` 增加入口；`/api/admin/[...path]` 白名单扩展 `themes`、`intent-terms`；`config/vocab_admin.yaml` 校验试跑条数/字段上限。
+- 验证：后端新增 13 项（`test_vocab_admin_units.py` 8 + `test_vocab_admin.py` 5），全量 **459 passed**，关键包分支覆盖率 **90%**（本地实测，CI 门槛 85%）；ruff/format/mypy 与静态词表扫描通过；前端 lint/typecheck/`test:unit` **23 项**（新增 reference 失效处理 1 项）/build 通过；Playwright E2E **49 passed**（新增 `admin-themes.spec.ts` 3 项：主题编辑→试跑零写入→保存→导出→恢复；意图词编辑→试跑→保存→导出→恢复；普通用户访问 403；真容器确认 `PUBSUB NUMSUB`=12：8 API + 4 前端）；`alembic` 仍 `0003 head`。
+- 技术债：TD-026/029/059/075 → 已完成；TD-027 保留已延后（静态校验已落地，运行期正则超时仍缺）；新增 TD-086（参考缓存主动刷新依赖 Redis pub/sub，故障退化 30s TTL）；独立审查第 3 轮 0 Blocker / 0 Major / 2 Minor 可合并（明细见 `docs/review-log.md`）；PR 信息待合并后回填。
+
 #### DR-045 任务监控与更新日志
 
 **验收标准**
