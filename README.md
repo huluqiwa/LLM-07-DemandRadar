@@ -21,6 +21,7 @@
 | DR-041 鉴权设计简报（K1–K8 已确认） | `docs/design-briefs/DR-041.md` |
 | DR-042 收藏与反馈设计简报（K1–K6 已确认） | `docs/design-briefs/DR-042.md` |
 | DR-043 后台簇审核与发布设计简报（K1–K6 已确认） | `docs/design-briefs/DR-043.md` |
+| DR-044 主题词表配置与试跑设计简报（待负责人确认 K1–K6） | `docs/design-briefs/DR-044.md` |
 | 采哪些 App | `docs/product-candidates.md` |
 
 ## 目录约定
