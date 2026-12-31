@@ -332,6 +332,30 @@
 - **PR / CI / 合并**：PR #60（`feature/DR-043-cluster-admin`，3 个提交：后端 / 前端与配置 / 文档）；最终提交 `72017dc` CI run 52948944870 四 check 全绿（变更范围识别 / 密钥扫描 / 前端门禁 41s / 后端门禁 2m21s）；负责人确认授权后 squash 合并 main `a4a0a69`、feature 分支已删，main 推送 CI（run 52949923706）success。
 - **新增/更新技术债**：TD-044/045/047/050/056/073 → 已完成；新增 TD-085（缓存失效依赖 Redis pub/sub 与前端 redis 依赖，去层 3 复核）；合计 85 条（已完成 24 / 已采纳 31 / 已延后 29 / 已拒绝 1）。
 
+## DR-044 主题词表配置与试跑独立审查（2026-12-31，分支 `feature/DR-044-vocab-admin`，中风险）
+
+- **审查方式**：独立子 Agent（与实现者不同上下文）只读审查 `git diff --staged`（28 文件，约 +3994 行）；实现者提供本地门禁结果（后端 455 passed / 关键包 90%；前端单测 23 / build；E2E 49），复审者首轮未复跑全量，第 2 轮跑了 vocab 单测/集成，第 3 轮仅静态只读。
+- **第 1 轮**：0 Blocker / 5 Major / 12 Minor，结论“不可合并（先修 Major 并复审）”。
+  - **M1（Major，已修）**：正则静态拒绝只拦简单 `(a+)+`，可被 `((a+))+`、`(a|a)+`、`(a|aa)+`、`(?:a|b)+`、命名反向引用、多无界量词绕过；试跑在异步请求内同步跑正则 → 改为结构化扫描被量词修饰且内部含量词或分支的分组、拒绝命名/数字反向引用、限制最多 1 个无界量词（*、+、{m,}），试跑计算移入 `asyncio.to_thread` 并设 `dryrun_timeout_seconds=2.5` 超时（504+rollback）；修复 `next_char="" in "*+?{"` 恒真误伤既有种子正则（E2E 暴露）；TD-027/design/简报注明 Python re 回溯持 GIL 时线程超时不能真正中断，残余风险留 TD-027。
+  - **M2（Major，已修）**：试跑同步 CPU 计算且无全局规则上限，大草稿阻塞 worker/代理 3s 超时 → 配置新增草稿总量上限（关键词 1500 / 正则 100 / 意图词 500），前后端代理 `/dryrun` 上游超时放宽到 15s（`engagement-proxy.ts` 可选 timeoutMs）。
+  - **M3（Major，已修）**：主题试跑页面未展示按主题计数变化 → 前端结果面板新增 `vocab-theme-dryrun-by-theme` 表（改前/改后/变化），E2E 断言可见与“抽样 1000 条/改前命中”。
+  - **M4（Major，已修）**：关键测试缺口 → 新增代际保护在途重建不回写单测；新增保存意图词后真实搜索从 fallback 变 scored/verify_hypothesis、publish 失败仍 201 且清缓存、试跑全表/全列零写入快照（theme/evidence/product/category/search_log/candidates/runs）、父级深度/空证据/重复草稿/非法草稿/NaN/Inf/总量上限/PATCH null/同值 422/404/超大 category_id；E2E 新增意图词草稿试跑不落库、普通用户用例自删账号。
+  - **M5（Major，已修）**：文档与实现不一致 → 修正简报 §5 200→300、§6 16384→1MiB、§15 偏差 4（试跑不校验 parent_id，名称若提供则校验）、design 搜索词排序 `created_at DESC, id DESC`、spec 覆盖率/测试数、handoff E2E 清理表述；补充 §15 静态规则/GIL 残余说明。
+  - **m1–m12（Minor，已修/已处理）**：m1 `theme_code_pattern` 配置化；m2 控制字符补 Cs/Zl/Zp、category/parent BIGINT_MAX、weight NaN/Inf 拒绝、CHECK 违例映射 422；m3 PATCH 显式 null 422；m4 关键词前端只按换行拆（保留逗号）；m5 父级下拉保留当前停用父项；m6 前端类型守卫补元素/分类校验；m7 Redis 订阅加 keepalive/health_check、错误日志 60s 限频、publish 1s 超时；m8 新主题草稿用正数 id 参与平局；m9 去重复 h1/Tab ARIA/live region/延迟 revoke；m10 SSR 401 跳登录；m11 E2E 账号自清理与 README 表述；m12 文档细节统一。
+- **第 2 轮复审（增量）**：0 Blocker / 1 Major / 5 Minor。
+  - **M1 剩余（Major，已修）**：`to_thread` + `wait_for` 不能中断持 GIL 的回溯，静态仍放行多相邻量词/命名反向引用 → 新增命名反向引用与无界量词数量检查（拦截 `(a+)(a+)(a+)(a+)(a+)(a+)b`、`a*a*a*a*a*a*a*a*a*b`、`(?P<x>a+)(?P=x)`），并在 TD-027/design/简报如实注明线程超时对 ReDoS 无效，残余风险留 TD-027。
+  - **m1（Minor，已修）**：`splitKeywords` 仍按逗号拆 → 改为仅 `/
++/`，与标签/简报一致。
+  - **m2（Minor，已修）**：订阅 `socket_timeout=30` 导致空闲 30s 重连 → 改回 `socket_timeout=None`，保留 `socket_keepalive=True` 与 `health_check_interval=15`。
+  - **m3（Minor，部分修/记录）**：新增命名反向引用/多无界量词/同值 PATCH 测试与 E2E 抽样断言；1000 条截断排序/504 超时/意图试跑全表零写入未直接覆盖，留后续补充（不阻塞，核心链路已有覆盖）。
+  - **m4（Minor，已修）**：PATCH 同值仍 200/写审计 → `update_theme`/`update_intent_term` 先比较规范化新值，`changes` 为空返回 422 且不写审计/不刷新缓存；新增同值 PATCH 测试。
+  - **m5（流程，已处理）**：本记录落盘 `docs/review-log.md`。
+- **第 3 轮复审（增量，只读静态）**：**0 Blocker / 0 Major / 2 Minor，结论“可合并”**。确认 M1 剩余、m1、m2、m4、m3 主要项全部闭合；剩余 2 Minor 不阻塞：① 1000 条截断/504/意图零写入全表等边界测试可在后续补充；② 简报静态规则描述已随本次修复补 §15 第 6 条（已修）。
+- **修复后复测（实现者）**：后端全量 **459 passed**（新增 13 项：`test_vocab_admin_units.py` 8 + `test_vocab_admin.py` 5），关键包分支覆盖率 **90%**（本地实测，CI 门槛 85%）；ruff/format/mypy 与静态词表扫描通过；前端 lint/typecheck/`test:unit` **23 项**/build 通过；Playwright E2E **49 passed**（最终镜像，含门禁夹具跑通 admin-clusters、主题试跑按主题表与 1000 条抽样断言、意图新增词试跑不落库、普通用户 403 并自删账号）；真容器 `PUBSUB NUMSUB demandradar:cache:invalidate` = 12（8 API + 4 前端）；E2E 测试用户/夹具/日志已清理（用户 1/feedback 0/session 0/search_log 271 基线/draft 4670）；`alembic` 仍 `0003 head`。
+- **未验证/如实记录**：第 3 轮复审未跑测试/E2E（只读代码审查，引用实现者门禁结果）；未做 200 VU 压测（词表管理低频，试跑限 1000 条 + 总量上限）；未上线；主题候选池后台处理仍未做。
+- **新增/更新技术债**：TD-026/029/059/075 → 已完成；TD-027 → 已延后（静态校验已落地，运行期正则超时/GIL 残余仍缺）；新增 TD-086（参考缓存主动刷新依赖 Redis pub/sub，故障退化 30s TTL，去层 3 告警/复核）；合计 86 条（已完成 28 / 已采纳 27 / 已延后 30 / 已拒绝 1）。
+- **PR / CI / 合并**：待 PR 创建后回填。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。

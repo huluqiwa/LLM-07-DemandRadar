@@ -253,3 +253,186 @@ export async function fetchAdminClusterDetail(
     return { kind: "error" };
   }
 }
+
+/** DR-044 后台主题词表行（与 backend/app/schemas/vocab_admin.py 对齐）。 */
+export type AdminThemeItem = {
+  id: number;
+  code: string;
+  name: string;
+  parent_id: number | null;
+  keywords: string[];
+  regex_patterns: string[];
+  priority: number;
+  is_active: boolean;
+  matched_evidence_count: number;
+  updated_at: string;
+};
+
+export type AdminThemesResponse = {
+  items: AdminThemeItem[];
+  pending_candidate_total: number;
+};
+
+export type AdminIntentTermItem = {
+  id: number;
+  term: string;
+  term_type: "evaluative" | "category";
+  category_id: number | null;
+  category_name: string | null;
+  weight: number;
+  is_active: boolean;
+  updated_at: string;
+};
+
+export type AdminCategoryOption = {
+  id: number;
+  code: string;
+  name: string;
+};
+
+export type AdminIntentTermsResponse = {
+  items: AdminIntentTermItem[];
+  categories: AdminCategoryOption[];
+};
+
+export type AdminThemesFetchResult =
+  | { kind: "ok"; data: AdminThemesResponse }
+  | { kind: "unauthorized" }
+  | { kind: "error" };
+
+export type AdminIntentTermsFetchResult =
+  | { kind: "ok"; data: AdminIntentTermsResponse }
+  | { kind: "unauthorized" }
+  | { kind: "error" };
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isAdminThemesResponse(value: unknown): value is AdminThemesResponse {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const body = value as Record<string, unknown>;
+  return (
+    Array.isArray(body.items) &&
+    typeof body.pending_candidate_total === "number" &&
+    body.items.every((item) => {
+      if (typeof item !== "object" || item === null) {
+        return false;
+      }
+      const row = item as Record<string, unknown>;
+      return (
+        typeof row.id === "number" &&
+        typeof row.code === "string" &&
+        typeof row.name === "string" &&
+        (row.parent_id === null || typeof row.parent_id === "number") &&
+        isStringArray(row.keywords) &&
+        isStringArray(row.regex_patterns) &&
+        typeof row.priority === "number" &&
+        typeof row.is_active === "boolean" &&
+        typeof row.matched_evidence_count === "number" &&
+        typeof row.updated_at === "string"
+      );
+    })
+  );
+}
+
+function isAdminIntentTermsResponse(
+  value: unknown,
+): value is AdminIntentTermsResponse {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const body = value as Record<string, unknown>;
+  return (
+    Array.isArray(body.items) &&
+    Array.isArray(body.categories) &&
+    body.categories.every((item) => {
+      if (typeof item !== "object" || item === null) {
+        return false;
+      }
+      const row = item as Record<string, unknown>;
+      return (
+        typeof row.id === "number" &&
+        typeof row.code === "string" &&
+        typeof row.name === "string"
+      );
+    }) &&
+    body.items.every((item) => {
+      if (typeof item !== "object" || item === null) {
+        return false;
+      }
+      const row = item as Record<string, unknown>;
+      return (
+        typeof row.id === "number" &&
+        typeof row.term === "string" &&
+        (row.term_type === "evaluative" || row.term_type === "category") &&
+        (row.category_id === null || typeof row.category_id === "number") &&
+        (row.category_name === null || typeof row.category_name === "string") &&
+        typeof row.weight === "number" &&
+        typeof row.is_active === "boolean" &&
+        typeof row.updated_at === "string"
+      );
+    })
+  );
+}
+
+type AdminJsonResult =
+  | { kind: "ok"; data: unknown }
+  | { kind: "unauthorized" }
+  | { kind: "error" };
+
+async function fetchAdminJson(
+  cookieHeader: string,
+  path: string,
+): Promise<AdminJsonResult> {
+  try {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (cookieHeader) {
+      headers.Cookie = cookieHeader;
+    }
+    const resp = await fetch(`${API_BASE}${path}`, {
+      cache: "no-store",
+      headers,
+      signal: AbortSignal.timeout(timeoutMs()),
+    });
+    if (resp.status === 401 || resp.status === 403) {
+      return { kind: "unauthorized" };
+    }
+    if (!resp.ok) {
+      return { kind: "error" };
+    }
+    return { kind: "ok", data: await resp.json() };
+  } catch {
+    return { kind: "error" };
+  }
+}
+
+/** 拉取后台主题词表（服务端页面首屏用）。 */
+export async function fetchAdminThemes(
+  cookieHeader: string,
+): Promise<AdminThemesFetchResult> {
+  const result = await fetchAdminJson(cookieHeader, "/api/admin/themes");
+  if (result.kind !== "ok") {
+    return result;
+  }
+  if (!isAdminThemesResponse(result.data)) {
+    return { kind: "error" };
+  }
+  return { kind: "ok", data: result.data };
+}
+
+/** 拉取后台意图词表（服务端页面首屏用）。 */
+export async function fetchAdminIntentTerms(
+  cookieHeader: string,
+): Promise<AdminIntentTermsFetchResult> {
+  const result = await fetchAdminJson(cookieHeader, "/api/admin/intent-terms");
+  if (result.kind !== "ok") {
+    return result;
+  }
+  if (!isAdminIntentTermsResponse(result.data)) {
+    return { kind: "error" };
+  }
+  return { kind: "ok", data: result.data };
+}

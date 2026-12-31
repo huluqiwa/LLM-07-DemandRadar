@@ -1,7 +1,8 @@
 /**
- * 前端各 worker 的公共缓存失效订阅（DR-043 / TD-050）。
- * 后端发布/下架/归档后向 Redis 频道广播消息；每个 worker 收到后清空进程内
- * 页面 HTML、首页 HTML、SSR 数据缓存。Redis 不可用时静默降级为 TTL 过期。
+ * 前端各 worker 的公共缓存失效订阅（DR-043 / DR-044 / TD-050）。
+ * 后端发布/下架/归档（scope=public）或意图词保存（scope=reference）后向 Redis 频道广播消息；
+ * 每个 worker 收到后清空进程内页面 HTML、首页 HTML、SSR 数据缓存（含搜索接口结果短缓存）。
+ * Redis 不可用时静默降级为 TTL 过期。
  */
 
 import { createClient } from "redis";
@@ -19,6 +20,18 @@ export function clearLocalPublicCaches(): void {
   g.__demandRadarSsrInflight = undefined;
   // 递增代际：失效前已在途的 SSR 加载完成后不再回写旧值
   g.__demandRadarSsrGeneration = (Number(g.__demandRadarSsrGeneration) || 0) + 1;
+}
+
+/** 处理一条失效消息：public 与 reference 都清空本进程公共缓存（含搜索短缓存），其余忽略。 */
+export function handleInvalidationMessage(message: string): void {
+  try {
+    const parsed = JSON.parse(message) as { scope?: unknown };
+    if (parsed.scope === "public" || parsed.scope === "reference") {
+      clearLocalPublicCaches();
+    }
+  } catch {
+    // 非法消息忽略，不影响后续失效通知
+  }
 }
 
 /** 启动一次 Redis 订阅（幂等；无 REDIS_URL 或非 Node 运行时跳过）。 */
@@ -43,14 +56,7 @@ export function startCacheInvalidationSubscriber(): void {
       .connect()
       .then(async () => {
         await client.subscribe(channel, (message: string) => {
-          try {
-            const parsed = JSON.parse(message) as { scope?: unknown };
-            if (parsed.scope === "public") {
-              clearLocalPublicCaches();
-            }
-          } catch {
-            // 非法消息忽略，不影响后续失效通知
-          }
+          handleInvalidationMessage(message);
         });
       })
       .catch((err: unknown) => {

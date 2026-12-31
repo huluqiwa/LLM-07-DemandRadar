@@ -176,6 +176,15 @@ _reference_cache: tuple[float, _ReferenceInputs] | None = None
 #: 参考表重建写锁（单飞：过期时同一进程只让一个请求查库重建，其余等它的结果）
 _reference_lock: asyncio.Lock | None = None
 _reference_lock_loop: asyncio.AbstractEventLoop | None = None
+#: 参考表缓存代际：主动失效时递增；失效前在途的重建完成后不得把旧快照写回缓存。
+_reference_generation: int = 0
+
+
+def invalidate_reference_cache() -> None:
+    """主动失效参考表缓存（后台改词表后调用/Redis 失效订阅回调）；在途旧重建不会回写。"""
+    global _reference_cache, _reference_generation
+    _reference_generation += 1
+    _reference_cache = None
 
 
 def reset_reference_cache() -> None:
@@ -184,10 +193,11 @@ def reset_reference_cache() -> None:
     已知边界：单飞重建的等待锁没有超时，持有锁的请求若在数据库查询上长时间挂住，
     同进程的搜索请求会一起等待（登记 TD-076，去向往期 M4 评估 stale-while-revalidate）。
     """
-    global _reference_cache, _reference_lock, _reference_lock_loop
+    global _reference_cache, _reference_lock, _reference_lock_loop, _reference_generation
     _reference_cache = None
     _reference_lock = None
     _reference_lock_loop = None
+    _reference_generation += 1
 
 
 def _reference_lock_for_loop() -> asyncio.Lock:
@@ -299,8 +309,10 @@ async def _reference_inputs(session: AsyncSession, cfg: SearchConfig) -> _Refere
         cached = _reference_cache
         if cached is not None and time.monotonic() < cached[0]:
             return cached[1]
+        generation = _reference_generation
         loaded = await _load_intent_inputs(session)
-        _reference_cache = (time.monotonic() + ttl, loaded)
+        if generation == _reference_generation:
+            _reference_cache = (time.monotonic() + ttl, loaded)
         return loaded
 
 

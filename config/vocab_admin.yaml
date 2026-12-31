@@ -1,0 +1,20 @@
+# vocab_admin.yaml — DR-044 后台主题/意图词表配置（改后重启生效）
+dryrun_evidence_limit: 1000
+dryrun_query_limit: 1000
+dryrun_sample_limit: 20
+dryrun_timeout_seconds: 2.5
+dryrun_theme_total_keywords_max: 1500
+dryrun_theme_total_regex_max: 100
+dryrun_intent_terms_max: 500
+theme_code_pattern: "^[a-z][a-z0-9_]{1,40}$"
+theme_keywords_max: 200
+theme_keyword_max_chars: 50
+theme_regex_max: 20
+theme_regex_max_chars: 200
+theme_name_max_chars: 40
+theme_parent_max_depth: 5
+theme_priority_min: 0
+theme_priority_max: 1000
+intent_term_max_chars: 30
+intent_weight_min: 0.01
+intent_weight_max: 1.00
