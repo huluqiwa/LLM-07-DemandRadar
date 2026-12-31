@@ -23,6 +23,7 @@ from app.db import get_session_factory
 from app.errors import error_response, get_trace_id
 from app.feedback_config import get_feedback_config
 from app.models.users import AppUser
+from app.routers import admin_clusters as admin_clusters_router
 from app.routers import admin_feedback as admin_feedback_router
 from app.routers import auth as auth_router
 from app.routers import favorites as favorites_router
@@ -63,6 +64,7 @@ app.include_router(auth_router.router, prefix="/api")
 app.include_router(favorites_router.router, prefix="/api")
 app.include_router(feedback_router.router, prefix="/api")
 app.include_router(admin_feedback_router.router, prefix="/api")
+app.include_router(admin_clusters_router.router, prefix="/api")
 
 
 def _is_admin_path(path: str) -> bool:
@@ -148,6 +150,7 @@ async def guard_admin_routes(
             config=cfg,
         )
         return error_response(request, 403, "forbidden", "当前用户不能访问此处")
+    request.state.admin_user_id = int(user.id)
     return await call_next(request)
 
 

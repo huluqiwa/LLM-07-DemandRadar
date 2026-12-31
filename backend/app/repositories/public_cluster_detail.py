@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -125,7 +126,7 @@ async def get_taxonomy_names(
 
 
 def _evidence_filters(cluster_id: int, rating: int | None) -> list[Any]:
-    """构造证据查询公共条件：限定簇成员，摘要为空的历史条目不展示，可选星级。"""
+    """构造实时成员查询条件（旧快照缺 evidence_ids 时回退用）。"""
     conditions: list[Any] = [
         ClusterEvidence.cluster_id == cluster_id,
         Evidence.summary_60.is_not(None),
@@ -136,16 +137,41 @@ def _evidence_filters(cluster_id: int, rating: int | None) -> list[Any]:
     return conditions
 
 
+def _snapshot_filters(evidence_ids: Sequence[int], rating: int | None) -> list[Any]:
+    """构造快照成员查询条件：按冻结的证据 ID 过滤，不读 cluster_evidence 实时成员。"""
+    conditions: list[Any] = [
+        Evidence.id.in_(list(evidence_ids)),
+        Evidence.summary_60.is_not(None),
+        func.length(func.btrim(Evidence.summary_60)) > 0,
+    ]
+    if rating is not None:
+        conditions.append(Evidence.rating == rating)
+    return conditions
+
+
+def _scope_joins(stmt: Any, evidence_ids: Sequence[int] | None) -> Any:
+    """快照成员模式无需 join cluster_evidence；旧快照回退实时成员时保留 join。"""
+    if evidence_ids is None:
+        return stmt.join(ClusterEvidence, ClusterEvidence.evidence_id == Evidence.id)
+    return stmt
+
+
 async def count_cluster_evidence(
-    session: AsyncSession, *, cluster_id: int, rating: int | None
+    session: AsyncSession,
+    *,
+    cluster_id: int,
+    rating: int | None,
+    evidence_ids: Sequence[int] | None = None,
 ) -> int:
-    """统计簇内证据在指定星级过滤下的总条数。"""
-    stmt = (
-        select(func.count())
-        .select_from(Evidence)
-        .join(ClusterEvidence, ClusterEvidence.evidence_id == Evidence.id)
-        .where(*_evidence_filters(cluster_id, rating))
+    """统计簇内证据在指定星级过滤下的总条数（优先按发布快照冻结成员）。"""
+    if evidence_ids is not None and not evidence_ids:
+        return 0
+    filters = (
+        _snapshot_filters(evidence_ids, rating)
+        if evidence_ids is not None
+        else _evidence_filters(cluster_id, rating)
     )
+    stmt = _scope_joins(select(func.count()).select_from(Evidence), evidence_ids).where(*filters)
     return int((await session.execute(stmt)).scalar_one())
 
 
@@ -156,32 +182,41 @@ async def list_cluster_evidence_page(
     rating: int | None,
     limit: int,
     offset: int,
+    evidence_ids: Sequence[int] | None = None,
 ) -> list[ClusterEvidenceRow]:
     """按产品分组口径分页取证据：组间按过滤后总条数降序→产品编号升序，组内日期/编号倒序。"""
-    filters = _evidence_filters(cluster_id, rating)
+    if evidence_ids is not None and not evidence_ids:
+        return []
+    filters = (
+        _snapshot_filters(evidence_ids, rating)
+        if evidence_ids is not None
+        else _evidence_filters(cluster_id, rating)
+    )
     pair_totals = (
-        select(
-            Evidence.product_id.label("product_id"),
-            func.count().label("cnt"),
+        _scope_joins(
+            select(
+                Evidence.product_id.label("product_id"),
+                func.count().label("cnt"),
+            ).select_from(Evidence),
+            evidence_ids,
         )
-        .join(ClusterEvidence, ClusterEvidence.evidence_id == Evidence.id)
         .where(*filters)
         .group_by(Evidence.product_id)
         .subquery()
     )
+    stmt = select(
+        Evidence.id,
+        Evidence.product_id,
+        Product.name,
+        Evidence.summary_60,
+        Evidence.rating,
+        Evidence.review_date,
+        Evidence.source_url,
+        pair_totals.c.cnt,
+    )
+    stmt = _scope_joins(stmt, evidence_ids)
     stmt = (
-        select(
-            Evidence.id,
-            Evidence.product_id,
-            Product.name,
-            Evidence.summary_60,
-            Evidence.rating,
-            Evidence.review_date,
-            Evidence.source_url,
-            pair_totals.c.cnt,
-        )
-        .join(ClusterEvidence, ClusterEvidence.evidence_id == Evidence.id)
-        .join(Product, Product.id == Evidence.product_id)
+        stmt.join(Product, Product.id == Evidence.product_id)
         .join(pair_totals, pair_totals.c.product_id == Evidence.product_id)
         .where(*filters)
         .order_by(
@@ -221,15 +256,24 @@ async def list_cluster_evidence_page(
     return result
 
 
-async def get_cluster_rating_counts(session: AsyncSession, cluster_id: int) -> dict[str, int]:
+async def get_cluster_rating_counts(
+    session: AsyncSession,
+    cluster_id: int,
+    *,
+    evidence_ids: Sequence[int] | None = None,
+) -> dict[str, int]:
     """按星级统计簇内证据条数；固定含 `all` 与 1-5 星六个键，缺失为 0。"""
     counts: dict[str, int] = {"all": 0, **{str(rating): 0 for rating in range(1, 6)}}
-    stmt = (
-        select(Evidence.rating, func.count())
-        .join(ClusterEvidence, ClusterEvidence.evidence_id == Evidence.id)
-        .where(ClusterEvidence.cluster_id == cluster_id)
-        .group_by(Evidence.rating)
-    )
+    if evidence_ids is not None and not evidence_ids:
+        return counts
+    stmt = select(Evidence.rating, func.count()).select_from(Evidence)
+    if evidence_ids is not None:
+        stmt = stmt.where(Evidence.id.in_(list(evidence_ids)))
+    else:
+        stmt = stmt.join(ClusterEvidence, ClusterEvidence.evidence_id == Evidence.id).where(
+            ClusterEvidence.cluster_id == cluster_id
+        )
+    stmt = stmt.group_by(Evidence.rating)
     for ev_rating, cnt in (await session.execute(stmt)).all():
         counts["all"] += int(cnt)
         if ev_rating is not None and 1 <= int(ev_rating) <= 5:
@@ -237,13 +281,20 @@ async def get_cluster_rating_counts(session: AsyncSession, cluster_id: int) -> d
     return counts
 
 
-async def list_cluster_member_product_ids(session: AsyncSession, cluster_id: int) -> set[int]:
+async def list_cluster_member_product_ids(
+    session: AsyncSession,
+    cluster_id: int,
+    *,
+    evidence_ids: Sequence[int] | None = None,
+) -> set[int]:
     """取簇内证据涉及的产品编号集合（用于排除同赛道参照候选）。"""
-    stmt = (
-        select(Evidence.product_id)
-        .distinct()
-        .select_from(Evidence)
-        .join(ClusterEvidence, ClusterEvidence.evidence_id == Evidence.id)
-        .where(ClusterEvidence.cluster_id == cluster_id)
-    )
+    if evidence_ids is not None and not evidence_ids:
+        return set()
+    stmt = select(Evidence.product_id).distinct().select_from(Evidence)
+    if evidence_ids is not None:
+        stmt = stmt.where(Evidence.id.in_(list(evidence_ids)))
+    else:
+        stmt = stmt.join(ClusterEvidence, ClusterEvidence.evidence_id == Evidence.id).where(
+            ClusterEvidence.cluster_id == cluster_id
+        )
     return {int(pid) for pid in (await session.execute(stmt)).scalars().all()}

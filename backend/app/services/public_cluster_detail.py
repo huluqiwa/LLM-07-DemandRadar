@@ -140,6 +140,21 @@ def _snapshot_id(snapshot: dict[str, Any], key: str, fallback: int | None) -> in
     return fallback
 
 
+def _snapshot_evidence_ids(snapshot: dict[str, Any]) -> list[int] | None:
+    """取快照冻结的成员证据 ID；旧快照缺键/非法返回 None（回退实时 cluster_evidence）。"""
+    if "evidence_ids" not in snapshot:
+        return None
+    raw = snapshot.get("evidence_ids")
+    if not isinstance(raw, list):
+        return None
+    ids: list[int] = []
+    for item in raw:
+        if isinstance(item, bool) or not isinstance(item, int) or item <= 0:
+            return None
+        ids.append(item)
+    return sorted(set(ids))
+
+
 def _find_theme_entry(
     raw_themes: Any, *, theme_id: int, theme_code: str | None
 ) -> dict[str, Any] | None:
@@ -326,7 +341,10 @@ async def fetch_public_cluster_detail(
         version=row.version,
     )
 
-    member_ids = await list_cluster_member_product_ids(session, row.cluster_id)
+    snapshot_evidence = _snapshot_evidence_ids(snapshot)
+    member_ids = await list_cluster_member_product_ids(
+        session, row.cluster_id, evidence_ids=snapshot_evidence
+    )
     peers: list[PeerProductRow] = []
     if (
         category_id is not None
@@ -415,10 +433,14 @@ async def get_public_cluster_evidence(
 ) -> ClusterEvidenceResponse:
     """需求卡证据链：先确认簇公开可见，再按产品分组返回分页证据与星级计数。"""
     cfg = config or get_api_config()
-    if await get_published_cluster_snapshot(session, cluster_id) is None:
+    snapshot_row = await get_published_cluster_snapshot(session, cluster_id)
+    if snapshot_row is None:
         raise ClusterNotFoundError(f"cluster {cluster_id} not visible")
+    snapshot_evidence = _snapshot_evidence_ids(snapshot_row.snapshot)
     page_size = cfg.cluster_evidence_page_size if size is None else size
-    total = await count_cluster_evidence(session, cluster_id=cluster_id, rating=rating)
+    total = await count_cluster_evidence(
+        session, cluster_id=cluster_id, rating=rating, evidence_ids=snapshot_evidence
+    )
     offset = (page - 1) * page_size
     rows: list[ClusterEvidenceRow] = []
     if total > 0 and offset < total:
@@ -428,9 +450,12 @@ async def get_public_cluster_evidence(
             rating=rating,
             limit=page_size,
             offset=offset,
+            evidence_ids=snapshot_evidence,
         )
     total_pages = (total + page_size - 1) // page_size if total else 0
-    rating_counts = await get_cluster_rating_counts(session, cluster_id)
+    rating_counts = await get_cluster_rating_counts(
+        session, cluster_id, evidence_ids=snapshot_evidence
+    )
     data_cutoff = await get_latest_review_date(session)
     return ClusterEvidenceResponse(
         cluster_id=cluster_id,

@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
-from sqlalchemy import BigInteger, Float, func, select, text
+from sqlalchemy import BigInteger, Float, Integer, Numeric, and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.catalog import Category, Evidence, Product
-from app.models.theme import Cluster, ClusterEvidence, Theme
+from app.models.theme import Cluster, ClusterEvidence, ClusterVersion, Theme
 from app.pipeline.clustering import PairEdge
 
 
@@ -205,58 +206,152 @@ async def list_published_clusters(session: AsyncSession) -> list[Cluster]:
     return list((await session.execute(stmt)).scalars().all())
 
 
+def _snapshot_text(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _snapshot_float(value: object) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _snapshot_int(value: object, default: int = 0) -> int:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _snapshot_date(value: object) -> date | None:
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _latest_version_correlate() -> object:
+    """每个簇最新发布版本号的关联子查询（配合 Cluster 外表）。"""
+    return (
+        select(func.max(ClusterVersion.version))
+        .where(ClusterVersion.cluster_id == Cluster.id)
+        .correlate(Cluster)
+        .scalar_subquery()
+    )
+
+
+def _snapshot_category_id() -> Any:
+    return func.cast(ClusterVersion.snapshot["category_id"].astext, BigInteger)
+
+
+def _snapshot_theme_id() -> Any:
+    return func.cast(ClusterVersion.snapshot["theme_id"].astext, BigInteger)
+
+
+def _snapshot_gap() -> Any:
+    return func.cast(ClusterVersion.snapshot["gap_score"].astext, Numeric)
+
+
+def _snapshot_evidence_count() -> Any:
+    return func.cast(ClusterVersion.snapshot["evidence_count"].astext, Integer)
+
+
+async def _taxonomy_maps(
+    session: AsyncSession,
+) -> tuple[dict[int, tuple[str | None, str | None]], dict[int, tuple[str | None, str | None]]]:
+    """小表分类/主题名称字典（13 条量级），避免为了快照字段做多表联查。"""
+    categories: dict[int, tuple[str | None, str | None]] = {}
+    themes: dict[int, tuple[str | None, str | None]] = {}
+    for row in (await session.execute(select(Category.id, Category.code, Category.name))).all():
+        categories[int(row[0])] = (str(row[1]) if row[1] is not None else None, str(row[2]))
+    for row in (await session.execute(select(Theme.id, Theme.code, Theme.name))).all():
+        themes[int(row[0])] = (str(row[1]) if row[1] is not None else None, str(row[2]))
+    return categories, themes
+
+
 async def list_published_clusters_page(
     session: AsyncSession, *, limit: int, offset: int
 ) -> list[PublicClusterRow]:
-    """按 design §4.5 排序分页取已发布簇，联表带出主题/品类名称。
+    """按最新已发布快照分页取已发布簇（DR-043 双态：前台不读工作列）。
 
-    参数:
-        session: 异步数据库会话。
-        limit: 本页条数（调用方已完成上限校验）。
-        offset: 偏移量（从 0 开始）。
-    返回:
-        只包含 `status='published'` 的卡片字段，不含 `evidence.body`。
+    排序：快照 gap_score DESC NULLS LAST → 快照 evidence_count DESC → 发布版本时间 DESC → id ASC。
     """
+    latest = _latest_version_correlate()
     stmt = (
-        select(
-            Cluster,
-            Theme.code,
-            Theme.name,
-            Category.code,
-            Category.name,
+        select(Cluster.id, ClusterVersion.snapshot)
+        .join(
+            ClusterVersion,
+            and_(
+                ClusterVersion.cluster_id == Cluster.id,
+                ClusterVersion.version == latest,
+            ),
         )
-        .outerjoin(Theme, Theme.id == Cluster.theme_id)
-        .outerjoin(Category, Category.id == Cluster.category_id)
         .where(Cluster.status == "published")
-        .order_by(*_PUBLISHED_CLUSTER_ORDER)
+        .order_by(
+            _snapshot_gap().desc().nulls_last(),
+            _snapshot_evidence_count().desc().nulls_last(),
+            ClusterVersion.published_at.desc(),
+            Cluster.id.asc(),
+        )
         .limit(limit)
         .offset(offset)
     )
     rows = (await session.execute(stmt)).all()
-    return [
-        PublicClusterRow(
-            id=int(c.id),
-            title=c.title,
-            one_liner=c.one_liner,
-            theme_code=theme_code,
-            theme_name=theme_name,
-            category_code=category_code,
-            category_name=category_name,
-            gap_score=float(c.gap_score) if c.gap_score is not None else None,
-            trend=c.trend,
-            signal_level=c.signal_level,
-            evidence_count=int(c.evidence_count or 0),
-            product_count=int(c.product_count or 0),
-            coverage_start=c.coverage_start,
-            coverage_end=c.coverage_end,
+    categories, themes = await _taxonomy_maps(session)
+    result: list[PublicClusterRow] = []
+    for cluster_id, snapshot in rows:
+        snap = snapshot if isinstance(snapshot, dict) else {}
+        category_id = _snapshot_int(snap.get("category_id"), 0)
+        theme_id = _snapshot_int(snap.get("theme_id"), 0)
+        category_code, category_name = categories.get(category_id, (None, None))
+        theme_code, theme_name = themes.get(theme_id, (None, None))
+        result.append(
+            PublicClusterRow(
+                id=int(cluster_id),
+                title=_snapshot_text(snap.get("title")) or "",
+                one_liner=_snapshot_text(snap.get("one_liner")),
+                theme_code=theme_code,
+                theme_name=theme_name,
+                category_code=category_code,
+                category_name=category_name,
+                gap_score=_snapshot_float(snap.get("gap_score")),
+                trend=_snapshot_text(snap.get("trend")),
+                signal_level=_snapshot_text(snap.get("signal_level")),
+                evidence_count=_snapshot_int(snap.get("evidence_count"), 0),
+                product_count=_snapshot_int(snap.get("product_count"), 0),
+                coverage_start=_snapshot_date(snap.get("coverage_start")),
+                coverage_end=_snapshot_date(snap.get("coverage_end")),
+            )
         )
-        for c, theme_code, theme_name, category_code, category_name in rows
-    ]
+    return result
 
 
 async def count_published_clusters(session: AsyncSession) -> int:
-    """已发布簇总数（前台只读口径，草稿与归档不计）。"""
-    stmt = select(func.count()).select_from(Cluster).where(Cluster.status == "published")
+    """已发布且已有发布快照的簇总数（前台只读口径，草稿/归档/缺快照不计）。"""
+    latest = _latest_version_correlate()
+    stmt = (
+        select(func.count(Cluster.id))
+        .join(
+            ClusterVersion,
+            and_(
+                ClusterVersion.cluster_id == Cluster.id,
+                ClusterVersion.version == latest,
+            ),
+        )
+        .where(Cluster.status == "published")
+    )
     return int((await session.execute(stmt)).scalar_one())
 
 

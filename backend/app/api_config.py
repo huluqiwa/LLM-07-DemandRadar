@@ -42,6 +42,9 @@ class ApiConfig(BaseModel):
     cluster_angle_config_file: str = Field(
         default="cluster_angles.yaml", min_length=1, max_length=200
     )
+    cache_invalidate_channel: str = Field(
+        default="demandradar:cache:invalidate", min_length=1, max_length=200
+    )
 
     @model_validator(mode="after")
     def _home_size_not_above_max(self) -> ApiConfig:
