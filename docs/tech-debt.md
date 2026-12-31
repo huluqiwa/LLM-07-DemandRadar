@@ -8,7 +8,7 @@
 | TD-001 | 本期无域名与 HTTPS，部署为内网/IP 直连，`COOKIE_SECURE=false` | 后台登录的 Cookie 与令牌在局域网内明文传输，被人抓包即可冒用会话 | 已延后 | B2，层 3 发布前必须补齐；补偿措施见 design.md §8 | 一期收口 |
 | TD-002 | 缺口分公式为经验值，未经真实日志校准 | 榜单排序可能与产品经理的直觉不一致，出现"明显该排前面却没排上" | 已延后（DR-023 已实现缺口分；待上线满两周后用真实日志校准） | 公式校准（D5，关联 TD-003 / TD-040） | 一期交付后 2 周 |
 | TD-003 | App Store 评论 RSS 每 App 仅约 250 条，覆盖 18–1916 天不等 | "近 30 日"在不同产品间不可比，跨产品榜单可能被覆盖区间长的产品主导 | 已完成（M1 实测 50/50 产品 coverage 与 evidence min/max 一致；DR-023 已在 product 快照打 `sample_sufficient` 标记，前台消费归 TD-042） | TD-042（DR-031/032 消费） | — |
-| TD-004 | 告警渠道未定（B3） | 采集连续失败时只有日志与看板标红，夜里挂了没人知道，白天才发现数据没更新 | 已采纳（M2 收口 B3 已拍板：通知渠道做成用户自定义接入的产品能力，不写死个人地址；M2 先用日志 + 后台看板兜底；具体通道接入列后续独立功能点） | DR-045 预留通知配置接口 / 后续通知接入功能点 | M4 收口 |
+| TD-004 | 告警渠道未定（B3） | 采集连续失败时只有日志与看板标红，夜里挂了没人知道，白天才发现数据没更新 | 已采纳（M2 收口 B3 已拍板：通知渠道做成用户自定义接入的产品能力，不写死个人地址；DR-045 已建 `notification_channel` 空表与 `dispatch_task_alert` 预留接口，当前只写 warning 日志 + 看板标红） | 后续通知接入独立功能点（具体通道清单另行确认） | M4 收口 / 后续迭代 |
 | TD-005 | k6 未安装 | 性能里程碑无法立刻压测，只能等装完 | 已完成（M3 收口前已安装 k6（本机 `benchmarks/.bin/`，不入库）并完成五场景 200 VU × 5 分钟压测，报告见 `benchmarks/k6-m3.md`；最终构建复测见 §7） | 已关闭 | — |
 | TD-006 | 分支保护与 required checks 是否可用未确认（依赖远端仓库类型） | 若平台不支持，"禁止直推 main"只能靠纪律，存在误推风险 | 已延后（M1 收口实测：GitHub 分支保护未开启，API 返回 404；单开发阶段靠纪律禁直推 main，已在 handoff 明示） | 多人协作或层 3 发布前开启分支保护，required checks 只挂必跑 job（密钥扫描/变更范围识别） | 层 3 前 |
 | TD-007 | 后台仅 admin 单角色，不做权限配置化 | 将来多人运营时需要改代码加角色 | 已拒绝 | 单租户单人运营，收益不足；ADR-10 | — |
@@ -27,7 +27,7 @@
 | TD-020 | 采集目录变更（CLI `products add/disable/enable`）只写结构化日志，未落审计表 | 查不到"谁在什么时候改了采集目录"（design.md §3.2 要求每次变更写审计） | 已采纳 | 与 DR-047（后台采集目录管理）一起落审计表 | M4 收口 |
 | TD-021 | `normalize_pending` 的待办集合靠 `raw_review LEFT JOIN evidence ON (product_id, source_ref)` 判定：坏 payload（缺时间/正文）与已被 `dedup_hash` 合并掉的重复行不会被消费，每次 normalize 都会被重扫（计 skipped / merged） | 每次 normalize 多扫少量无效行；任务摘要里 scanned 会包含它们 | 已延后（M2 复核：dev 实测 normalize 重扫为 0 skipped / 0 merged，成本可忽略；保持现状） | 二期评估加 `raw_review.normalized_at` 列 | 二期启动 |
 | TD-022 | `author_hash` 为 `sha256(author uri/name)` 无盐，作者 uri 可枚举反推 | 理论上可从哈希反推作者标识（非 PII 直存，但弱匿名） | 已延后（M2 复核：仅存无盐哈希、未存原文；改 HMAC-SHA256 需新增密钥并全量重算历史哈希，留待安全硬化） | 层 3 安全硬化 / 第三方真实用户验收前（B2） | 层 3 发布前 |
-| TD-023 | `evidence.env` 暂恒为 `live`：`raw_review` 无 env 列，采集补跑（backfill）无法把标记传到证据层 | 回填证据与 live 证据无法按 env 分离统计（A6 要求可分离） | 已采纳 | 随 DR-045 补跑任务给 `raw_review` 加来源标记并透传到 `evidence.env` | DR-045 / M4 |
+| TD-023 | `evidence.env` 暂恒为 `live`：`raw_review` 无 env 列，采集补跑（backfill）无法把标记传到证据层 | 回填证据与 live 证据无法按 env 分离统计（A6 要求可分离） | 已完成（DR-045：迁移 0004 给 `raw_review`/`task_run` 加 `env` 与 `task_run.target_date`；归一化透传 raw_review.env 到 evidence.env；补跑只写 env=backfill；更新日志 source_added 排除 backfill） | — | — |
 | TD-024 | `evidence.lang` 固定 `zh`，未做语种识别 | 若出现英文评论，主题归类（DR-021 中文关键词）可能漏归 | 已延后（M2 复核：lang 全为 zh；纯 ASCII 评论 93/10500 = 0.9%，当前不启用语种识别；若英文占比升高再评估） | 二期扩海外渠道时评估 | 二期启动 |
 | TD-025 | CPU 嵌入吞吐 1.5–2.9 条/秒，1 万条约 60–110 分钟，比 design §2.1 经验值（1 万条 10–25 分钟）慢约 4 倍 | 日批到 1 万条时超过 design §9「全链路 ≤40 分钟」预算，会挤压夜跑窗口 | 已延后（M2 决策：接受 CPU 1–2 小时夜跑窗口并写入 design §9；全量 10500 条已实际完成、无 OOM；M3 收口复核：M3 在线压测不依赖批量嵌入，不阻塞 M3；GPU / TEI 参数调优留二期/层 3） | 二期性能优化 / 层 3 部署 | 层 3 发布前 |
 | TD-026 | `themes classify --all` 全量重算会直接改写既有 `theme_id`，没有"改前/改后命中对比"的试跑能力 | 运营改词后只能先全量重算再看结果，不满意得再改再算，期间前台指标可能波动 | 已完成（DR-044：`POST /api/admin/themes/dryrun` 在最近 1000 条证据上对比当前 DB 规则与草稿规则，返回改前/改后/新增/失配/改判计数与 ≤60 字摘要样例；严格只读零写入；后台 `/admin/themes` 可试跑后再保存） | — | — |
@@ -91,6 +91,9 @@
 | TD-084 | DR-042 后台“待处理反馈”列表只读，没有 accepted/rejected 处理动作与批量操作 | 运营能看到用户反馈但改不了状态，候选池会长期停在 pending | 已采纳（K2 明确只读列表；处理流转留后续后台功能点） | DR-045 任务监控与日志或 DR-043 后台扩展时补反馈处理动作 | M4 收口 |
 | TD-085 | DR-043 缓存失效依赖 Redis 发布/订阅与前端新增 `redis` 依赖；Redis 或订阅断开时发布/归档后前端 worker 页面缓存最多 300s 陈旧 | 运营发布后极端情况下前台最多 5 分钟才更新；前端多一个运行时依赖连接 | 已采纳（提交后删 Redis key + pub/sub；失败只 warning 不阻断发布；真容器确认 4 个 worker 已订阅且发布后立即生效） | 层 3 复核集中缓存/消息总线与依赖治理；监控 Redis 订阅连接 | 层 3 发布前 |
 | TD-086 | DR-044 意图词保存后参考缓存主动刷新依赖 Redis pub/sub：发布失败、订阅断开或消息丢失时，各 API 进程与前端 worker 只能等 30s 参考表 TTL / 搜索短缓存 TTL 自然过期；订阅任务每进程一条连接 | 运营保存意图词后极端情况下新词最多 30s 才在全部进程生效；Redis 故障时不会阻断保存但会延迟生效，且 8 个 API 进程各多一条订阅连接 | 已采纳（DR-044：发布 1s 超时只 warning；订阅断线 2s 重连、错误日志 60s 限频、`socket_timeout=None`/`health_check_interval=15`/`socket_keepalive=True`；`PUBSUB NUMSUB` 真容器确认 8 API + 4 前端=12；失败退化 30s TTL；前端 `reference` 消息清搜索短缓存） | 层 3 复核 Redis 订阅连接与告警（订阅断开/发布失败接入告警）；监控参考缓存命中与刷新延迟 | 层 3 发布前 |
+| TD-087 | DR-045 手动补跑在 API 进程内用 `asyncio.create_task` 执行：API 进程重启/被杀会中断 backfill，靠 `backfill_stale_minutes` 把超时 running 标 failed，需重新补跑；不跨进程排队 | 补跑中途进程重启会失败并需人工重试，极端情况下超时任务会占着同日期 running 直到 stale 恢复；不影响 live 数据 | 已采纳（DR-045：先落 task_run(running)+target_date 再后台执行；部分唯一索引防同源同日期并发；stale 自动标 failed；失败不污染 live fail_streak） | DR-046/层 3 迁到 worker 持久化队列，补跑任务可断点/自动重试 | M4 收口 / 层 3 发布前 |
+| TD-088 | 当前仓库只有 App Store 采集器，没有百度联想采集器实现；`config/collector.yaml` 无 suggest 段，DR-045 任务监控只列已实现任务项，不显示 suggest 占位 | 设计文档 §9 的 `collect_suggest` 步骤与“每源监控”在 suggest 接入前只有 App Store 一侧；DR-046 的每日八步无法完整覆盖联想词 | 已采纳（DR-045 不伪造数据，按配置 `monitor_tasks` 扩展；建议 DR-046 前明确是否补 suggest 采集器或裁剪该步） | DR-046 启动前与负责人确认 suggest 采集器范围；接入后只需加配置与 task_run 源 | M4 收口 |
+| TD-089 | DR-045 任务监控按任务项各查最近一次 + streak（有界 N+1，约 19 条 SQL）；更新日志聚合的 `evidence(env, ingested_at)`、`cluster(created_at)`、`cluster_version(published_at)` 无复合索引，百万级数据下生成会变慢 | 当前 1 万级数据、低频后台可接受；数据涨到百万级后看板/日志生成延迟上升 | 已采纳（DR-045 取舍：先保证正确性与可读性；配置/迁移留待数据量评估后优化） | M4 收口/层 3 评估合并查询与复合索引；记录本地生成耗时 | M4 收口 / 层 3 发布前 |
 
 ## 登记规则
 
