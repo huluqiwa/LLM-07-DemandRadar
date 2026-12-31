@@ -14,7 +14,9 @@ import type {
   SearchProductOption,
   SearchResponse,
   ThemeEvidenceResponse,
+  UpdateLogItem,
 } from "@/lib/types";
+import { ssrCacheGetOrLoad } from "@/lib/ssr-data-cache";
 
 const API_BASE =
   process.env.API_INTERNAL_BASE ??
@@ -432,4 +434,58 @@ export async function getSearch(query: string): Promise<SearchFetchResult> {
     console.error(`[search] api error=${err instanceof Error ? err.name : "unknown"}`);
     return { kind: "error" };
   }
+}
+
+
+function isUpdateLogItem(value: unknown): value is UpdateLogItem {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const sourceAdded = value.source_added;
+  return (
+    typeof value.id === "number" &&
+    typeof value.log_date === "string" &&
+    (value.data_cutoff === null || typeof value.data_cutoff === "string") &&
+    isRecord(sourceAdded) &&
+    Object.values(sourceAdded).every((count) => typeof count === "number") &&
+    typeof value.new_clusters === "number" &&
+    typeof value.published_clusters === "number" &&
+    typeof value.generated_at === "string"
+  );
+}
+
+/** 拉取最新更新日志；失败/超时/结构异常返回 null（页脚不编造数字）。 */
+export async function getLatestUpdateLog(): Promise<UpdateLogItem | null> {
+  try {
+    const resp = await fetch(`${API_BASE}/api/update-log/latest`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(requestTimeoutMs()),
+    });
+    if (!resp.ok) {
+      console.error(`[update-log] api status=${resp.status}`);
+      return null;
+    }
+    const body: unknown = await resp.json();
+    if (!isRecord(body) || !("item" in body)) {
+      console.error("[update-log] api returned unexpected shape");
+      return null;
+    }
+    if (body.item === null) {
+      return null;
+    }
+    if (!isUpdateLogItem(body.item)) {
+      console.error("[update-log] item shape invalid");
+      return null;
+    }
+    return body.item;
+  } catch (err) {
+    console.error(`[update-log] api error=${err instanceof Error ? err.name : "unknown"}`);
+    return null;
+  }
+}
+
+/** 页脚用：短 TTL 进程内缓存（随公共缓存失效清空）。 */
+export async function getLatestUpdateLogCached(): Promise<UpdateLogItem | null> {
+  return ssrCacheGetOrLoad("update-log:latest", 30_000, getLatestUpdateLog, () => true);
 }

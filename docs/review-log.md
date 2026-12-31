@@ -356,6 +356,22 @@
 - **新增/更新技术债**：TD-026/029/059/075 → 已完成；TD-027 → 已延后（静态校验已落地，运行期正则超时/GIL 残余仍缺）；新增 TD-086（参考缓存主动刷新依赖 Redis pub/sub，故障退化 30s TTL，去层 3 告警/复核）；合计 86 条（已完成 28 / 已采纳 27 / 已延后 30 / 已拒绝 1）。
 - **PR / CI / 合并**：PR #63（`feature/DR-044-vocab-admin`，3 个提交：后端 / 前端与配置 / 文档）；最终提交 `51a0a4e` PR CI run 52961790486 四 check 全绿（变更范围识别 / 密钥扫描 / 前端门禁 41s / 后端门禁 2m22s，后端 459 passed、关键包覆盖率门槛通过）；负责人确认授权后 squash 合并 main `749c953`、feature 分支已删，main 推送 CI（run 52993160695）四 check success。
 
+## DR-045 任务监控与更新日志独立审查（2027-01-01，分支 `feature/DR-045-task-monitor`，中风险）
+
+- **审查方式**：独立子 Agent（与实现者不同上下文）只读静态审查 `git diff --staged`（51 文件，约 +3800 行）；实现者提供本地门禁结果（后端 476 passed / 关键包 90%；前端单测 24 / build；E2E 51），复审者未运行测试/E2E。
+- **第 1 轮**：0 Blocker / 2 Major / 13 Minor，结论“修复 Major 并复审后可合并”。
+  - **M1（Major，已修）**：归一化阶段失败时 `run_backfill_job` 未把已写 success 的 `task_run` 改 failed（`_mark_failed` 只看 running）→ `_mark_failed` 强制标 failed + finished_at + error；source/client 构造移入 try（m5）；新增“归一化抛异常→task_run failed、live fail_streak 不变、无 evidence”测试。
+  - **M2（Major，已修）**：stale 恢复/失败路径/迁移约束/更新日志时区边界等测试缺失 → 新增 stale 恢复测试（61 分钟前 running→failed stale_running、同日可重跑、backfill 失败不计 live 告警）、归一化失败测试、迁移约束负向/默认值/部分唯一索引/日志唯一测试、更新日志业务时区边界/0 键/多行 latest/guest 401/CLI 生成与审计测试。
+  - **m1–m13（Minor，已修/记录）**：m1 告警评估口径明确为“查询任务监控/看板时评估，非落库同步钩子”，同一最近失败运行 id 进程内去重；m2 迁移约束测试与表数量 docstring 修正（23 业务表）；m3 时区/0 键/CLI/latest/guest 测试补齐；m4 CLI `logs generate` 写 `update_log_generated`（role=cli/path=cli:logs generate）与 spec/design 对齐；m5 构造异常标 failed；m6 backfill 同步 `task_state.coverage_start/end`（不改游标/fail_streak/last_success_at）并测试；m7 页脚 cutoff 以日志行为准的取舍写入 design；m8 补跑日期输入加业务日 max、非补跑行显示“仅查看”、简报偏差 6 说明补跑仅进 recent_runs；m9 监控有界 N+1/聚合索引取舍登记 TD-089；m10 保留 `idx_daily_update_log_date` 并在迁移测试断言；m11 E2E 增加日志单元格/页脚 count 精确 testid 断言；m12 design 修正 rerun JSON body/CLI 审计、删除死代码 `task_config_for_source`；m13 抽出 `lib/update-log.ts` 共享 `formatSourceAdded` 与标签映射并新增 `update-log.test.mjs`。
+- **第 2 轮复审**：0 Blocker / 1 Major / 5 Minor。
+  - **M1（Major，已修）**：4 个文件（cli.py/test_migration.py/design.md/tech-debt.md）CRLF→LF 整文件重写污染 diff → 已恢复原换行（design/cli/test_migration 全 CRLF，tech-debt 保留 TD-082 LF-only 混合），`git diff --staged --numstat` 与忽略 EOL 统计一致。
+  - **m1–m5（Minor，已修/记录）**：补告警去重测试（连续 GET 只 1 条 warning、partial 不重复、新失败 id 再告警）；去重键与 last_run_id 改为最近失败运行 id；补构造异常测试；design 两处残留与 CLI 审计同步；前端 max 改 Asia/Shanghai 业务日、E2E 加 300ms 失效等待、README 保留清理说明。
+- **第 3 轮复审**：**0 Blocker / 0 Major / 4 Minor，结论“可合并”**。确认 EOL 已恢复、功能/测试/安全/数据隔离/文档一致；剩余 4 Minor 不阻塞：① 文档“最近运行 id”措辞滞后（已改为最近失败运行 id）；② handoff 关键技术点“不改 task_state”滞后（已改为仅同步 coverage）；③ 前端 max 固定 Asia/Shanghai 与默认 TZ 一致（已在简报风险注明）；④ E2E 固定 300ms 等待与手工清库（已 README 说明，后续测试环境可自动化清理）。
+- **修复后复测（实现者）**：后端全量 **476 passed**（新增 17 项：`test_tasks_units.py` 5 + `test_tasks_monitor.py` 10 + `test_migration.py` 2），关键包分支覆盖率 **90%**（本地实测，CI 门槛 85%）；ruff/format/mypy 与静态词表/意图种子词扫描通过；前端 lint/typecheck/`test:unit` **24 项**/build 通过；Playwright E2E **51 passed**（最终镜像，含 admin-tasks 2 项与全量复跑）；`alembic` 0004 head；真容器 `PUBSUB NUMSUB`=12；E2E 测试数据已清理（用户恢复到 1 管理员，反馈 0，日志 271 基线，daily_update_log 0，draft 4670）。
+- **未验证/如实记录**：复审未运行测试/E2E（只读静态审查，引用实现者门禁结果）；未做 200 VU 压测（低频后台，TD-089）；百度联想采集器未实现（TD-088）；E2E 生成的当日日志行需按 `frontend/e2e/README.md` 清理；未上线。
+- **新增/更新技术债**：TD-023 已完成；TD-004 更新为已预留通知表/接口；新增 TD-087（进程内补跑不持久）、TD-088（百度联想采集器缺失）、TD-089（监控有界 N+1/聚合索引取舍）；合计 89 条（已完成 29 / 已采纳 29 / 已延后 30 / 已拒绝 1）。
+- **PR / CI / 合并**：待 PR 创建后回填。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。

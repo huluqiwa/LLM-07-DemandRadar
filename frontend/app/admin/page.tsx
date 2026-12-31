@@ -99,6 +99,13 @@ export default async function AdminPage() {
           >
             进入词表配置 →
           </Link>
+          <Link
+            href="/admin/tasks"
+            data-testid="admin-tasks-link"
+            className="text-sm font-medium text-slate-900 underline"
+          >
+            进入任务监控与更新日志 →
+          </Link>
           <Link href="/" className="text-sm font-medium text-slate-900 underline">
             返回榜单首页
           </Link>

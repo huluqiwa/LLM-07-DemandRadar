@@ -1,0 +1,48 @@
+# tasks.yaml — DR-045 任务监控与更新日志配置（改后重启生效）
+alert_fail_streak: 3
+recent_runs_limit: 20
+update_log_history_limit: 30
+update_log_max_limit: 100
+backfill_stale_minutes: 60
+monitor_tasks:
+  - key: appstore_collect
+    source: appstore_review
+    task_name: collect_appstore_reviews
+    label: App Store 评论采集
+    kind: collector
+    rerun_enabled: true
+  - key: appstore_normalize
+    source: appstore_review
+    task_name: normalize_evidence
+    label: 证据归一化
+    kind: pipeline
+  - key: embed
+    source: embedding
+    task_name: embed_pending
+    label: 向量嵌入
+    kind: pipeline
+  - key: classify
+    source: theme_rules
+    task_name: classify_themes
+    label: 主题归类
+    kind: pipeline
+  - key: cluster_generate
+    source: cluster_engine
+    task_name: cluster_generate
+    label: 簇生成
+    kind: pipeline
+  - key: cluster_one_liners
+    source: llm
+    task_name: cluster_one_liners
+    label: 一句话生成
+    kind: pipeline
+  - key: metrics
+    source: metrics_engine
+    task_name: metrics_snapshot
+    label: 指标快照
+    kind: pipeline
+  - key: counter_evidence
+    source: manual_cli
+    task_name: cluster_counter_evidence
+    label: 人工操作
+    kind: manual

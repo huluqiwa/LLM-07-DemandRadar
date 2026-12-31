@@ -436,3 +436,186 @@ export async function fetchAdminIntentTerms(
   }
   return { kind: "ok", data: result.data };
 }
+
+
+/** DR-045 后台任务监控/更新日志类型（与 backend/app/schemas/tasks_admin.py 对齐）。 */
+export type AdminTaskLastRun = {
+  id: number;
+  task_name: string;
+  env: string;
+  target_date: string | null;
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+  duration_ms: number | null;
+  added_count: number;
+  failed_pages: number[];
+  error_message: string | null;
+};
+
+export type AdminTaskMonitorItem = {
+  key: string;
+  source: string;
+  task_name: string;
+  label: string;
+  kind: string;
+  rerun_enabled: boolean;
+  last_run: AdminTaskLastRun | null;
+  fail_streak: number;
+  alert: boolean;
+  last_success_at: string | null;
+  coverage_start: string | null;
+  coverage_end: string | null;
+};
+
+export type AdminTaskRecentRun = AdminTaskLastRun & { source: string | null };
+
+export type AdminTasksResponse = {
+  items: AdminTaskMonitorItem[];
+  recent_runs: AdminTaskRecentRun[];
+  generated_at: string;
+};
+
+export type AdminUpdateLogItem = {
+  id: number;
+  log_date: string;
+  data_cutoff: string | null;
+  source_added: Record<string, number>;
+  new_clusters: number;
+  published_clusters: number;
+  generated_at: string;
+};
+
+export type AdminLogsResponse = {
+  items: AdminUpdateLogItem[];
+  total: number;
+};
+
+export type AdminTasksFetchResult =
+  | { kind: "ok"; data: AdminTasksResponse }
+  | { kind: "unauthorized" }
+  | { kind: "error" };
+
+export type AdminLogsFetchResult =
+  | { kind: "ok"; data: AdminLogsResponse }
+  | { kind: "unauthorized" }
+  | { kind: "error" };
+
+function isTaskLastRun(value: unknown): value is AdminTaskLastRun {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "number" &&
+    typeof row.task_name === "string" &&
+    typeof row.env === "string" &&
+    (row.target_date === null || typeof row.target_date === "string") &&
+    typeof row.status === "string" &&
+    typeof row.started_at === "string" &&
+    (row.finished_at === null || typeof row.finished_at === "string") &&
+    (row.duration_ms === null || typeof row.duration_ms === "number") &&
+    typeof row.added_count === "number" &&
+    Array.isArray(row.failed_pages) &&
+    (row.error_message === null || typeof row.error_message === "string")
+  );
+}
+
+function isAdminTasksResponse(value: unknown): value is AdminTasksResponse {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const body = value as Record<string, unknown>;
+  return (
+    Array.isArray(body.items) &&
+    body.items.every((item) => {
+      if (typeof item !== "object" || item === null) {
+        return false;
+      }
+      const row = item as Record<string, unknown>;
+      return (
+        typeof row.key === "string" &&
+        typeof row.source === "string" &&
+        typeof row.task_name === "string" &&
+        typeof row.label === "string" &&
+        typeof row.kind === "string" &&
+        typeof row.rerun_enabled === "boolean" &&
+        (row.last_run === null || isTaskLastRun(row.last_run)) &&
+        typeof row.fail_streak === "number" &&
+        typeof row.alert === "boolean" &&
+        (row.last_success_at === null || typeof row.last_success_at === "string") &&
+        (row.coverage_start === null || typeof row.coverage_start === "string") &&
+        (row.coverage_end === null || typeof row.coverage_end === "string")
+      );
+    }) &&
+    Array.isArray(body.recent_runs) &&
+    body.recent_runs.every(
+      (run) =>
+        isTaskLastRun(run) &&
+        ((run as unknown as Record<string, unknown>).source === null ||
+          typeof (run as unknown as Record<string, unknown>).source === "string"),
+    ) &&
+    typeof body.generated_at === "string"
+  );
+}
+
+function isUpdateLogItem(value: unknown): value is AdminUpdateLogItem {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const row = value as Record<string, unknown>;
+  const sourceAdded = row.source_added;
+  return (
+    typeof row.id === "number" &&
+    typeof row.log_date === "string" &&
+    (row.data_cutoff === null || typeof row.data_cutoff === "string") &&
+    typeof sourceAdded === "object" &&
+    sourceAdded !== null &&
+    Object.values(sourceAdded as Record<string, unknown>).every(
+      (count) => typeof count === "number",
+    ) &&
+    typeof row.new_clusters === "number" &&
+    typeof row.published_clusters === "number" &&
+    typeof row.generated_at === "string"
+  );
+}
+
+function isAdminLogsResponse(value: unknown): value is AdminLogsResponse {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const body = value as Record<string, unknown>;
+  return (
+    Array.isArray(body.items) &&
+    body.items.every(isUpdateLogItem) &&
+    typeof body.total === "number"
+  );
+}
+
+/** 拉取后台任务监控总览（服务端首屏用）。 */
+export async function fetchAdminTasks(
+  cookieHeader: string,
+): Promise<AdminTasksFetchResult> {
+  const result = await fetchAdminJson(cookieHeader, "/api/admin/tasks");
+  if (result.kind !== "ok") {
+    return result;
+  }
+  if (!isAdminTasksResponse(result.data)) {
+    return { kind: "error" };
+  }
+  return { kind: "ok", data: result.data };
+}
+
+/** 拉取后台更新日志列表（服务端首屏用）。 */
+export async function fetchAdminLogs(
+  cookieHeader: string,
+): Promise<AdminLogsFetchResult> {
+  const result = await fetchAdminJson(cookieHeader, "/api/admin/logs");
+  if (result.kind !== "ok") {
+    return result;
+  }
+  if (!isAdminLogsResponse(result.data)) {
+    return { kind: "error" };
+  }
+  return { kind: "ok", data: result.data };
+}

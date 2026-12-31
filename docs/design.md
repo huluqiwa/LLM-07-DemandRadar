@@ -235,7 +235,7 @@ CLI：
 | --- | --- | --- |
 | `category` | 品类（13 类） | `code` 唯一 |
 | `product` | 被采产品（47 款，13 个品类） | `itunes_track_id` 唯一 |
-| `raw_review` | 原始评论落库（只追加） | `(product_id, source_ref)` 唯一 |
+| `raw_review` | 原始评论落库（只追加） | `(product_id, source_ref)` 唯一；`env ∈ live/backfill`（DR-045） |
 | `evidence` | 清洗后的可引用证据 | `dedup_hash` 唯一 |
 | `suggest_term` | 搜索联想词原始记录 | `(source, term, seed, fetched_date)` 唯一 |
 | `theme` | 抱怨主题（树形） | `code` 唯一 |
@@ -246,7 +246,7 @@ CLI：
 | `cluster_version` | 已发布簇的历史快照 | `(cluster_id, version)` 唯一 |
 | `snapshot` | 每日指标快照 | `(scope, scope_id, snapshot_date)` 唯一 |
 | `task_state` | 采集源游标与最后成功时间 | `source` 唯一 |
-| `task_run` | 每次任务执行记录 | — |
+| `task_run` | 每次任务执行记录 | `status ∈ running/success/partial/degraded/failed`；`env ∈ live/backfill`；backfill 必须有 `target_date`；部分唯一索引防同源同日期 running 重复（DR-045） |
 | `app_user` | 用户（运营 / 普通） | `email` 唯一 |
 | `user_session` | 刷新令牌落库（A1 撤销能力） | `token_hash` 唯一 |
 | `favorite` | 收藏需求卡 | `(user_id, cluster_id)` 唯一 |
@@ -254,6 +254,8 @@ CLI：
 | `search_log` | 搜索日志（90 天后匿名化） | — |
 | `watch` | 监控订阅（一期仅建表，不写业务） | `(user_id, target_type, target_id)` 唯一 |
 | `export_log` | 导出记录（一期仅建表） | — |
+| `daily_update_log` | 每日更新日志（DR-045） | `log_date` 唯一；`source_added JSONB`；计数非负 |
+| `notification_channel` | 告警通知渠道配置预留表（D12/DR-045 仅建空表） | `channel_type/name/config/is_active` |
 
 ### 3.2 核心表 DDL
 
@@ -337,12 +339,12 @@ CREATE INDEX idx_cluster_status ON cluster (status, gap_score DESC NULLS LAST);
 CREATE INDEX idx_cluster_title_trgm ON cluster USING gin (title gin_trgm_ops);
 ```
 
-🟡 **其余表的权威 DDL 以 `backend/migrations/versions/0001_initial_schema.py`、`0003_intent_term.py` 与 `backend/app/models/` 为准**（DR-011 / DR-034 落盘）。要点：
+🟡 **其余表的权威 DDL 以 `backend/migrations/versions/0001_initial_schema.py`、`0003_intent_term.py`、`0004_tasks_monitor_update_log.py` 与 `backend/app/models/` 为准**（DR-011 / DR-034 / DR-045 落盘）。要点：
 
 | 表 | 关键字段 / 约束 |
 | --- | --- |
 | `category` | `code` 唯一；`is_active`、`sort_order` |
-| `raw_review` | `payload JSONB`（只追加）；`(product_id, source_ref)` 唯一 |
+| `raw_review` | `payload JSONB`（只追加）；`(product_id, source_ref)` 唯一；`env` 默认 live，`live/backfill` check（DR-045） |
 | `suggest_term` | `(source, term, seed, fetched_date)` 唯一 |
 | `theme` | 树形 `parent_id`；`keywords` / `regex_patterns` / `priority` 存库 |
 | `intent_term` | `id`、`term`、`term_type`、`category_id`（FK `category.id`）、`weight NUMERIC(4,2)`、`is_active`、`created_at/updated_at`；索引 `(term_type, is_active)`；初始 60 评价词 + 29 品类别名由 seed + CLI 幂等写入，运行期只读库 |
@@ -350,7 +352,9 @@ CREATE INDEX idx_cluster_title_trgm ON cluster USING gin (title gin_trgm_ops);
 | `cluster_version` | `(cluster_id, version)` 唯一；`snapshot JSONB` |
 | `snapshot` | `(scope, scope_id, snapshot_date)` 唯一，**`NULLS NOT DISTINCT`**（PG15+），保证 `scope='global'` 也能去重 |
 | `task_state` | `source` 唯一；`cursor JSONB`；`coverage_start/end`；`fail_streak` |
-| `task_run` | `status ∈ running/success/partial/degraded/failed`；`failed_pages INTEGER[]`；`added_count` |
+| `task_run` | `status ∈ running/success/partial/degraded/failed`；`failed_pages INTEGER[]`；`added_count`；`env`、`target_date`、`ck_task_run_target_date`（DR-045） |
+| `daily_update_log` | `log_date` 唯一；`data_cutoff`；`source_added JSONB`；`new_clusters/published_clusters ≥ 0`；`generated_at`（DR-045） |
+| `notification_channel` | D12 预留空表：`channel_type`、`name`、`config JSONB`、`is_active`（DR-045） |
 | `app_user` | `email` 唯一；`role ∈ user/admin`；`failed_login_count`、`locked_until` |
 | `user_session` | `token_hash` 唯一；`expires_at`；`revoked_at`（A1 撤销能力） |
 | `favorite` | `(user_id, cluster_id)` 唯一（兼作幂等约束） |
@@ -359,7 +363,7 @@ CREATE INDEX idx_cluster_title_trgm ON cluster USING gin (title gin_trgm_ops);
 | `watch` | `(user_id, target_type, target_id)` 唯一（`NULLS NOT DISTINCT`）；一期仅建表 |
 | `export_log` | 一期仅建表 |
 
-🟡 **特殊索引的手工管理约定（DR-011）**：hnsw（`idx_evidence_emb`）、gin trgm（`idx_evidence_body_trgm`、`idx_cluster_title_trgm`）以及带 `DESC` 表达式的 4 个索引，由迁移里的原生 SQL 创建，`migrations/env.py` 的 `include_object` 把它们排除在 autogenerate 比对之外；它们的存在性由 `backend/tests/test_migration.py` 的 `pg_indexes` 断言兜底。`alembic check` 负责其余表/列/普通索引无漂移。
+🟡 **特殊索引的手工管理约定（DR-011）**：hnsw（`idx_evidence_emb`）、gin trgm（`idx_evidence_body_trgm`、`idx_cluster_title_trgm`）、带 `DESC` 表达式的索引（含 DR-045 `idx_task_run_monitor`）与部分唯一索引（DR-045 `uq_task_run_backfill_running`），由迁移里的原生 SQL 创建，`migrations/env.py` 的 `include_object` 把它们排除在 autogenerate 比对之外；它们的存在性由 `backend/tests/test_migration.py` 的 `pg_indexes` 断言兜底。`alembic check` 负责其余表/列/普通索引无漂移。
 
 🔴 **采集目录的真相在库，不在文件**：`category` 与 `product` 表是唯一运行时数据源；`config/products.seed.yaml` 只是首次初始化（`uv run python -m app.cli products seed`）与灾后重建用的种子，运行期任何代码路径都不得回读该文件。增删与停用走 DR-047 后台或 CLI，二者共用同一个 service；每次变更写审计。这一条同时是 §10 配置分层与 §5.4 配置化的落点——"今天要采哪 47 款"属于业务数据，不属于代码。
 
@@ -541,7 +545,7 @@ gap_score   = round(100 * gap_raw, 2)
 
 ### 5.3 后台接口（`role='admin'`，内网）
 
-`/api/admin/clusters/{id}/publish`、`/api/admin/clusters/{id}/merge`、`/api/admin/clusters/{id}/split`、`/api/admin/clusters/{id}/draft`、`/api/admin/tasks`、`/api/admin/tasks/{source}/rerun?date=`、`/api/admin/logs`、`/api/admin/feedback`（DR-042 只读 pending 列表，默认 20/最大 100）、DR-043：`GET /api/admin/clusters`、`GET /api/admin/clusters/{id}`、`PATCH /api/admin/clusters/{id}`、`POST /api/admin/clusters/{id}/publish|unpublish|archive|merge|split`（状态机/门禁/行锁/审计，详见 §8 DR-043 细节）；DR-044：`GET/POST /api/admin/themes`、`PATCH /api/admin/themes/{id}`、`POST /api/admin/themes/dryrun`、`GET /api/admin/themes/export`、`GET/POST /api/admin/intent-terms`、`PATCH /api/admin/intent-terms/{id}`、`POST /api/admin/intent-terms/dryrun`、`GET /api/admin/intent-terms/export`（校验/试跑只读/审计/参考缓存刷新，详见 §8 DR-044 细节）。
+`/api/admin/clusters/{id}/publish`、`/api/admin/clusters/{id}/merge`、`/api/admin/clusters/{id}/split`、`/api/admin/clusters/{id}/draft`、`/api/admin/tasks`、`/api/admin/tasks/{source}/rerun`（JSON `{date:"YYYY-MM-DD"}`）、`/api/admin/logs`、`/api/admin/feedback`（DR-042 只读 pending 列表，默认 20/最大 100）、DR-043：`GET /api/admin/clusters`、`GET /api/admin/clusters/{id}`、`PATCH /api/admin/clusters/{id}`、`POST /api/admin/clusters/{id}/publish|unpublish|archive|merge|split`（状态机/门禁/行锁/审计，详见 §8 DR-043 细节）；DR-044：`GET/POST /api/admin/themes`、`PATCH /api/admin/themes/{id}`、`POST /api/admin/themes/dryrun`、`GET /api/admin/themes/export`、`GET/POST /api/admin/intent-terms`、`PATCH /api/admin/intent-terms/{id}`、`POST /api/admin/intent-terms/dryrun`、`GET /api/admin/intent-terms/export`（校验/试跑只读/审计/参考缓存刷新，详见 §8 DR-044 细节）；DR-045：`GET /api/admin/tasks`、`POST /api/admin/tasks/{source}/rerun`、`GET /api/admin/logs`、`POST /api/admin/logs/generate`（详见 §8 DR-045 细节）。
 
 🔴 发布门禁在服务端判定：`evidence_count ≥ 5 且 product_count ≥ 3`，不满足返回 422 并说明缺哪一项；前端置灰只是提示，不能作为唯一拦截。
 
@@ -555,7 +559,7 @@ gap_score   = round(100 * gap_raw, 2)
 | `/product/[id]` | 竞品档案页（八块固定顺序 + 同页主题/星级分页下钻） | DR-032 已实现：`force-dynamic` SSR + 后端 Redis 300s 缓存 + 前端页面级 HTML 缓存 300s（Hotfix C，按查询参数区分缓存键）；非法/不存在 ID 返回 404；接口异常显示降级视图；DR-034 扩展：`?from=search` 时在 `profile-header` 前显示 `search-theme-change-banner`（最近 7 天新增主题变化），直接访问不显示 |
 | `/cluster/[id]` | 需求卡页（顶部四块 + 反证 + 证据链 + 可切入角度 + 同赛道参照 + 页脚版本） | DR-033 已实现：`force-dynamic` SSR + 后端 Redis 300s 缓存 + 前端页面级 HTML 缓存 300s（Hotfix C，元数据读取另有进程内 TTL 缓存）；同页 `?rating=1-5&page=n` 筛选/分页；非法/草稿/不存在 ID 返回 404；接口异常显示降级视图 |
 | `/search?q=` | 搜索结果页（三分支同页不同块） | ✅ DR-034 已实现：`force-dynamic` SSR，保留正常水合（关注按钮/纠错表单可交互）；接口结果在 worker 内缓存 30s（`SEARCH_RESULT_CACHE_TTL_MS`，只缓存成功结果，Hotfix C）；空 `q` 显示 `search-empty`、`>100` 字前端不发请求显示 `search-too-long`（后端也 422）；product 服务端 307 到 `/product/{id}?from=search`；verify 首屏 `search-conclusion` → 3 条 `search-evidence-item`（外链 `target="_blank" rel="noopener noreferrer"`）→ `search-landscape` → 簇卡片；explore 显示 `search-track-judgment` + Top3；兜底显示 `search-conclusion-fallback` + `closest-clusters` + `watch-cta`（点击提示登录后开放）+ `search-correction` 表单（Next 同源代理 `/api/search/corrections`）；降级态不显示裸报错；页面不出现“今天/今日/无法理解”；`/search` 空白页已替换 TD-048 |
-| `/admin/*` | 运营后台 | SSR + 客户端交互，强制登录；DR-043 `/admin/clusters` 列表与 `/admin/clusters/[id]` 审核工作台；DR-044 `/admin/themes` 词表配置双 Tab（主题/意图词编辑、试跑、保存、导出），均不缓存带管理员身份的页面 |
+| `/admin/*` | 运营后台 | SSR + 客户端交互，强制登录；DR-043 `/admin/clusters` 列表与 `/admin/clusters/[id]` 审核工作台；DR-044 `/admin/themes` 词表配置双 Tab（主题/意图词编辑、试跑、保存、导出）；DR-045 `/admin/tasks` 任务监控 + 手动补跑 + 更新日志（立即生成），均不缓存带管理员身份的页面 |
 
 🔴 首屏必须出现结论，折叠区只放扩展结果。竞品档案页八块顺序固定：头信息 → 一句话状态 → 主题堆叠条 → 原声 3 条 → 替代品流向 → 功能缺口 → 横向对照 → 覆盖区间声明。
 
@@ -631,6 +635,14 @@ gap_score   = round(100 * gap_raw, 2)
 - **后台页面/代理**：`/admin/themes` 服务端读 Cookie + 内部 API 取首屏数据，`VocabAdminWorkbench` 双 Tab 编辑/试跑/保存/导出；`/admin` 增加入口；`/api/admin/[...path]` 白名单 `clusters|themes|intent-terms`，代理请求体上限默认提高至 1 MiB（`ADMIN_MAX_BODY_BYTES`，容纳词表全量草稿试跑）；`config/vocab_admin.yaml` 配置试跑条数/字段上限/权重区间，启动 `_bootstrap()` 校验；无新迁移。
 - **配置**：新增 `config/vocab_admin.yaml`（`dryrun_evidence_limit=1000`、`dryrun_query_limit=1000`、`dryrun_sample_limit=20`、`dryrun_timeout_seconds=2.5`、`dryrun_theme_total_keywords_max=1500`、`dryrun_theme_total_regex_max=100`、`dryrun_intent_terms_max=500`、`theme_code_pattern="^[a-z][a-z0-9_]{1,40}$"`、`theme_keywords_max=200`、`theme_keyword_max_chars=50`、`theme_regex_max=20`、`theme_regex_max_chars=200`、`theme_name_max_chars=40`、`theme_parent_max_depth=5`、`theme_priority_min/max=0/1000`、`intent_term_max_chars=30`、`intent_weight_min/max=0.01/1.00`）。
 
+🟢 **DR-045 落地细节（任务监控 / 手动补跑 / 更新日志）**：
+- **任务监控**：`config/tasks.yaml` 配置 `monitor_tasks`（`key/source/task_name/label/kind/rerun_enabled`）与阈值 `alert_fail_streak=3`/`recent_runs_limit=20`/`update_log_history_limit=30`/`update_log_max_limit=100`/`backfill_stale_minutes=60`；`services/task_monitor.py::list_task_monitor` 实时聚合 `task_run`（最近一次按 `started_at DESC, id DESC`、耗时 = finished-started、新增/状态/失败原因截断 500 字）+ `task_state`（覆盖区间/最后成功时间）；连续失败按 live `task_run` 序列计算（failed/degraded 计失败、partial 中性、success 清零、running 忽略），达到阈值 `alert=true` 并调用 `services/notifications.py::dispatch_task_alert` 写 warning 日志（同一任务项同一最近失败运行（failed/degraded）id 进程内去重，`last_run_id` 为该失败运行 id；**告警在查询任务监控/看板时评估，不是任务落库同步钩子**；D12：只预留 `notification_channel` 空表与接口，不发外部请求）。
+- **手动补跑（backfill）**：迁移 0004 给 `raw_review`/`task_run` 加 `env`（live/backfill）、`task_run` 加 `target_date`；`POST /api/admin/tasks/{source}/rerun` 仅支持 `appstore_review`，日期严格 `YYYY-MM-DD` 且 ≤ 业务时区今天；`services/backfill.py::start_backfill` 先落 `task_run(env=backfill,target_date,status=running)`（部分唯一索引 `uq_task_run_backfill_running` 防同源同日期并发，重复 409），再 `asyncio.create_task` 后台执行 `run_backfill_job`：逐产品拉 RSS，只保留目标业务日条目，遇到更旧页停止，写 `raw_review(env=backfill)`；随后 `normalize_backfill_raw_ids` 只归一化本批 raw 为 `evidence(env=backfill)`；不改 live `task_state` 游标/失败计数，但会把产品覆盖区间变化同步到 `task_state.coverage_start/end`；超时 running 由 `recover_stale_backfill_runs` 标 failed（TD-087）；补跑失败（含归一化异常）强制标 task_run failed 且不计入 live fail_streak。
+- **更新日志**：`daily_update_log`（`log_date` 唯一）由 `services/update_log.py::write_daily_update_log` 按业务时区当日边界确定性 SQL 生成：`data_cutoff=max(evidence.review_date)`；`source_added` 只统计 `env='live'` 且 `ingested_at` 当日的 evidence 按 source 分组（排除 backfill），已配置采集源补 0；`new_clusters` 当日 `cluster.created_at` 数；`published_clusters` 当日 `cluster_version.published_at` 的不同 `cluster_id` 数；upsert 幂等；提交后 `invalidate_public_caches(reason="update_log")`；后台 `POST /api/admin/logs/generate` 与 CLI `logs generate` 都写审计 `update_log_generated`（CLI role=cli、path=cli:logs generate、user_id=null）并复用同一 service，DR-046 step 8 后续接入自动调用。
+- **公开与页脚**：`GET /api/update-log/latest` 返回最新 `daily_update_log`（`{item|null}`，无用户/评论数据）；前端 `lib/api.ts::getLatestUpdateLogCached`（30s SSR 缓存，随公共失效清空）供首页/档案页/需求卡/搜索页页脚显示 `数据截止 + 各源新增 + 新建簇 + 发布簇`，与后台 `/admin/tasks` 更新日志表读同一行；无日志时页脚不编造数字；有日志时页脚“数据截止”取日志行的 `data_cutoff`（与后台日志一致；若新证据入库但尚未重新生成日志，页脚可能落后于页面正文的实时截止日，属每日日志口径的已知取舍，DR-046 每日生成后保持一致）。
+- **后台页面/代理**：`/admin/tasks` 服务端鉴权 + `AdminTasksWorkbench`（任务监控表、补跑表单、更新日志表/立即生成、最近运行）；`/admin` 入口；`/api/admin/[...path]` 白名单扩展 `tasks|logs`；审计 `task_rerun_requested`/`update_log_generated`；无新公开页面。
+- **配置**：新增 `config/tasks.yaml` + `tasks_config.py`（`_bootstrap` 加载校验，重复 key/非 appstore rerun/区间错误不启动）。
+
 🟡 搜索纠错（`POST /api/search/corrections`）是权限矩阵唯一的游客写例外（DR-034 K6）：仅允许提交“搜索词→产品”纠错，字段白名单 + 产品存在性 + 幂等键 + 两级计数闸限流（全站总闸始终生效，按客户端闸默认关闭；Hotfix A / D17-P1），写入 `feedback` 候选池待运营；不返回任何用户数据，不改变收藏/反馈（普通）需登录的规则。
 
 ---
@@ -655,6 +667,8 @@ gap_score   = round(100 * gap_raw, 2)
 
 🔴 回填（A6）：`env='backfill'`，**按每款产品 RSS 的实际覆盖区间**执行，不写死 30 天；回填数据不计入"本次新增"，前台统计照常计入（它是真实历史评论）。回填与 live 在 `evidence.env` 上可区分，报表可分离查看。
 
+🟢 **DR-045 已落地的任务编排能力**：任务监控实时聚合 `task_run/task_state`；手动补跑仅 `appstore_review`（异步后台 + `task_run.env=backfill/target_date`，按目标业务日过滤 RSS，`raw_review/evidence.env=backfill`，只归一化本批）；更新日志 `write_daily_update_log` 提供后台/CLI 生成与公开最新读取，每日 03:00 八步编排与 step 8 自动调用仍由 **DR-046** 接入（scheduler/worker 目前仍为空壳）。
+
 ---
 
 ## 10. 配置分层
@@ -662,7 +676,7 @@ gap_score   = round(100 * gap_raw, 2)
 | 层 | 位置 | 内容 | 改后生效 |
 | --- | --- | --- | --- |
 | 密钥与连接 | `.env` | `LLM_*`、`BGE_M3_ENDPOINT`、`DATABASE_URL`、`REDIS_URL`、`JWT_SECRET`、`ADMIN_INIT_*`、`COOKIE_SECURE`、`HOME_HTML_CACHE_TTL_MS`（默认 300000）、`FRONTEND_WORKERS`（默认 4，范围 1–16）、`CORRECTION_MAX_BODY_BYTES`（纠错代理请求体上限，默认 2048，经 `docker-compose.yml` 透传给前端；Hotfix A）；Hotfix C：`API_WORKERS`（uvicorn 进程数，默认 8）、`POSTGRES_MAX_CONNECTIONS`（默认 200，compose 传给 postgres 启动参数）、`DB_POOL_SIZE` / `DB_MAX_OVERFLOW` / `DB_POOL_TIMEOUT_SECONDS`（默认 8 / 8 / 5，每 API 进程连接池）、`PROFILE_HTML_CACHE_TTL_MS` / `CLUSTER_HTML_CACHE_TTL_MS`（默认 300000，0 关闭）、`CLUSTER_META_CACHE_TTL_MS`（簇详情元数据缓存，默认 30000，0 关闭）、`SEARCH_RESULT_CACHE_TTL_MS`（默认 30000，0 关闭）、`PAGE_HTML_CACHE_MAX_ENTRIES`（默认 64）、`PAGE_HTML_CACHE_DEGRADED_TTL_MS`（默认 5000）、`SSR_DATA_CACHE_MAX_ENTRIES`（默认 256）、`API_FETCH_TIMEOUT_MS`（前端调 API 超时，默认 3000）、`AUTH_MAX_BODY_BYTES`（鉴权代理请求体上限，默认 4096，DR-041） | 重启 |
-| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；`config/api.yaml`（DR-031：`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`；DR-032：`profile_cache_ttl_seconds`、`profile_cache_prefix`、`profile_evidence_page_size`、`profile_evidence_max_page_size`、`profile_top_evidence_count`、`profile_feature_gap_count`、`profile_substitute_count`；DR-033：`cluster_cache_ttl_seconds`、`cluster_cache_prefix`、`cluster_evidence_page_size`、`cluster_evidence_max_page_size`、`cluster_reference_count`、`cluster_angle_config_file`）；`config/cluster_angles.yaml`（主题级方向提示，含 `default`）；DR-034：`config/search.yaml`（输入长度、意图阈值与权重/并列优先级、窗口天数、pg_trgm/向量/簇条数、7 天变化、纠错限流、参考表缓存 `reference_cache_ttl_seconds`、搜索日志后台批量落库 `search_log_flush_batch` / `search_log_flush_interval_seconds` / `search_log_max_buffer` / `search_log_flush_max_batches_per_tick`），`config/intent_terms.seed.yaml`（意图词初始种子，仅 `search seed-terms` 读取）；DR-041：`config/auth.yaml`（`max_failed_logins=5`、`lock_minutes=15`、`bcrypt_cost=12`、`password_min_length=8`、`password_max_bytes=72`、Cookie 名与路径、`audit_log_path`、`account_deletion_log_path`）；DR-042：`config/feedback.yaml`（反馈内容长度、幂等键长度、后台反馈列表默认/最大条数）；DR-043：`config/cluster.yaml` 后台审核列表/字段上限；`config/api.yaml` `cache_invalidate_channel`；`.env` `REDIS_URL`/`CACHE_INVALIDATE_CHANNEL` 透传 frontend；DR-044：`config/vocab_admin.yaml`（试跑抽样 1000/样例 20/超时 2.5s、草稿规则总量上限、主题 code 正则、主题/意图词字段与权重上限） | 重启 |
+| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；`config/api.yaml`（DR-031：`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`；DR-032：`profile_cache_ttl_seconds`、`profile_cache_prefix`、`profile_evidence_page_size`、`profile_evidence_max_page_size`、`profile_top_evidence_count`、`profile_feature_gap_count`、`profile_substitute_count`；DR-033：`cluster_cache_ttl_seconds`、`cluster_cache_prefix`、`cluster_evidence_page_size`、`cluster_evidence_max_page_size`、`cluster_reference_count`、`cluster_angle_config_file`）；`config/cluster_angles.yaml`（主题级方向提示，含 `default`）；DR-034：`config/search.yaml`（输入长度、意图阈值与权重/并列优先级、窗口天数、pg_trgm/向量/簇条数、7 天变化、纠错限流、参考表缓存 `reference_cache_ttl_seconds`、搜索日志后台批量落库 `search_log_flush_batch` / `search_log_flush_interval_seconds` / `search_log_max_buffer` / `search_log_flush_max_batches_per_tick`），`config/intent_terms.seed.yaml`（意图词初始种子，仅 `search seed-terms` 读取）；DR-041：`config/auth.yaml`（`max_failed_logins=5`、`lock_minutes=15`、`bcrypt_cost=12`、`password_min_length=8`、`password_max_bytes=72`、Cookie 名与路径、`audit_log_path`、`account_deletion_log_path`）；DR-042：`config/feedback.yaml`（反馈内容长度、幂等键长度、后台反馈列表默认/最大条数）；DR-043：`config/cluster.yaml` 后台审核列表/字段上限；`config/api.yaml` `cache_invalidate_channel`；`.env` `REDIS_URL`/`CACHE_INVALIDATE_CHANNEL` 透传 frontend；DR-044：`config/vocab_admin.yaml`（试跑抽样 1000/样例 20/超时 2.5s、草稿规则总量上限、主题 code 正则、主题/意图词字段与权重上限）；DR-045：`config/tasks.yaml`（受监控任务项、连续失败阈值 3、最近运行/日志条数上限、补跑 stale 分钟数） | 重启 |
 | 动态业务配置 | 数据库配置表 | 主题词表、意图词表（`intent_term`）、榜单阈值、**采集目录（品类与产品清单）** | 后台保存或 CLI 即生效 |
 | 提示词 | `prompts/*.md` | 摘要、簇定义、`conclusion.md`（DR-034 结论/格局/赛道/7 天变化模板；Hotfix A 后 12 分段） | 启动加载；下次调用/重启生效 |
 

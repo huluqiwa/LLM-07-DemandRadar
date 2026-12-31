@@ -38,6 +38,9 @@ MANUAL_INDEXES = frozenset(
         "idx_evidence_emb",
         "idx_cluster_status",
         "idx_cluster_title_trgm",
+        "idx_task_run_monitor",
+        "uq_task_run_backfill_running",
+        "idx_daily_update_log_date",
     }
 )
 

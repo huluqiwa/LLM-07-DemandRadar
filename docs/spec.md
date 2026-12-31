@@ -300,6 +300,16 @@
 
 **依赖**：DR-012、DR-045 依赖 DR-043。**风险**：低。
 
+**实现结果（2027-01-01，K1–K6 已按推荐确认；实现分支 `feature/DR-045-task-monitor`）**：
+- 迁移 `0004_tasks_monitor_update_log.py`（head）：`raw_review.env`、`task_run.env`/`target_date`（含 check 约束与部分唯一索引 `uq_task_run_backfill_running`）、监控索引 `idx_task_run_monitor`、`daily_update_log`、`notification_channel` 空表（D12 预留）。
+- 任务监控：`config/tasks.yaml`（8 个受监控任务项、`alert_fail_streak=3`、最近运行/日志上限、`backfill_stale_minutes=60`）+ `tasks_config.py` 启动校验；`services/task_monitor.py` 实时聚合 `task_run/task_state`（最近执行/耗时/新增/状态/失败原因截断 500 字、覆盖区间），live 运行连续 failed/degraded 3 次（partial 中性、success 清零）触发 `alert=true` + warning 日志 `task_source_alert`（`services/notifications.py::dispatch_task_alert` 仅日志，D12 通道未实现）；`GET /api/admin/tasks`。
+- 手动补跑：`POST /api/admin/tasks/{source}/rerun` 仅 `appstore_review`，日期严格 `YYYY-MM-DD` 且 ≤ 业务时区今天；异步 202（先落 running `task_run(env=backfill,target_date)`，`asyncio.create_task` 后台执行，重复 running 409 `backfill_in_progress`，stale 自动标 failed）；`collect_appstore_reviews` 支持 backfill 目标业务日过滤/更旧页停止，写 `raw_review(env=backfill)`；`normalize_backfill_raw_ids` 只归一化本批 raw 为 `evidence(env=backfill)`；不改 live `task_state` 游标/失败计数，不计入更新日志新增；审计 `task_rerun_requested`。
+- 更新日志：`services/update_log.py::write_daily_update_log` 按业务时区当日边界确定性 SQL 统计 `data_cutoff=max(evidence.review_date)`、`source_added`（仅 `env='live'` 且 `ingested_at` 当日，排除 backfill；已配置采集源补 0）、`new_clusters`（当日 `cluster.created_at`）、`published_clusters`（当日不同 `cluster_id` 发布数），`log_date` 唯一 upsert；`POST /api/admin/logs/generate` + CLI `logs generate` 写审计 `update_log_generated` 并调用 `invalidate_public_caches(reason="update_log")`；`GET /api/admin/logs` 后台列表；公开 `GET /api/update-log/latest` 返回 `{item|null}`。
+- 前台与后台页面：`/admin/tasks`（任务监控表/补跑表单/更新日志表+立即生成/最近运行；`/admin` 入口；代理白名单扩展 `tasks|logs`）；首页/档案页/需求卡/搜索页页脚通过 `getLatestUpdateLogCached` 显示同一 `daily_update_log` 行的 `数据截止 + 各源新增 + 新建簇 + 发布簇`（无日志时只显示原数据截止，不编造数字）。
+- 验证：后端全量 **476 passed**（新增 17 项：`test_tasks_units.py` 5 + `test_tasks_monitor.py` 10 + 迁移对象 2），关键包分支覆盖率 **90%**（CI 门槛 85%）；ruff/format/mypy 与静态词表/意图种子词扫描通过；前端 lint/typecheck/`test:unit` **24 项**/build 通过；Playwright E2E **51 passed**（新增 `admin-tasks.spec.ts` 2 项：监控/补跑拦截/生成日志与首页页脚同源；普通用户 403 并自删账号）；`alembic` 已升级 `0004 head`；真容器 `PUBSUB NUMSUB`=12。
+- 告警口径补充：GWT-2 的告警在查询任务监控/看板（`GET /api/admin/tasks`）时按 live `task_run` 序列评估并写 warning 日志（同一最近失败运行（failed/degraded）id 进程内去重，`last_run_id` 为该失败运行 id），不是任务落库同步钩子；DR-046 每日调度可在任务收尾后调用同一评估；补跑失败/回滚不影响 live fail_streak。
+- 技术债：TD-023 已完成（raw_review/task_run env 透传）；TD-004 更新为 DR-045 已预留通知表/接口；新增 TD-087（进程内补跑不持久，DR-046/层 3 迁队列）、TD-088（百度联想采集器缺失，DR-046 前确认范围）与 TD-089（监控有界 N+1/更新日志聚合无复合索引，数据量评估后优化）；独立审查与 PR 信息待合并后回填。
+
 #### DR-046 每日调度
 
 **验收标准**

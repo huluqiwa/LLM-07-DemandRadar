@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +57,47 @@ class EmbedSummary:
     batches_failed: int = 0
 
 
+async def _normalize_raw_rows(
+    session: AsyncSession,
+    rows: list[Any],
+    *,
+    cfg: EvidenceConfig,
+    tz: str,
+    country: str,
+) -> tuple[int, int, int, int]:
+    """清洗去重一批 raw_review 行，返回 (scanned, created, merged, skipped)。"""
+    scanned = created = merged = skipped = 0
+    for raw, track_id in rows:
+        scanned += 1
+        env = str(getattr(raw, "env", "live") or "live")
+        values = build_evidence_values(
+            product_id=raw.product_id,
+            track_id=int(track_id),
+            source_ref=raw.source_ref,
+            payload=raw.payload,
+            tz_name=tz,
+            country=country,
+            body_max_chars=cfg.body_max_chars,
+            summary_max_chars=cfg.summary_max_chars,
+            env=env,
+        )
+        if values is None:
+            skipped += 1
+            logger.warning(
+                "normalize skipped unusable raw_review: id=%s product_id=%s source_ref=%s",
+                raw.id,
+                raw.product_id,
+                raw.source_ref,
+            )
+            continue
+        _, is_new = await insert_evidence(session, **values)
+        if is_new:
+            created += 1
+        else:
+            merged += 1
+    return scanned, created, merged, skipped
+
+
 async def normalize_pending(
     session: AsyncSession,
     *,
@@ -67,7 +110,7 @@ async def normalize_pending(
 
     待加工集合：`raw_review` 中不存在同 `(product_id, source_ref)` 的 `evidence` 行。
     同一评论被多次抓取（`source_ref` 不同但产品/作者/日期/正文相同）由 `dedup_hash` 唯一约束合并，
-    计入 `merged_duplicates`。
+    计入 `merged_duplicates`。evidence.env 透传 raw_review.env（live/backfill）。
 
     参数:
         session: 异步数据库会话（函数结束时 commit）。
@@ -103,38 +146,14 @@ async def normalize_pending(
     await session.flush()
     run_id = run.id
 
-    scanned = created = merged = skipped = 0
     try:
-        for raw, track_id in rows:
-            scanned += 1
-            values = build_evidence_values(
-                product_id=raw.product_id,
-                track_id=int(track_id),
-                source_ref=raw.source_ref,
-                payload=raw.payload,
-                tz_name=tz,
-                country=country,
-                body_max_chars=cfg.body_max_chars,
-                summary_max_chars=cfg.summary_max_chars,
-            )
-            if values is None:
-                skipped += 1
-                logger.warning(
-                    "normalize skipped unusable raw_review: id=%s product_id=%s source_ref=%s",
-                    raw.id,
-                    raw.product_id,
-                    raw.source_ref,
-                )
-                continue
-            _, is_new = await insert_evidence(session, **values)
-            if is_new:
-                created += 1
-            else:
-                merged += 1
+        scanned, created, merged, skipped = await _normalize_raw_rows(
+            session, rows, cfg=cfg, tz=tz, country=country
+        )
     except Exception as exc:
         run.status = "failed"
         run.finished_at = datetime.now(UTC)
-        run.added_count = created
+        run.added_count = 0
         run.error_message = f"interrupted: {exc!r}"[:2000]
         await session.commit()
         raise
@@ -150,6 +169,42 @@ async def normalize_pending(
 
     return NormalizeSummary(
         task_run_id=run_id,
+        status="success",
+        scanned=scanned,
+        created=created,
+        merged_duplicates=merged,
+        skipped=skipped,
+    )
+
+
+async def normalize_backfill_raw_ids(
+    session: AsyncSession,
+    raw_ids: Sequence[int],
+    *,
+    limits: EvidenceConfig | None = None,
+    tz_name: str | None = None,
+    country: str = "cn",
+) -> NormalizeSummary:
+    """只归一化指定 backfill raw_review 行（不创建 live normalize task_run）。"""
+    if not raw_ids:
+        return NormalizeSummary(
+            task_run_id=0, status="success", scanned=0, created=0, merged_duplicates=0, skipped=0
+        )
+    cfg = limits or get_evidence_config()
+    tz = tz_name or get_settings().tz
+    stmt = (
+        select(RawReview, Product.itunes_track_id)
+        .join(Product, Product.id == RawReview.product_id)
+        .where(RawReview.id.in_(list(raw_ids)), RawReview.env == "backfill")
+        .order_by(RawReview.id)
+    )
+    rows = list((await session.execute(stmt)).all())
+    scanned, created, merged, skipped = await _normalize_raw_rows(
+        session, rows, cfg=cfg, tz=tz, country=country
+    )
+    await session.commit()
+    return NormalizeSummary(
+        task_run_id=0,
         status="success",
         scanned=scanned,
         created=created,

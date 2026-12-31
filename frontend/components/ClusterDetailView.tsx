@@ -3,8 +3,10 @@ import { AngleList } from "@/components/AngleList";
 import { ClusterEvidenceChain } from "@/components/ClusterEvidenceChain";
 import { ReferenceProducts } from "@/components/ReferenceProducts";
 import { SearchForm } from "@/components/SearchForm";
+import { FooterUpdateLog } from "@/components/FooterUpdateLog";
 import type {
   ClusterDetailResponse,
+  UpdateLogItem,
   ClusterEvidenceResponse,
   Trend,
 } from "@/lib/types";
@@ -50,13 +52,21 @@ function PageHeader({ cutoff }: { cutoff: string | null }) {
   );
 }
 
-function PageFooter({ cutoff }: { cutoff: string | null }) {
+function PageFooter({
+  cutoff,
+  updateLog,
+}: {
+  cutoff: string | null;
+  updateLog?: UpdateLogItem | null;
+}) {
+  const displayCutoff = updateLog?.data_cutoff ?? cutoff;
   return (
     <footer className="mt-12 border-t border-slate-200 bg-white">
       <div className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <span>{SOURCE_NOTE}</span>
         <div className="flex flex-wrap items-center gap-3">
-          {cutoff ? <span>数据截止 {cutoff}</span> : null}
+          {displayCutoff ? <span>数据截止 {displayCutoff}</span> : null}
+          <FooterUpdateLog log={updateLog} />
           <span data-feedback-slot />
         </div>
       </div>
@@ -70,11 +80,13 @@ export function ClusterDetailView({
   evidence,
   activeRating,
   activePage,
+  updateLog = null,
 }: {
   dataset: ClusterDetailResponse;
   evidence: ClusterEvidenceResponse | null;
   activeRating: number | null;
   activePage: number;
+  updateLog?: UpdateLogItem | null;
 }) {
   const cluster = dataset.cluster;
   const trendMeta = cluster.trend ? TREND_META[cluster.trend] : null;
@@ -263,13 +275,17 @@ export function ClusterDetailView({
         </div>
       </main>
 
-      <PageFooter cutoff={dataset.data_cutoff} />
+      <PageFooter cutoff={dataset.data_cutoff} updateLog={updateLog} />
     </div>
   );
 }
 
 /** 需求卡接口不可用时的友好降级态（不暴露裸报错）。 */
-export function ClusterDetailDegraded() {
+export function ClusterDetailDegraded({
+  updateLog = null,
+}: {
+  updateLog?: UpdateLogItem | null;
+}) {
   return (
     <div className="flex min-h-screen flex-col">
       <PageHeader cutoff={null} />
@@ -292,7 +308,7 @@ export function ClusterDetailDegraded() {
           </div>
         </section>
       </main>
-      <PageFooter cutoff={null} />
+      <PageFooter cutoff={null} updateLog={updateLog} />
     </div>
   );
 }

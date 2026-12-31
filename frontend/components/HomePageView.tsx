@@ -1,6 +1,7 @@
 import { ClusterCard } from "@/components/ClusterCard";
+import { FooterUpdateLog } from "@/components/FooterUpdateLog";
 import { SearchForm } from "@/components/SearchForm";
-import type { ClusterListResponse } from "@/lib/types";
+import type { ClusterListResponse, UpdateLogItem } from "@/lib/types";
 
 const SOURCE_NOTE = "数据来源：App Store 公开评论与搜索联想词";
 
@@ -42,13 +43,21 @@ function SiteHeader({ cutoff }: { cutoff: string | null }) {
   );
 }
 
-function SiteFooter({ cutoff }: { cutoff: string | null }) {
+function SiteFooter({
+  cutoff,
+  updateLog,
+}: {
+  cutoff: string | null;
+  updateLog?: UpdateLogItem | null;
+}) {
+  const displayCutoff = updateLog?.data_cutoff ?? cutoff;
   return (
     <footer className="mt-12 border-t border-slate-200 bg-white">
       <div className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <span>{SOURCE_NOTE}</span>
         <div className="flex flex-wrap items-center gap-3">
-          {cutoff ? <span>数据截止 {cutoff}</span> : null}
+          {displayCutoff ? <span>数据截止 {displayCutoff}</span> : null}
+          <FooterUpdateLog log={updateLog} />
           <span data-feedback-slot />
         </div>
       </div>
@@ -94,7 +103,13 @@ function DegradedState() {
 }
 
 /** 首页纯展示视图（同步、无数据请求），供首页 HTML 缓存渲染复用。 */
-export function HomePageView({ data }: { data: ClusterListResponse | null }) {
+export function HomePageView({
+  data,
+  updateLog = null,
+}: {
+  data: ClusterListResponse | null;
+  updateLog?: UpdateLogItem | null;
+}) {
   const cutoff = data?.data_cutoff ?? null;
 
   return (
@@ -130,7 +145,7 @@ export function HomePageView({ data }: { data: ClusterListResponse | null }) {
         )}
       </main>
 
-      <SiteFooter cutoff={cutoff} />
+      <SiteFooter cutoff={cutoff} updateLog={updateLog} />
     </div>
   );
 }

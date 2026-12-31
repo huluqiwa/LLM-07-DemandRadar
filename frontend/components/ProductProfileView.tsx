@@ -4,9 +4,11 @@ import { ThemeEvidencePanel } from "@/components/ProductEvidencePanel";
 import { SearchForm } from "@/components/SearchForm";
 import { ThemeStackedBar } from "@/components/ThemeStackedBar";
 import { buildProfileHref } from "@/lib/profile-url";
+import { FooterUpdateLog } from "@/components/FooterUpdateLog";
 import type {
   ComparisonRow,
   ProductProfileResponse,
+  UpdateLogItem,
   SampleReason,
   ThemeEvidenceResponse,
 } from "@/lib/types";
@@ -92,13 +94,21 @@ function PageHeader({ cutoff }: { cutoff: string | null }) {
   );
 }
 
-function PageFooter({ cutoff }: { cutoff: string | null }) {
+function PageFooter({
+  cutoff,
+  updateLog,
+}: {
+  cutoff: string | null;
+  updateLog?: UpdateLogItem | null;
+}) {
+  const displayCutoff = updateLog?.data_cutoff ?? cutoff;
   return (
     <footer className="mt-12 border-t border-slate-200 bg-white">
       <div className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <span>{SOURCE_NOTE}</span>
         <div className="flex flex-wrap items-center gap-3">
-          {cutoff ? <span>数据截止 {cutoff}</span> : null}
+          {displayCutoff ? <span>数据截止 {displayCutoff}</span> : null}
+          <FooterUpdateLog log={updateLog} />
           <span data-feedback-slot />
         </div>
       </div>
@@ -114,6 +124,7 @@ export function ProductProfileView({
   activeRating,
   activePage,
   fromSearch = false,
+  updateLog = null,
 }: {
   profile: ProductProfileResponse;
   evidence: ThemeEvidenceResponse | null;
@@ -121,6 +132,7 @@ export function ProductProfileView({
   activeRating: number | null;
   activePage: number;
   fromSearch?: boolean;
+  updateLog?: UpdateLogItem | null;
 }) {
   const { product } = profile;
   const stopped = !product.collect_enabled || !product.is_active;
@@ -552,13 +564,17 @@ export function ProductProfileView({
         </div>
       </main>
 
-      <PageFooter cutoff={profile.data_cutoff} />
+      <PageFooter cutoff={profile.data_cutoff} updateLog={updateLog} />
     </div>
   );
 }
 
 /** 竞品档案接口不可用时的友好降级态（不暴露裸报错）。 */
-export function ProductProfileDegraded() {
+export function ProductProfileDegraded({
+  updateLog = null,
+}: {
+  updateLog?: UpdateLogItem | null;
+}) {
   return (
     <div className="flex min-h-screen flex-col">
       <PageHeader cutoff={null} />
@@ -581,7 +597,7 @@ export function ProductProfileDegraded() {
           </div>
         </section>
       </main>
-      <PageFooter cutoff={null} />
+      <PageFooter cutoff={null} updateLog={updateLog} />
     </div>
   );
 }

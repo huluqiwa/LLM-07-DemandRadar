@@ -3,7 +3,11 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { SitePortals } from "@/components/SitePortals";
-import { getClusterDetail, getClusterEvidence } from "@/lib/api";
+import {
+  getClusterDetail,
+  getClusterEvidence,
+  getLatestUpdateLogCached,
+} from "@/lib/api";
 import { isValidClusterId, parseClusterQuery } from "@/lib/cluster-url";
 import { isClusterPageDegraded } from "@/lib/degraded";
 import { getCachedPageHtml, pageCacheTtlMs } from "@/lib/page-html-cache";
@@ -69,7 +73,10 @@ export default async function ClusterDetailPage({
     key: cacheKey,
     ttlMs: CLUSTER_HTML_CACHE_TTL_MS,
     render: async () => {
-      const result = await getClusterDetailCached(id);
+      const [result, updateLog] = await Promise.all([
+        getClusterDetailCached(id),
+        getLatestUpdateLogCached(),
+      ]);
       if (result.kind === "not_found") {
         notFound();
       }
@@ -80,7 +87,9 @@ export default async function ClusterDetailPage({
       ]);
       if (result.kind === "error") {
         return {
-          html: renderToStaticMarkup(createElement(views.ClusterDetailDegraded)),
+          html: renderToStaticMarkup(
+            createElement(views.ClusterDetailDegraded, { updateLog }),
+          ),
           degraded: true,
         };
       }
@@ -94,6 +103,7 @@ export default async function ClusterDetailPage({
           evidence,
           activeRating: query.rating,
           activePage: query.page,
+          updateLog,
         }),
       );
       // 证据接口失败时视图渲染“暂时加载失败”降级块，整页同样按降级页只缓存 5 秒

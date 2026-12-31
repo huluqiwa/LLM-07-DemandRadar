@@ -1,6 +1,8 @@
 import Link from "next/link";
+import type { UpdateLogItem } from "@/lib/types";
 import type { ReactNode } from "react";
 
+import { FooterUpdateLog } from "@/components/FooterUpdateLog";
 import { SearchForm } from "@/components/SearchForm";
 import { SitePortals } from "@/components/SitePortals";
 
@@ -35,13 +37,21 @@ function PageHeader({ cutoff, query }: { cutoff: string | null; query: string })
   );
 }
 
-function PageFooter({ cutoff }: { cutoff: string | null }) {
+function PageFooter({
+  cutoff,
+  updateLog,
+}: {
+  cutoff: string | null;
+  updateLog?: UpdateLogItem | null;
+}) {
+  const displayCutoff = updateLog?.data_cutoff ?? cutoff;
   return (
     <footer className="mt-12 border-t border-slate-200 bg-white">
       <div className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <span>{SOURCE_NOTE}</span>
         <div className="flex flex-wrap items-center gap-3">
-          {cutoff ? <span>数据截止 {cutoff}</span> : null}
+          {displayCutoff ? <span>数据截止 {displayCutoff}</span> : null}
+          <FooterUpdateLog log={updateLog} />
           <span data-feedback-slot />
         </div>
       </div>
@@ -53,10 +63,12 @@ function PageFooter({ cutoff }: { cutoff: string | null }) {
 export function SearchPageShell({
   query,
   cutoff,
+  updateLog = null,
   children,
 }: {
   query: string;
   cutoff: string | null;
+  updateLog?: UpdateLogItem | null;
   children: ReactNode;
 }) {
   return (
@@ -65,7 +77,7 @@ export function SearchPageShell({
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         {children}
       </main>
-      <PageFooter cutoff={cutoff} />
+      <PageFooter cutoff={cutoff} updateLog={updateLog} />
       <SitePortals />
     </div>
   );

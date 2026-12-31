@@ -28,11 +28,13 @@ EXPECTED_TABLES = {
     "cluster",
     "cluster_evidence",
     "cluster_version",
+    "daily_update_log",
     "evidence",
     "export_log",
     "favorite",
     "feedback",
     "intent_term",
+    "notification_channel",
     "product",
     "raw_review",
     "search_log",
@@ -62,8 +64,112 @@ def _tables() -> set[str]:
 
 
 def test_upgrade_head_on_empty_db(migrated_db: str) -> None:
-    """GWT-1：空库 upgrade head 一次成功，19 张业务表 + alembic_version 齐备。"""
+    """GWT-1：空库 upgrade head 一次成功，23 张业务表 + alembic_version 齐备。"""
     assert _tables() == EXPECTED_TABLES
+
+
+def test_dr045_task_monitor_objects(migrated_db: str) -> None:
+    """迁移 0004：env/target_date 列、监控索引、部分唯一索引与两张新表齐备。"""
+    raw_cols = asyncio.run(
+        _fetch(
+            "SELECT column_name FROM information_schema.columns " "WHERE table_name = 'raw_review'"
+        )
+    )
+    assert "env" in {row["column_name"] for row in raw_cols}
+    run_cols = asyncio.run(
+        _fetch(
+            "SELECT column_name FROM information_schema.columns " "WHERE table_name = 'task_run'"
+        )
+    )
+    assert {"env", "target_date"} <= {row["column_name"] for row in run_cols}
+    index_rows = asyncio.run(
+        _fetch("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'task_run'")
+    )
+    defs = {row["indexname"]: row["indexdef"] for row in index_rows}
+    assert "idx_task_run_monitor" in defs
+    assert "uq_task_run_backfill_running" in defs
+    assert "WHERE" in defs["uq_task_run_backfill_running"]
+    log_indexes = asyncio.run(
+        _fetch("SELECT indexname FROM pg_indexes WHERE tablename = 'daily_update_log'")
+    )
+    assert "idx_daily_update_log_date" in {row["indexname"] for row in log_indexes}
+
+
+async def _dr045_constraint_checks() -> None:
+    """DR-045 约束行为：默认 env、check 约束、部分唯一索引、日志唯一与通知空表可插入。"""
+    conn = await asyncpg.connect(dsn=dsn_with_db(resolve_test_dsn(), TEST_DB_NAME))
+    product_id: int | None = None
+    try:
+        product_id = await conn.fetchval(
+            "INSERT INTO product (itunes_track_id, name) VALUES (999888, '约束测试产品') "
+            "RETURNING id"
+        )
+        raw_id = await conn.fetchval(
+            "INSERT INTO raw_review (product_id, source_ref, payload) "
+            "VALUES ($1, 'constraint-raw', '{}'::jsonb) RETURNING id",
+            product_id,
+        )
+        assert await conn.fetchval("SELECT env FROM raw_review WHERE id = $1", raw_id) == "live"
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "INSERT INTO raw_review (product_id, source_ref, payload, env) "
+                "VALUES ($1, 'bad-env', '{}'::jsonb, 'other')",
+                product_id,
+            )
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "INSERT INTO task_run (task_name, source, env, target_date) "
+                "VALUES ('bad-live', 'appstore_review', 'live', DATE '2026-12-20')"
+            )
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "INSERT INTO task_run (task_name, source, env) "
+                "VALUES ('bad-backfill', 'appstore_review', 'backfill')"
+            )
+        run_id = await conn.fetchval(
+            "INSERT INTO task_run (task_name, source, env, target_date, status) "
+            "VALUES ('backfill_appstore_reviews', 'appstore_review', 'backfill', "
+            "DATE '2026-12-20', 'running') RETURNING id"
+        )
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await conn.execute(
+                "INSERT INTO task_run (task_name, source, env, target_date, status) "
+                "VALUES ('backfill_appstore_reviews', 'appstore_review', 'backfill', "
+                "DATE '2026-12-20', 'running')"
+            )
+        await conn.execute("UPDATE task_run SET status = 'success' WHERE id = $1", run_id)
+
+        log_id = await conn.fetchval(
+            "INSERT INTO daily_update_log (log_date) VALUES (DATE '2026-12-20') RETURNING id"
+        )
+        row = await conn.fetchrow(
+            "SELECT source_added, new_clusters, published_clusters "
+            "FROM daily_update_log WHERE id = $1",
+            log_id,
+        )
+        assert row["new_clusters"] == 0 and row["published_clusters"] == 0
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await conn.execute("INSERT INTO daily_update_log (log_date) VALUES (DATE '2026-12-20')")
+        await conn.fetchval(
+            "INSERT INTO notification_channel (channel_type, name) "
+            "VALUES ('webhook', '预留渠道') RETURNING id"
+        )
+    finally:
+        await conn.execute("DELETE FROM notification_channel")
+        await conn.execute("DELETE FROM daily_update_log")
+        await conn.execute(
+            "DELETE FROM task_run WHERE task_name LIKE 'backfill_appstore%' "
+            "OR task_name LIKE 'bad-%'"
+        )
+        if product_id is not None:
+            await conn.execute("DELETE FROM raw_review WHERE product_id = $1", product_id)
+            await conn.execute("DELETE FROM product WHERE id = $1", product_id)
+        await conn.close()
+
+
+def test_dr045_constraint_checks(migrated_db: str) -> None:
+    """DR-045 迁移约束负向/默认值断言。"""
+    asyncio.run(_dr045_constraint_checks())
 
 
 def test_extensions_installed(migrated_db: str) -> None:
