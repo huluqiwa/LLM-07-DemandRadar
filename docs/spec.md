@@ -259,14 +259,14 @@
 
 **依赖**：DR-022、DR-041。**风险**：高。
 
-**实现结果（2026-12-31，K1–K6 已按推荐确认，分支 `feature/DR-043-cluster-admin`）**：
+**实现结果（2026-12-31，K1–K6 已按推荐确认；PR #60 已合并 main `a4a0a69`，main CI run 52949923706 success）**：
 - 双态与状态机：单 `cluster` 行作为工作副本、最新 `cluster_version.snapshot` 作为生产视图；发布/重新发布写 `version+1` 快照（新增 `evidence_ids` 冻结成员）；`published→draft` 下架回草稿、`published→archived` 归档终态、`published→published` 重新发布；非法转移 409 `invalid_transition`；编辑 published 工作字段不写快照不改前台。
 - 后台接口：`GET /api/admin/clusters`（状态/搜索/分页/门禁缺口）、`GET /api/admin/clusters/{id}`（工作字段/成员摘要无正文/版本历史/发布人）、`PATCH /api/admin/clusters/{id}`、`POST .../publish|unpublish|archive|merge|split`；全部复用 `/api/admin/*` 中间件并取中间件查库后的管理员 id 写审计 JSONL，行锁防并发；`config/cluster.yaml` 增后台列表/字段上限；无新迁移。
 - 前台读快照：首页榜单（`repositories/clusters.py`）、搜索簇结果（`repositories/public_search.py`）、需求卡详情/证据链（`public_cluster_detail.py`）全部改读最新已发布快照；新快照含 `evidence_ids`，旧快照缺键回退实时成员；缺快照的 published 簇不返回。
 - 后台页面：`/admin/clusters` 列表（状态 Tab/搜索/门禁缺口）与 `/admin/clusters/[id]` 审核工作台（字段编辑、成员摘要勾选、版本历史、发布/重新发布/下架/归档/合并/拆分）；同源代理 `/api/admin/[...path]`；`/admin` 增加入口。
 - 缓存失效：提交后删除 Redis 三类公共缓存 key（榜单/档案/需求卡前缀）并 PUBLISH 频道 `demandradar:cache:invalidate`；前端新增 `redis` 依赖与 `REDIS_URL`/`CACHE_INVALIDATE_CHANNEL` compose 透传，4 个 worker 订阅后清空本进程页面/首页/SSR 缓存；Redis 故障只 warning 退化为 TTL 300s（TD-085）。
 - 验证：后端全量 **446 passed**（新增 `test_cluster_admin_units.py` 4 项 + `test_cluster_admin.py` 7 项），关键包分支覆盖率 **92%**；ruff/format/mypy 通过；前端 lint/typecheck/`test:unit` **22 项**（新增 `cache-invalidation.test.mjs` 1 项）/build 通过；Playwright E2E **46 passed**（新增 `admin-clusters.spec.ts` 2 项：门禁不足按钮置灰；发布→编辑前台不变→重新发布立即变化→下架→恢复；真实容器确认 4 worker 订阅失效频道）；`docker compose config --quiet` 通过；`alembic` 仍 `0003 head`。
-- 技术债：TD-044/045/047/050/056/073 → 已完成；新增 TD-085（缓存失效依赖 Redis pub/sub 与前端 redis 依赖，层 3 复核）；独立审查 0 Blocker / 0 Major / 7 Minor 已全部修复，待 PR/CI。
+- 技术债：TD-044/045/047/050/056/073 → 已完成；新增 TD-085（缓存失效依赖 Redis pub/sub 与前端 redis 依赖，层 3 复核）；独立审查 0 Blocker / 0 Major / 7 Minor 已全部修复；PR #60 已合并 main `a4a0a69`（squash），feature 分支已删，main 推送 CI run 52949923706 success。
 
 #### DR-044 主题词表配置与试跑
 

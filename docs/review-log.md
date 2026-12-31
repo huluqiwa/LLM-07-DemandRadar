@@ -329,6 +329,7 @@
   - **m7（Minor，已修）**：handoff §7 遗留清单仍列已关闭的 TD-044~047/050/056 → 已更新移除，保留真实剩余差距。
 - **修复后复测（实现者）**：后端全量 **446 passed**（含新增 `test_cluster_admin_units.py` 4 + `test_cluster_admin.py` 7），关键包分支覆盖率 **92%**；ruff/format/mypy 与静态词表扫描通过；前端 lint/typecheck/`test:unit` **22 项**/build 通过；Playwright E2E **46 passed**（真容器 4 个 worker 订阅 `demandradar:cache:invalidate`；发布→编辑前台不变→重新发布立即变化→下架；管理员临时账号与门禁夹具簇跑后清理）；测试数据已清理（cluster 30 published / 4670 draft、用户 1、feedback 0、search_log 20814 基线）。
 - **未验证/如实记录**：复审者未复跑全量（只读审查 + 引用实现者门禁结果）；未做 200 VU 压测（M4 收口复跑 k6 确认前台快照 join 不回归）；未上线；反馈处理动作未做（TD-084）；Redis 故障/订阅断开时缓存退化 TTL 300s（TD-085）。
+- **PR / CI / 合并**：PR #60（`feature/DR-043-cluster-admin`，3 个提交：后端 / 前端与配置 / 文档）；最终提交 `72017dc` CI run 52948944870 四 check 全绿（变更范围识别 / 密钥扫描 / 前端门禁 41s / 后端门禁 2m21s）；负责人确认授权后 squash 合并 main `a4a0a69`、feature 分支已删，main 推送 CI（run 52949923706）success。
 - **新增/更新技术债**：TD-044/045/047/050/056/073 → 已完成；新增 TD-085（缓存失效依赖 Redis pub/sub 与前端 redis 依赖，去层 3 复核）；合计 85 条（已完成 24 / 已采纳 31 / 已延后 29 / 已拒绝 1）。
 
 ## 特别约定
