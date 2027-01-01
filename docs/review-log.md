@@ -421,7 +421,7 @@
 - **修复后复测（实现者）**：后端全量 **535 passed**（新增 20 项：`test_catalog.py` 12 + `test_catalog_units.py` 6 + 迁移 2），关键包分支覆盖率 **88%**（全量 app 88%，门槛 85%）；ruff/format/mypy 与静态词表/意图种子词扫描通过；前端 lint/typecheck/`test:unit` 24/build 通过；E2E **52 passed / 1 skipped**（新增 `admin-catalog.spec.ts` 2 项，外部搜索/收录 mock）；`alembic` 0005 head；E2E 用户/反馈/日志/缓存键已清理。
 - **未验证/如实记录**：第 2 轮复审未跑全量/E2E；真实 iTunes 搜索/收录未在 E2E 访问（MockTransport/route mock）；未做 200 VU（后台低频）；补采为 API 进程内任务（TD-093）；未上线。
 - **新增/更新技术债**：TD-093（API 进程内补采不持久，stale 重试）、TD-094（第 1 页探针近似/50 条封顶）；合计 94 条（已完成 31 / 已采纳 32 / 已延后 30 / 已拒绝 1）。
-- **PR / CI / 合并**：待回填。
+- **PR / CI / 合并**：PR #72（`feature/DR-047-catalog-admin`，3 个提交：`27a9861` 后端 / `83723e3` 前端 / `dbe15d1` 文档）PR CI run 53120546881 四 check 全绿（变更范围识别 / 密钥扫描 / 后端门禁 2m41s / 前端门禁 42s）；负责人确认后 squash 合并 main `0fbd2b5`、feature 分支已删，main 推送 CI run 53121480279 四 check success。
 
 ## 特别约定
 
