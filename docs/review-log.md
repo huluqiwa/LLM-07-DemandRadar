@@ -401,6 +401,28 @@
 - **新增/更新技术债**：TD-088 已完成（联想采集器）、TD-091 已完成（advisory lock 关闭并发创建）；TD-090 保留（步骤数据写入无法回滚/外部 HTTP 重复）；新增 TD-092（父任务扫描 1000 行/表达式索引）；合计 92 条（已完成 31 / 已采纳 30 / 已延后 30 / 已拒绝 1）。
 - **PR / CI / 合并**：PR #69（`feature/DR-046-daily-scheduler`，3 个提交：`6e9e5bc` 后端 / `e5b8127` 前端 / `69a759a` 文档）PR CI run 53031233046 四 check 全绿（变更范围识别 / 密钥扫描 / 后端门禁 2m35s / 前端门禁 33s）；负责人确认后 squash 合并 main `d8f0a6a`、feature 分支已删，main 推送 CI run 53108537558 四 check success。
 
+
+## DR-047 采集目录管理独立审查（2027-01-01，分支 `feature/DR-047-catalog-admin`，中风险）
+
+- **审查方式**：独立子 Agent（与实现者不同上下文）只读审查 `git diff main` 与未跟踪新文件；实现者提供本地门禁（后端 535 passed、关键包 88%、前端单测 24、E2E 52 passed+1 skipped），复审者未复跑全量（其试跑与实现者 coverage 并发共用测试库，输出作废）。
+- **第 1 轮**：1 Blocker / 6 Major / 13 Minor，结论“不可进 PR”。
+  - **B1（Blocker，已修）**：`collect_appstore_reviews` 的 `task_run_id` 分支把 `run.source` 覆盖成 `appstore_review`，`catalog_backfill` 监控项（source=admin_catalog）永远查不到 → 改 `run.source = task_source or source.source`，目录补采传 `task_source=admin_catalog`；GWT-1 链路测试断言采集完成后 task.source=admin_catalog。
+  - **M1（Major，已修）**：补采同产品“检查后创建”无锁，两个请求可双跑 → `start_catalog_backfill` 加 PostgreSQL advisory lock + `populate_existing`；新增两 session 并发 start 只成功一个测试。
+  - **M2（Major，已修）**：CLI 不捕 `CatalogError`，稀疏/品类错误抛裸 traceback → `main()` 捕获并打印“错误: …”返回 2。
+  - **M3（Major，已修）**：Search 探针无总超时，限流时最坏 3 分钟 → `probe_timeout_seconds=8`/`search_timeout_seconds=20`，每探针与整体 `asyncio.wait_for`，超时记 sample_unavailable。
+  - **M4（Major，已修）**：缺 GWT-1 全链路、并发收录、补采失败、迁移回填/降级测试 → 新增 add→standalone 采集→定向归一化→product success/evidence/coverage/task.source、并发收录、并发补采、停用不采、0005 回填 success 与 downgrade 删列用例。
+  - **M5（Major，已修）**：cli.py/test_collector.py/test_migration.py CRLF→LF 整文件重写混入功能 diff → 恢复 CRLF，diff 回到真实改动量。
+  - **M6（Major，已修）**：`services/products.py` 旧 add/disable/list 入口被架空但仍可绕过审计 → 删除旧函数/ProductView，旧测试改为直接测 `services/catalog.py`。
+  - **m1–m13（Minor，已修/记录）**：缓存上限与 docstring；ilike 转义；搜索/备注/别名长度统一；错误只存异常类型；inactive 返回 409 且不改历史状态；备注审计 before/after 长度；CLI/前端分页；E2E 自删用户；TD-093/094 登记；`_clean_query` 控制字符检查提前；`fetch_track_page` transient Product 保留（探针专用，登记在 TD-094 边界）。
+- **第 2 轮复审（增量）**：0 Blocker / 1 Major / 12 Minor。
+  - **MA-1（Major，已修）**：cli.py/products.py/test_collector.py/test_migration.py 仍 CRLF→LF 整文件重写 → 四处恢复 CRLF；`git diff main --numstat` = 66/41、2/113、72/61、75/0，与真实改动一致；未加 `.gitattributes`（避免全仓 EOL 迁移，PR 说明）。
+  - **m1–m12（Minor，已修/记录）**：advisory lock 与 task_run 创建合并同一 commit 关闭并发窗口；Search 总超时包住 search_apps + 探针剩余预算；probe 8s 为有意探针上限并加注释；PATCH note 统一 200；catalog helper docstring 中文；补采途中停用改 failed/product_disabled；保留 audit-after-commit 与 task_run JSON 取舍并写入 design/handoff；downgrade 测试补三列/CHECK；E2E categories 依赖 dev 品类已 README 说明；products docstring 更新；前端分页/自删用户已补。
+- **第 3 轮复审（最终，只读）**：**0 Blocker / 0 Major / 4 Minor，结论“可进 PR”**。确认 EOL/并发窗口/超时/文档/测试闭合；剩余 Minor 为审计与 task JSON 说明（已补 handoff/design）、测试英文 docstring（已改中文）、`.gitattributes`（PR 说明/后续 chore）、E2E categories 依赖（已 README 说明）。
+- **修复后复测（实现者）**：后端全量 **535 passed**（新增 20 项：`test_catalog.py` 12 + `test_catalog_units.py` 6 + 迁移 2），关键包分支覆盖率 **88%**（全量 app 88%，门槛 85%）；ruff/format/mypy 与静态词表/意图种子词扫描通过；前端 lint/typecheck/`test:unit` 24/build 通过；E2E **52 passed / 1 skipped**（新增 `admin-catalog.spec.ts` 2 项，外部搜索/收录 mock）；`alembic` 0005 head；E2E 用户/反馈/日志/缓存键已清理。
+- **未验证/如实记录**：第 2 轮复审未跑全量/E2E；真实 iTunes 搜索/收录未在 E2E 访问（MockTransport/route mock）；未做 200 VU（后台低频）；补采为 API 进程内任务（TD-093）；未上线。
+- **新增/更新技术债**：TD-093（API 进程内补采不持久，stale 重试）、TD-094（第 1 页探针近似/50 条封顶）；合计 94 条（已完成 31 / 已采纳 32 / 已延后 30 / 已拒绝 1）。
+- **PR / CI / 合并**：待回填。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。

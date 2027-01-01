@@ -97,6 +97,8 @@
 | TD-090 | DR-046 每日流水线在 worker 进程内顺序执行八步：worker 重启/被杀会中断当前步骤，父任务保持 running 由下一次 worker 领取并按父 JSON 已完成步骤续跑；步骤自身的采集/嵌入/聚类幂等性依赖唯一约束与 upsert，但外部 HTTP 可能重复请求 | 夜批中断后可能重复采集少量评论/联想词或重复耗时的嵌入，需人工观察父任务；极端情况下父任务长期 running，需人工处理 | 已采纳（DR-046：父 JSON 记录步骤，worker 重启跳过已完成；owner token + 6h 租约、每步续租、写前校验 owner、结束释放；超时/中断只清理本步骤已知 running 子任务；残余：已被中断的步骤数据写入无法回滚，外部 HTTP 可能重复请求；worker 在清理前被强杀会留下旧 trace_id 的孤儿 running 子任务，需巡检/后续按批次回收） | M4 收口/层 3 评估步骤级数据写入的补偿/去重（执行所有权 fencing 已在 DR-046 落地） | M4 收口 / 层 3 发布前 |
 | TD-091 | DR-046 scheduler 用“父 JSON business_date 查询父 task_run”判重，没有数据库唯一约束/租约锁 | 单 scheduler 容器下正常；如果层 3 多副本/手动误启第二个 scheduler，可能重复创建同日父任务，导致重复夜批 | 已完成（DR-046：`ensure_daily_job` 用 PostgreSQL 事务级 advisory lock 串行化“查后插”，CLI/scheduler 并发只建一条；worker/CLI owner token + 租约限制执行侧） | — | — |
 | TD-092 | `get_daily_job` 每 30 秒扫描最近 1000 条 `daily_collect` 父任务并在 Python 解析 JSON 比对 business_date | 父任务历史超过 1000 条后，`--date` 查超旧业务日可能查不到并重复创建；每 tick 读取最多 1000 行 `error_message` 有固定开销 | 已采纳（DR-046：当前数据量小；advisory lock 已保证同业务日不重复建，1000 条内当前日可查） | 层 3 前给 business_date 建表达式索引/独立列并改 SQL 过滤；或按年归档父任务 | 层 3 发布前 |
+| TD-093 | DR-047 单产品补采在 API 进程内用 `asyncio.create_task`：API 重启/被杀会中断，产品可能停在 running；靠 `backfill_stale_minutes` 允许超时重试 | 补采中断后需人工点“重试补采”；极端情况下产品状态短暂不准确 | 已采纳（DR-047：先落 catalog_backfill task_run，后台采集+定向归一化，stale 可重试；任务监控可见） | 层 3/后续迁移 worker 持久队列并支持自动重试 | M4 收口 / 层 3 发布前 |
+| TD-094 | 搜索候选近 30 日/覆盖来自评论第 1 页，50 条封顶，非全量；探针超时/限流显示样本未知 | 运营看到“50+”或“样本未知”而非精确值；稀疏提示按近似样本 | 已采纳（DR-047 K1：前端明确标注“最近评论页样本”；不抓 5 页避免限流） | 数据量/接口稳定后评估 5 页探针或异步精确统计 | M4 收口 / 二期 |
 
 ## 登记规则
 
