@@ -38,72 +38,88 @@ export function ClusterCard({
     <a
       href={`/cluster/${cluster.id}`}
       data-testid="cluster-card-link"
-      className="block h-full rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+      className="group block h-full rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
     >
       <Card
-        className="flex h-full cursor-pointer flex-col transition hover:shadow-md hover:ring-slate-300"
+        className="relative flex h-full cursor-pointer flex-col overflow-hidden border-cyan-400/10 bg-slate-950/40 transition duration-300 hover:-translate-y-1 hover:border-cyan-300/35 hover:shadow-[0_0_48px_rgba(34,211,238,0.16)]"
         data-testid="cluster-card"
       >
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-semibold tracking-wide text-slate-400">
-          #{String(rank).padStart(2, "0")}
-        </span>
-        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600">
-          {cluster.category_name ?? "未分类"}
-        </span>
-      </div>
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-300/70 to-transparent opacity-60 transition group-hover:opacity-100" />
+        <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-cyan-400/10 blur-2xl transition group-hover:bg-cyan-400/20" />
 
-      <h2 className="mt-3 text-lg font-semibold leading-snug text-slate-900">{cluster.title}</h2>
-      {showOneLiner ? (
-        <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-slate-600">{oneLiner}</p>
-      ) : null}
-
-      {cluster.theme_name ? (
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          <span className="rounded-md bg-sky-50 px-2 py-0.5 text-xs text-sky-800">
-            {cluster.theme_name}
+        <div className="relative flex items-center justify-between gap-3">
+          <span className="font-mono text-xs font-semibold tracking-[0.18em] text-cyan-300/80">
+            #{String(rank).padStart(2, "0")}
+          </span>
+          <span className="rounded-full border border-cyan-400/15 bg-cyan-400/10 px-2.5 py-1 text-[0.7rem] uppercase tracking-wider text-cyan-200">
+            {cluster.category_name ?? "未分类"}
           </span>
         </div>
-      ) : null}
 
-      <dl className="mt-auto grid grid-cols-2 gap-x-4 gap-y-3 border-t border-slate-100 pt-4 text-sm">
-        <div>
-          <dt className="text-xs text-slate-500">缺口分</dt>
-          <dd className="mt-0.5 font-semibold tabular-nums text-slate-900">
-            {formatGap(cluster.gap_score)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-slate-500">趋势</dt>
-          <dd className={`mt-0.5 font-medium ${trend?.tone ?? "text-slate-500"}`}>
-            {trend ? (
-              <span aria-label={`趋势：${trend.label}`}>
-                {trend.symbol} {trend.label}
-              </span>
-            ) : (
-              <span aria-label="趋势：暂无">—</span>
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-slate-500">证据强度</dt>
-          <dd className="mt-0.5 font-medium text-slate-900">
-            {cluster.signal_level ? `${cluster.signal_level} 级` : "—"}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-slate-500">样本</dt>
-          <dd className="mt-0.5 text-slate-900">
-            {cluster.evidence_count} 条 · {cluster.product_count} 款
-          </dd>
-        </div>
-      </dl>
+        <h2 className="relative mt-4 text-lg font-semibold leading-snug text-slate-900 transition group-hover:text-cyan-100">
+          {cluster.title}
+        </h2>
+        {showOneLiner ? (
+          <p className="relative mt-2 line-clamp-3 text-sm leading-relaxed text-slate-600">
+            {oneLiner}
+          </p>
+        ) : null}
 
-      {coverage ? (
-        <p className="mt-3 text-xs leading-relaxed text-slate-500">评论覆盖 {coverage}</p>
-      ) : null}
+        {cluster.theme_name ? (
+          <div className="relative mt-3 flex flex-wrap gap-1.5">
+            <span className="rounded-md border border-sky-400/20 bg-sky-50 px-2 py-0.5 text-xs text-sky-800">
+              {cluster.theme_name}
+            </span>
+          </div>
+        ) : null}
 
-      <p className="mt-4 text-xs font-medium text-sky-700">查看需求卡 →</p>
+        <div className="relative mt-auto flex items-end justify-between gap-3 border-t border-slate-100 pt-4">
+          <div>
+            <p className="cyber-eyebrow !text-[0.55rem]">GAP SCORE</p>
+            <p className="mt-1 font-mono text-2xl font-black leading-none tracking-tighter text-slate-900">
+              {formatGap(cluster.gap_score)}
+            </p>
+          </div>
+          <div className="text-right text-xs text-slate-500">
+            <p>
+              证据 <span className="font-mono text-slate-900">{cluster.evidence_count}</span> 条
+            </p>
+            <p className="mt-1">
+              产品 <span className="font-mono text-slate-900">{cluster.product_count}</span> 款
+            </p>
+          </div>
+        </div>
+
+        <div className="relative mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+          <span>
+            趋势{" "}
+            <span className={`font-medium ${trend?.tone ?? "text-slate-500"}`}>
+              {trend ? (
+                <span aria-label={`趋势：${trend.label}`}>
+                  {trend.symbol} {trend.label}
+                </span>
+              ) : (
+                <span aria-label="趋势：暂无">—</span>
+              )}
+            </span>
+          </span>
+          <span>
+            证据强度{" "}
+            <span className="font-medium text-slate-900">
+              {cluster.signal_level ? `${cluster.signal_level} 级` : "—"}
+            </span>
+          </span>
+        </div>
+
+        {coverage ? (
+          <p className="relative mt-2 font-mono text-[0.68rem] leading-relaxed text-slate-500">
+            COVERAGE {coverage}
+          </p>
+        ) : null}
+
+        <p className="relative mt-3 text-xs font-medium text-sky-700 transition group-hover:text-cyan-200">
+          查看需求卡 <span aria-hidden>→</span>
+        </p>
       </Card>
     </a>
   );

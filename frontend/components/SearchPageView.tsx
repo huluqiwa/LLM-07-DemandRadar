@@ -13,12 +13,18 @@ function PageHeader({ cutoff, query }: { cutoff: string | null; query: string })
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link
-            href="/"
-            className="text-sm font-semibold tracking-wide text-slate-500 transition hover:text-slate-900"
-          >
-            需求雷达 Demand Radar
-          </Link>
+          <div>
+            <p className="cyber-eyebrow flex items-center gap-2">
+              <span className="cyber-live-dot" aria-hidden />
+              DEMAND RADAR // SEARCH
+            </p>
+            <Link
+              href="/"
+              className="mt-1 block text-sm font-semibold tracking-wide text-slate-500 transition hover:text-cyan-200"
+            >
+              需求雷达 Demand Radar
+            </Link>
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             <span
               data-testid="data-cutoff"
