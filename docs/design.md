@@ -238,6 +238,7 @@ CLI：
 | `raw_review` | 原始评论落库（只追加） | `(product_id, source_ref)` 唯一；`env ∈ live/backfill`（DR-045） |
 | `evidence` | 清洗后的可引用证据 | `dedup_hash` 唯一 |
 | `suggest_term` | 搜索联想词原始记录 | `(source, term, seed, fetched_date)` 唯一 |
+| `demand_probe` | 需求探针聚合（DR-048，迁移 `0006`） | `normalized_term` 唯一；`source_count ∈ 0..4`、`best_rank ≥ 1`、`days_seen ≥ 0`；`sources`/`raw_examples` JSONB |
 | `theme` | 抱怨主题（树形） | `code` 唯一 |
 | `theme_candidate` | 未命中主题的证据候选池（DR-021） | `evidence_id` 唯一；`status ∈ pending/resolved/ignored` |
 | `intent_term` | 搜索意图词表：评价词 + 品类别名（DR-034，迁移 `0003`） | `term_type ∈ evaluative/category`；`(term_type, term)` 唯一；`category` 必填 `category_id`、`evaluative` 必须为空；`weight ∈ (0,1]` |
@@ -497,6 +498,7 @@ gap_score   = round(100 * gap_raw, 2)
 | GET | `/api/meta` | ✅ DR-031 已实现 | 最小口径：`{data_cutoff, published_cluster_count}`；各源覆盖情况后续功能点补 |
 | GET | `/api/clusters/{id}` | ✅ DR-033 已实现 | 需求卡详情：头部四块、反证、角度、同赛道参照、数据截止日；只认 published+最新 `cluster_version` 快照，草稿/归档/不存在/缺快照 404；Redis 300s 缓存；不返回 `scene_tags/audience_tags` |
 | GET | `/api/clusters/{id}/evidence?rating=1-5&page=&size=` | ✅ DR-033 已实现 | 需求卡证据链：按产品分组、星级过滤、分页（默认 20、上限 50）；仅返回 `summary_60` 等白名单字段，不 SELECT `body`；`rating_counts` 含 all 与 1..5；不缓存 |
+| GET | `/api/demand-probes?limit=20` | ✅ DR-048 已实现 | 需求探针 Top N：三模板×四源公开联想清洗聚合；`limit` 1–50；返回 `items{term,sources,source_count,best_rank,days_seen,related_evidence_count,raw_examples,first_seen,last_seen}`、独立 `total`（不受 limit 截断）、`window_days`、`data_updated_at`（业务时区）；`Cache-Control: public,max-age=300`；只读、无用户数据、不返回评论正文 |
 | GET | `/api/search?q=` | ✅ DR-034 已实现 | 三分支搜索：`intent ∈ product/verify_hypothesis/explore`；`q` 归一后 1–100 字（空/超长 422）；在线不调模型；接口响应不缓存（前端搜索页结果缓存 30s）；搜索日志后台批量落库；按意图返回对应字段，低分/兜底与降级见 §4.8 |
 | GET | `/api/products/{id}/profile` | ✅ DR-032 已实现（DR-034 扩展） | 竞品档案八块：头信息、状态一句话、主题堆叠条（含未归类残差）、原声 3 条、替代品流向、功能缺口、横向对照、覆盖区间声明；DR-034 新增 `recent_theme_changes_7d`（最近 7 天新增主题变化，缺字段旧缓存重查；Hotfix A 起带 `coverage_stale` / `coverage_short` 覆盖区间标记）；Hotfix B 起替代候选只取在架且样本充足的产品、对照表逐行带 `is_active` / `inactive_label`（停用排最后）；Redis 300s 缓存；不存在返回 404 |
 | GET | `/api/products/{id}/evidence?theme=<id\|unclassified>&rating=1-5&page=&size=` | ✅ DR-032 已实现 | 主题下钻证据分页（默认 20、上限 50）；支持星级过滤与 `unclassified`；仅返回 `summary_60` 与外链字段，不返回 `body`；不缓存 |

@@ -423,6 +423,21 @@
 - **新增/更新技术债**：TD-093（API 进程内补采不持久，stale 重试）、TD-094（第 1 页探针近似/50 条封顶）；合计 94 条（已完成 31 / 已采纳 32 / 已延后 30 / 已拒绝 1）。
 - **PR / CI / 合并**：PR #72（`feature/DR-047-catalog-admin`，3 个提交：`27a9861` 后端 / `83723e3` 前端 / `dbe15d1` 文档）PR CI run 53120546881 四 check 全绿（变更范围识别 / 密钥扫描 / 后端门禁 2m41s / 前端门禁 42s）；负责人确认后 squash 合并 main `0fbd2b5`、feature 分支已删，main 推送 CI run 53121480279 四 check success。
 
+## DR-048 需求探针独立审查（2027-01-02，分支 `feature/DR-048-demand-probe`，中风险）
+
+- **审查方式**：独立子 Agent（与实现者不同上下文）只读审查 `git diff --staged` 与完整文件；实现者提供门禁（后端 557 passed、关键包 88%、前端 24 单测、E2E 48 passed/9 skipped）；复审者未跑全量/DB 集成，按收口要求做增量复核。
+- **第 1 轮**：**0 Blocker / 4 Major / 10 Minor**，结论“需修复”。
+  - **M1（Major，已修）**：`data_updated_at` 用 UTC 日期，业务日 03:00 跑批会显示前一天 → 改 `astimezone(Asia/Shanghai).date()`；测试用固定 UTC 19:00 边界，不依赖 `now`。
+  - **M2（Major，已修）**：`first_seen=min(窗口内日期)` 且 upsert 无条件覆盖，跨窗口停更后“首次出现”会前移 → 改 `LEAST(existing, excluded)` / `GREATEST`，补停更 > window 后再次出现的测试。
+  - **M3（Major，已修）**：任务无 trace_id、异常未 rollback，超时清理找不到/失败状态写不进 → 增 `trace_id` 参数并由 daily 传批次 token；异常先 rollback 再重新 get+标 failed；补 ExplodingSource 与 DB 错误两条测试。
+  - **M4（Major，已修）**：真实联想仍有“有没有什么app可以/有什么好的app可以/入手的app/有网站吗…”等脚手架 → 扩 25+ 配置前缀、泛问句/隐私/纯内容消费黑名单、命中计数日志；页面明确“覆盖数 1 只代表单源命中”；语义同义合并留二期。
+  - **m1–m10（Minor，已修/记录）**：`total` 独立 COUNT；卡片改“窗口内出现 X 天”；config `sources` 上限 4 与 DB CHECK 对齐；API `Cache-Control: max-age=300` + O(探针×簇) 登记 TD；补无关簇反例；E2E UGC 排除需求句；前端补 raw_examples 类型；页面底部 WatchCta；空态“每日定时采集”；HttpDemandSource 每请求清 cookie jar 并测试 Set-Cookie 不回发。
+- **第 2 轮增量复审（最终）**：**0 Blocker / 0 Major / 4 Minor，结论“可进 PR”**。确认 4 个 Major 全部闭合；剩余 Minor 为：rollback 测试未真正触发 PendingRollbackError（已再补 DB 除零测试）、首页预览 UGC 排除（已补 testid）、E2E 空态自跳过（保留说明）、既有 `WatchCta` 在非 secure context 的 `crypto.randomUUID` 风险（非本点引入，登记后续统一处理）。
+- **修复后复测（实现者）**：后端全量 **557 passed**（新增 16 项：需求探针单元/解析 6、真库采集聚合/失败/API 8、迁移 1、每日步骤 1；另有参数化前缀用例扩展）；关键包分支覆盖率 **88%**；ruff/format/mypy 全绿；前端 lint/tsc/24 单测/build；E2E **48 passed / 9 skipped**（跳过为既有 admin 夹具）；迁移 head `0006`；真实四源采集成功（原始 94 条、清洗后 56–60 条需求句）。
+- **未验证/如实记录**：复审未跑全量/DB 集成/E2E；未做 200 VU（公开页只读低频）；语义同义合并、真实搜索量、登录态渠道不做；未上线。
+- **新增技术债**：TD-095（语义同义合并/source_count 常 1）、TD-096（pg_trgm 关联近似/性能）、TD-097（demand_probe 旧行不清理）、TD-098（公开联想无 SLA/契约探针）；合计 98 条。
+- **PR / CI / 合并**：PR #78（`feature/DR-048-demand-probe`，2 个提交：`8972421` 后端 / `3924eb2` 前端）PR CI run 53170134400 四 check 全绿；负责人 2027-01-02 确认后 squash 合并 main `3d0ef8c`、feature 分支已删，main 推送 CI run 53172135258 四 check success。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。

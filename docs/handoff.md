@@ -2,16 +2,16 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2027-01-01 · **M3 已收口并获负责人确认**；M4 DR-041 已合并 main `abec1f5`；DR-042 收藏与反馈已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；**DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）并回填 `ee3bf4f`（PR #64）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66，main CI run 53008774963 success；设计简报 PR #65 合并 `ca0eb5c`；独立审查 3 轮 0B/0M/4m 可合并）**；DR-046 每日调度已合并 main `d8f0a6a`（PR #69，main CI run 53108537558 success）；DR-047 采集目录管理已合并 main `0fbd2b5`（PR #72，main CI run 53121480279 success；独立审查 3 轮 0B/0M/4m 可进 PR）；**M4 已按比赛豁免收口（`docs/milestone-M4-closure.md`，3 天 soak/人工截图/独立冒烟未满足，负责人 2027-01-01 豁免）**
+## 1. 当前状态（2027-01-02 · **M3 已收口并获负责人确认**；M4 DR-041 已合并 main `abec1f5`；DR-042 收藏与反馈已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；**DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）并回填 `ee3bf4f`（PR #64）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66，main CI run 53008774963 success；设计简报 PR #65 合并 `ca0eb5c`；独立审查 3 轮 0B/0M/4m 可合并）**；DR-046 每日调度已合并 main `d8f0a6a`（PR #69，main CI run 53108537558 success）；DR-047 采集目录管理已合并 main `0fbd2b5`（PR #72，main CI run 53121480279 success；独立审查 3 轮 0B/0M/4m 可进 PR）；**M4 已按比赛豁免收口（`docs/milestone-M4-closure.md`，3 天 soak/人工截图/独立冒烟未满足，负责人 2027-01-01 豁免）**；**DR-048 需求探针（M4.1 比赛增强）已合并 main `3d0ef8c`（PR #78，main CI run 53172135258 success；独立审查首轮 0B/4M/10m → 修复后复审 0B/0M）**
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：**M3 已收口（负责人 2026-12-30 确认）**；M4 第一个功能点 **DR-041 鉴权登录已合并 main `abec1f5`（PR #54）**：注册/登录/刷新/登出/me + JWT 双令牌 + `/api/admin/*` 中间件 + 登录锁定 + JSONL 审计 + `/login`、`/register`、`/admin` 壳；本地门禁与 E2E 通过；独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已修复；main 推送 CI run 52769454585 success；DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，本地门禁 435 passed / 关键包 93% / 前端单测 21 / E2E 44；已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；**DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66）；DR-046 每日调度已合并 main `d8f0a6a`（PR #69）；DR-047 采集目录管理已合并 main `0fbd2b5`（PR #72，main CI run 53121480279 success）**→ 之后 M4 收口 |
-| 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行**；**迁移 `0004` 已应用（raw_review/task_run env、daily_update_log、notification_channel 空表）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
-| 技术债 | **94 条**（TD-001~TD-094；已完成 31 / 已采纳 32 / 已延后 30 / 已拒绝 1，无未处置条目）：DR-046 关闭 TD-088（联想采集器已实现）、TD-091（advisory lock 关闭并发创建），新增 TD-090（步骤数据写入无法回滚/旧批次孤儿）、TD-092（父任务扫描 1000 行/表达式索引）；DR-047 新增 TD-093（API 进程内补采不持久）、TD-094（第 1 页探针近似/50 条封顶）；DR-045 关闭 TD-023，更新 TD-004（已预留通知表/接口），新增 TD-087（进程内补跑不持久）、TD-089（监控有界 N+1/聚合索引取舍）；DR-044 关闭 TD-026/029/059/075，TD-027 保留已延后，新增 TD-086；其余见 `docs/tech-debt.md`；TD-077 已关闭 |
+| 当前阶段 | 阶段三 层 1：**M3 已收口（负责人 2026-12-30 确认）**；M4 第一个功能点 **DR-041 鉴权登录已合并 main `abec1f5`（PR #54）**：注册/登录/刷新/登出/me + JWT 双令牌 + `/api/admin/*` 中间件 + 登录锁定 + JSONL 审计 + `/login`、`/register`、`/admin` 壳；本地门禁与 E2E 通过；独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已修复；main 推送 CI run 52769454585 success；DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，本地门禁 435 passed / 关键包 93% / 前端单测 21 / E2E 44；已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；**DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66）；DR-046 每日调度已合并 main `d8f0a6a`（PR #69）；DR-047 采集目录管理已合并 main `0fbd2b5`（PR #72，main CI run 53121480279 success）**→ 之后 M4 收口；**DR-048 需求探针为 M4.1 比赛增强，已合并 main `3d0ef8c`，557 passed / 关键包 88% / E2E 48+9 skipped，尚未上线** |
+| 数据现状 | `product` 50 款、`evidence` 14067 条（2027-01-02 日批 #82 已完成采集/联想/归一化，embed_pending 续跑中）；`demand_probe` 60 条；`theme` 13 行；**`cluster` 4759 = draft 4718 + published 30 + archived 11**；`cluster_version` 30；**`intent_term` 89 行**；**迁移 `0006` 已应用（demand_probe）；`daily_update_log` 待 #82 收尾**；`data_cutoff=2026-12-31`；`task_run` 最新 #89 |
+| 技术债 | **98 条**（TD-001~TD-098；DR-048 新增 TD-095 语义同义合并/source_count 常为 1、TD-096 pg_trgm 关联性能与近似、TD-097 旧行不清理、TD-098 公开联想无 SLA/契约探针）；其余见 `docs/tech-debt.md`，无未处置条目 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 4 workers；api 8 进程；postgres max_connections=200） |
-| 分支 | `main` 最新 `0fbd2b5`（DR-047 PR #72 合并后）；当前分支 `docs/dr047-backfill`（文档回填） |
-| 最近 CI | PR #72 合并 `0fbd2b5`，main 推送 CI run 53121480279 四 check success；PR #72 CI run 53120546881 四 check success；文档回填 PR 待创建 |
+| 分支 | `main` 最新 `3d0ef8c`（DR-048 PR #78 合并后）；当前分支 `docs/dr048-backfill`（文档回填） |
+| 最近 CI | PR #78 合并 `3d0ef8c`，main 推送 CI run 53172135258 四 check success；PR #78 CI run 53170134400 四 check success；文档回填 PR #79（`docs/dr048-backfill`）CI 变更范围/密钥扫描 pass，前后端按路径跳过 |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
@@ -92,13 +92,29 @@
 | 未验证/遗留 | 未做 200 VU 压测（登录不在 M3/M4 在线性能门槛内；bcrypt cost 12 单次约 0.35s，已 `asyncio.to_thread` 避免阻塞）；管理员壳 E2E 依赖临时测试管理员（环境变量），默认跳过；未上线 |
 | 下一步 | ✅ 负责人授权后 squash 合并 main `abec1f5`，feature 分支已删，main 推送 CI（run 52769454585）success；下一步进入 DR-042 收藏与反馈（含账号删除，接入 `revoke_user_sessions` 与前端刷新 TD-083） |
 
-### 1.32 DR-048 需求探针设计简报（2027-01-01，待负责人确认 K1–K6）
+### 1.33 DR-048 需求探针做到哪了（2027-01-02，已合并 main `3d0ef8c`，PR #78）
+
+| 项 | 状态 |
+| --- | --- |
+| 功能点 | 三模板（有没有一个 App / 小程序 / 网站可以）× 百度/360/搜狗/B 站公开免登录联想 → 原始写 `suggest_term` → 清洗聚合 `demand_probe` → `/demand` Top 20 + 首页入口/Top 3 + 搜索兜底；并入每日 `collect_suggest`（不新增第 9 步） |
+| 数据 | 迁移 `0006`：`demand_probe`（唯一 normalized_term、来源数/排名/窗口天数/首末日期/原始样例、排序索引）；`alembic heads` = `0006` |
+| 后端 | `config/demand_probe.yaml` + `demand_probe_config.py`；四源适配器（百度 GB18030、搜狗 GB18030 + JSONP 尾部参数、360/B 站 JSON；结构异常 FetchError；无 Cookie；原始词 200 字截断）；规则清洗（25+ 前缀、黑名单、命中计数日志）；`GET /api/demand-probes`（独立 COUNT、Cache-Control 300s、pg_trgm 关联已发布簇）；TaskRun trace_id + 异常 rollback |
+| 前端 | `/demand` 深色 Top 20（来源/排名/窗口内出现天数/首末日期/关联证据/搜索互链/关注入口）、首页入口 + Top 3 预览、搜索空态/降级/无结果兜底、更新日志四源中文标签 |
+| 独立审查 | 首轮 0 Blocker / 4 Major / 10 Minor；4 Major（UTC 更新日、first_seen 跨窗口、trace_id/rollback、真实清洗）修复后增量复审 **0 Blocker / 0 Major** |
+| 门禁 | 后端全量 **557 passed**；关键包分支覆盖率 **88%**；ruff/format/mypy 全绿；前端 lint/tsc/24 单测/build；E2E **48 passed / 9 skipped**（既有 admin 夹具）；PR #78 CI 四 check 全绿，main CI run 53172135258 success |
+| 真实数据 | 四源真实响应成功；本机采集原始 94 条、清洗后 56–60 条需求句；`data_updated_at` 按 Asia/Shanghai 业务日 |
+| 已知边界 | `source_count` 常为 1（TD-095）；关联证据 pg_trgm 近似/O(探针×簇)（TD-096）；旧行不清理（TD-097）；公开联想无 SLA（TD-098）；未做 200 VU；**未上线** |
+| 下一步 | 本文档回填 PR → 比赛演示（`/`、`/demand`、搜索闭环）→ 二期评估语义归并/真实搜索量 |
+
+**场景示例（比赛演示）**：产品经理打开首页，点“需求探针 DEMAND PROBE →”进入 `/demand`；首屏看到“搜索意图覆盖，不是搜索量”。他看到“录入门禁卡”（360 #4、窗口内出现 1 天），点“在现有证据里搜”跳到 `/search?q=录入门禁卡`。搜索页给出最接近的已发布需求簇/证据，或明确告知暂无直接证据并给兜底；他回到 `/demand` 点底部“我要关注这类问题”，登录后写入运营候选池。整个过程不展示任何评论正文，需求句和数字均来自规则/SQL。
+
+### 1.32 DR-048 需求探针设计简报（2027-01-01，K1–K6 已确认）
 
 | 项 | 结果 |
 | --- | --- |
 | 设计简报 | `docs/design-briefs/DR-048.md`：三个需求模板（有没有一个 App/小程序/网站可以）× 四源公开联想（百度/360/搜狗/B 站）→ 清洗/去噪 → `demand_probe` Top 20 → `/demand` 页面与搜索互链 |
 | 关键推荐 | K1 三模板四源，B 站补充，抖音/微博/知乎无稳定免登录接口不接；K2 迁移 0006 `demand_probe` 聚合表 + 原始 `suggest_term`；K3 规则清洗/黑名单/来源覆盖+排名+连续天数排序，不调模型，明确“搜索意图覆盖不是搜索量”；K4 `/demand` + 首页入口 + 搜索互链；K5 并入现有 `collect_suggest` 步骤，不新增第 9 步，单源失败 partial、全失败 degraded；K6 10 天、E2E mock 外部、不接搜索量/付费/登录态 |
-| 下一步 | 本简报 PR → **等负责人逐项确认 K1–K6（确认前不写生产代码）** → 从 main 拉 `feature/DR-048-demand-probe`，按数据→采集→服务→API→页面 TDD 开发 → 独立审查 → PR |
+| 下一步 | ✅ 简报 PR #77 已合并；K1–K6 已确认，实现见 §1.33（PR #78 / main `3d0ef8c`） |
 
 ### 1.31 DR-047 采集目录管理做到哪了（2027-01-01，已合并 main `0fbd2b5`，PR #72）
 
