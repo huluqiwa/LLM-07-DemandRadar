@@ -24,6 +24,7 @@
 | DR-044 主题词表配置与试跑设计简报（K1–K6 已确认） | `docs/design-briefs/DR-044.md` |
 | DR-045 任务监控与更新日志设计简报（K1–K6 已确认） | `docs/design-briefs/DR-045.md` |
 | DR-046 每日调度设计简报（K1–K6 已确认） | `docs/design-briefs/DR-046.md` |
+| DR-047 采集目录管理设计简报（待 K1–K6 确认） | `docs/design-briefs/DR-047.md` |
 | 采哪些 App | `docs/product-candidates.md` |
 
 ## 目录约定
