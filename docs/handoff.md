@@ -6,7 +6,7 @@
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：**M3 已收口（负责人 2026-12-30 确认）**；M4 第一个功能点 **DR-041 鉴权登录已合并 main `abec1f5`（PR #54）**：注册/登录/刷新/登出/me + JWT 双令牌 + `/api/admin/*` 中间件 + 登录锁定 + JSONL 审计 + `/login`、`/register`、`/admin` 壳；本地门禁与 E2E 通过；独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已修复；main 推送 CI run 52769454585 success；DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，本地门禁 435 passed / 关键包 93% / 前端单测 21 / E2E 44；已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；**DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66）；DR-046 每日调度已合并 main `d8f0a6a`（PR #69，main CI run 53108537558 success；独立审查 4 轮 0B/0M/5m 可进 PR）**→ 之后 DR-047 |
+| 当前阶段 | 阶段三 层 1：**M3 已收口（负责人 2026-12-30 确认）**；M4 第一个功能点 **DR-041 鉴权登录已合并 main `abec1f5`（PR #54）**：注册/登录/刷新/登出/me + JWT 双令牌 + `/api/admin/*` 中间件 + 登录锁定 + JSONL 审计 + `/login`、`/register`、`/admin` 壳；本地门禁与 E2E 通过；独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已修复；main 推送 CI run 52769454585 success；DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，本地门禁 435 passed / 关键包 93% / 前端单测 21 / E2E 44；已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；**DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66）；DR-046 每日调度已合并 main `d8f0a6a`（PR #69，main CI run 53108537558 success；独立审查 4 轮 0B/0M/5m 可进 PR）**→ 之后 DR-047（设计简报待 K1–K6 确认） |
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行**；**迁移 `0004` 已应用（raw_review/task_run env、daily_update_log、notification_channel 空表）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
 | 技术债 | **92 条**（TD-001~TD-092；已完成 31 / 已采纳 30 / 已延后 30 / 已拒绝 1，无未处置条目）：DR-046 关闭 TD-088（联想采集器已实现）、TD-091（advisory lock 关闭并发创建），新增 TD-090（步骤数据写入无法回滚/旧批次孤儿）、TD-092（父任务扫描 1000 行/表达式索引）；DR-045 关闭 TD-023，更新 TD-004（已预留通知表/接口），新增 TD-087（进程内补跑不持久）、TD-089（监控有界 N+1/聚合索引取舍）；DR-044 关闭 TD-026/029/059/075，TD-027 保留已延后，新增 TD-086；其余见 `docs/tech-debt.md`；TD-077 已关闭 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 4 workers；api 8 进程；postgres max_connections=200） |
@@ -91,6 +91,14 @@
 | 新增技术债 | TD-078 自注册无邮箱验证/来源限流；TD-079 登出后 access 最长 2h 有效；TD-080 审计 JSONL 无轮转/保留自动化（含同步写/匿名 401 放大）；TD-081 过期/撤销 session 行不清理；TD-082 无后台踢下线/停用界面（服务层留 `revoke_user_sessions`）；TD-083 前端自动刷新未接线（DR-042 接入） |
 | 未验证/遗留 | 未做 200 VU 压测（登录不在 M3/M4 在线性能门槛内；bcrypt cost 12 单次约 0.35s，已 `asyncio.to_thread` 避免阻塞）；管理员壳 E2E 依赖临时测试管理员（环境变量），默认跳过；未上线 |
 | 下一步 | ✅ 负责人授权后 squash 合并 main `abec1f5`，feature 分支已删，main 推送 CI（run 52769454585）success；下一步进入 DR-042 收藏与反馈（含账号删除，接入 `revoke_user_sessions` 与前端刷新 TD-083） |
+
+### 1.30 DR-047 采集目录管理设计简报（2027-01-01，待负责人确认 K1–K6）
+
+| 项 | 结果 |
+| --- | --- |
+| 设计简报 | `docs/design-briefs/DR-047.md`：GWT-1~6；后台搜 App → 候选评分/评分数/近 30 日/覆盖 → 加入/停用/启用/改品类 → 单产品首次补采 → 目录状态；候选方案对比、迁移 `0005`、接口/CLI/页面、测试与风险 |
+| 关键推荐 | K1 iTunes Search + 评论第 1 页探针（并发 3/30 日/50 条封顶/缓存）；K2 `product` 加 `last_collected_at/status/error` 三列 + 迁移 0005；K3 首次补采只做 standalone 采集 + 定向归一化（5 分钟只承诺档案页可访问/证据/覆盖，主题与缺口分等次日 03:00）；K4 停用只关 `collect_enabled`、重复返回已存在、稀疏 409 可确认、品类必填且启用；K5 API/CLI 共用 `services/catalog.py` + 四类审计；K6 `/admin/catalog` + 代理白名单，E2E mock 外部搜索/加入，不做 200 VU/文件上传/批量导入 |
+| 下一步 | 本简报 PR → **等负责人逐项确认 K1–K6（确认前不写生产代码）** → 从 main 拉 `feature/DR-047-catalog-admin`，按数据→接口→界面 TDD 开发 → 独立审查（中风险：批量误加入/重复/停用误删/外部搜索限流）→ PR |
 
 ### 1.29 DR-046 每日调度做到哪了（2027-01-01，已合并 main `d8f0a6a`，PR #69）
 
