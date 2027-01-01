@@ -3,7 +3,7 @@
 :root {
   color-scheme: dark;
   --cyber-bg: #040814;
-  --cyber-panel: rgba(8, 18, 38, 0.78);
+  --cyber-panel: rgba(10, 23, 47, 0.94);
   --cyber-line: rgba(56, 189, 248, 0.18);
   --cyber-cyan: #22d3ee;
   --cyber-violet: #818cf8;
@@ -128,6 +128,9 @@
   background: var(--cyber-panel) !important;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.045);
 }
 
 .cyber-root .bg-slate-50,
@@ -154,7 +157,11 @@
 .cyber-root .border-slate-100,
 .cyber-root .border-slate-200,
 .cyber-root .border-slate-300 {
-  border-color: var(--cyber-line) !important;
+  border-color: rgba(56, 189, 248, 0.24) !important;
+}
+
+.cyber-root .ring-slate-200 {
+  --tw-ring-color: rgba(56, 189, 248, 0.22) !important;
 }
 
 .cyber-root .ring-slate-200,
