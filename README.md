@@ -25,6 +25,7 @@
 | DR-045 任务监控与更新日志设计简报（K1–K6 已确认） | `docs/design-briefs/DR-045.md` |
 | DR-046 每日调度设计简报（K1–K6 已确认） | `docs/design-briefs/DR-046.md` |
 | DR-047 采集目录管理设计简报（K1–K6 已确认） | `docs/design-briefs/DR-047.md` |
+| DR-048 需求探针（搜索意图信号）设计简报（待 K1–K6 确认） | `docs/design-briefs/DR-048.md` |
 | 采哪些 App | `docs/product-candidates.md` |
 
 ## 目录约定
