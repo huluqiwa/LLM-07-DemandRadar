@@ -16,27 +16,55 @@ function CutoffBadge({ cutoff }: { cutoff: string | null }) {
   );
 }
 
-function SiteHeader({ cutoff }: { cutoff: string | null }) {
+function SiteHeader({ cutoff, total }: { cutoff: string | null; total: number }) {
   return (
-    <header className="border-b border-slate-200 bg-white">
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+    <header className="relative overflow-hidden border-b border-slate-200 bg-white">
+      <div className="pointer-events-none absolute -right-24 -top-40 h-96 w-96 rounded-full bg-cyan-400/15 blur-3xl" />
+      <div className="pointer-events-none absolute -left-24 top-24 h-72 w-72 rounded-full bg-violet-500/15 blur-3xl" />
+      <div className="cyber-radar pointer-events-none absolute -right-20 top-8 hidden lg:block" aria-hidden>
+        <span className="cyber-radar-sweep" />
+      </div>
+      <div className="relative mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm font-semibold tracking-wide text-slate-500">
-            需求雷达 Demand Radar
-          </p>
+          <div className="flex items-center gap-3">
+            <span className="cyber-live-dot" aria-hidden />
+            <p className="cyber-eyebrow">DEMAND RADAR // LIVE INTELLIGENCE</p>
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             <CutoffBadge cutoff={cutoff} />
             <span data-auth-nav-slot />
           </div>
         </div>
-        <h1 className="mt-3 max-w-3xl text-2xl font-bold leading-tight tracking-tight text-slate-900 sm:text-3xl">
-          把用户的真实抱怨，变成可溯源的需求判断。
+        <h1 className="cyber-display mt-4 max-w-4xl text-3xl font-black leading-[1.06] tracking-[-0.04em] sm:text-5xl">
+          把用户的真实抱怨，
+          <br className="hidden sm:block" />
+          变成可溯源的需求判断。
         </h1>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">
+        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-600">
           每天从应用商店公开评论里采集真实反馈，按主题归簇，让产品经理在 3 分钟内判断一个痛点值不值得做。
         </p>
-        <div className="mt-6 max-w-2xl">
+        <div className="mt-5 max-w-2xl">
           <SearchForm />
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 font-mono text-[0.65rem] tracking-[0.12em] text-slate-500">
+          <span>
+            <span className="text-cyan-300">PUBLISHED</span>{" "}
+            <b className="text-base font-semibold text-slate-900">{total}</b>
+          </span>
+          <span className="text-slate-400">/</span>
+          <span>
+            <span className="text-cyan-300">SIGNAL</span> LIVE
+          </span>
+          <span className="text-slate-400">/</span>
+          <span>
+            <span className="text-cyan-300">LATENCY</span> ≤3 MIN
+          </span>
+        </div>
+        <div className="mt-5 hidden flex-wrap gap-x-6 gap-y-2 border-t border-slate-200 pt-3 font-mono text-[0.6rem] tracking-[0.16em] text-slate-500 2xl:flex">
+          <span>SOURCE / APP STORE REVIEWS</span>
+          <span>SOURCE / BAIDU SUGGEST</span>
+          <span>CYCLE / DAILY 03:00</span>
+          <span className="text-cyan-300">STATUS / ONLINE</span>
         </div>
       </div>
     </header>
@@ -114,9 +142,9 @@ export function HomePageView({
 
   return (
     <div className="flex min-h-screen flex-col">
-      <SiteHeader cutoff={cutoff} />
+      <SiteHeader cutoff={cutoff} total={data?.total ?? 0} />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 sm:px-6 lg:px-8">
         {data === null ? (
           <DegradedState />
         ) : data.items.length === 0 ? (
@@ -125,7 +153,8 @@ export function HomePageView({
           <section aria-labelledby="ranking-heading">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
-                <h2 id="ranking-heading" className="text-xl font-bold tracking-tight text-slate-900">
+                <p className="cyber-eyebrow">SIGNAL BOARD // RANKED DEMAND</p>
+                <h2 id="ranking-heading" className="mt-1 text-2xl font-black tracking-tight text-slate-900">
                   需求榜 Top {data.size}
                 </h2>
                 <p className="mt-1 text-sm text-slate-600">
@@ -136,7 +165,7 @@ export function HomePageView({
               </div>
             </div>
 
-            <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {data.items.map((cluster, index) => (
                 <ClusterCard key={cluster.id} rank={index + 1} cluster={cluster} />
               ))}

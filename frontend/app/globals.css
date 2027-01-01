@@ -1,14 +1,27 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: dark;
+  --cyber-bg: #040814;
+  --cyber-panel: rgba(8, 18, 38, 0.78);
+  --cyber-line: rgba(56, 189, 248, 0.18);
+  --cyber-cyan: #22d3ee;
+  --cyber-violet: #818cf8;
+  --cyber-text: #e6f1ff;
+  --cyber-muted: #8fa8c4;
+}
+
 @layer base {
   html {
-    color-scheme: light;
+    color-scheme: dark;
+    background: var(--cyber-bg);
   }
 
   body {
     margin: 0;
-    background-color: #f8fafc;
-    color: #0f172a;
+    min-height: 100vh;
+    background: var(--cyber-bg);
+    color: var(--cyber-text);
     font-family:
       ui-sans-serif,
       system-ui,
@@ -17,5 +30,312 @@
       "PingFang SC",
       "Microsoft YaHei",
       sans-serif;
+    font-feature-settings: "ss01" 1, "cv01" 1;
+  }
+
+  ::selection {
+    background: rgba(34, 211, 238, 0.35);
+    color: #ffffff;
+  }
+
+  input,
+  textarea,
+  select {
+    color-scheme: dark;
+  }
+}
+
+/* 赛博背景：极光光晕 + 网格 + 扫描线，纯 CSS，不阻塞首屏。 */
+.cyber-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 70% 55% at 15% -10%, rgba(34, 211, 238, 0.24), transparent 60%),
+    radial-gradient(ellipse 55% 45% at 95% 5%, rgba(129, 140, 248, 0.22), transparent 65%),
+    radial-gradient(ellipse 65% 50% at 50% 110%, rgba(14, 165, 233, 0.12), transparent 70%),
+    linear-gradient(180deg, #050b18 0%, #030712 55%, #02040a 100%);
+}
+
+.cyber-bg::before {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background-image:
+    linear-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+  background-size: 54px 54px;
+  mask-image: radial-gradient(ellipse at 50% 25%, #000 0%, transparent 72%);
+  transform: perspective(600px) rotateX(58deg) translateY(-18%);
+  transform-origin: center top;
+  opacity: 0.55;
+}
+
+.cyber-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent 0,
+    transparent 3px,
+    rgba(148, 163, 184, 0.035) 3px,
+    rgba(148, 163, 184, 0.035) 4px
+  );
+  animation: cyber-scan 9s linear infinite;
+}
+
+@keyframes cyber-scan {
+  from { transform: translateY(-8px); }
+  to { transform: translateY(8px); }
+}
+
+.cyber-display {
+  background: linear-gradient(100deg, #f8fbff 0%, #67e8f9 38%, #a5b4fc 72%, #f8fbff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  text-shadow: 0 0 40px rgba(34, 211, 238, 0.18);
+}
+
+.cyber-eyebrow {
+  color: var(--cyber-cyan) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.cyber-live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #34d399;
+  box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.14), 0 0 14px rgba(52, 211, 153, 0.8);
+  animation: cyber-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes cyber-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.82); }
+}
+
+/* 深色化最小原语与既有页面：不改变信息结构，只换视觉皮肤。 */
+.cyber-root .bg-white {
+  background: var(--cyber-panel) !important;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.cyber-root .bg-slate-50,
+.cyber-root .bg-slate-100 {
+  background: rgba(15, 30, 58, 0.68) !important;
+}
+
+.cyber-root .text-slate-900,
+.cyber-root .text-slate-950,
+.cyber-root .text-slate-800,
+.cyber-root .text-slate-700 {
+  color: var(--cyber-text) !important;
+}
+
+.cyber-root .text-slate-600,
+.cyber-root .text-slate-500 {
+  color: var(--cyber-muted) !important;
+}
+
+.cyber-root .text-slate-400 {
+  color: #64748b !important;
+}
+
+.cyber-root .border-slate-100,
+.cyber-root .border-slate-200,
+.cyber-root .border-slate-300 {
+  border-color: var(--cyber-line) !important;
+}
+
+.cyber-root .ring-slate-200,
+.cyber-root .ring-slate-300 {
+  --tw-ring-color: var(--cyber-line) !important;
+}
+
+.cyber-root .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+.cyber-root .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--cyber-line) !important;
+}
+
+.cyber-root .bg-emerald-50 {
+  background: rgba(6, 78, 59, 0.32) !important;
+}
+.cyber-root .text-emerald-800,
+.cyber-root .text-emerald-700 {
+  color: #6ee7b7 !important;
+}
+.cyber-root .ring-emerald-200 {
+  --tw-ring-color: rgba(16, 185, 129, 0.35) !important;
+}
+.cyber-root .bg-amber-50 {
+  background: rgba(120, 53, 15, 0.28) !important;
+}
+.cyber-root .text-amber-950,
+.cyber-root .text-amber-900,
+.cyber-root .text-amber-800 {
+  color: #fcd34d !important;
+}
+.cyber-root .ring-amber-200 {
+  --tw-ring-color: rgba(245, 158, 11, 0.35) !important;
+}
+.cyber-root .bg-rose-50 {
+  background: rgba(127, 29, 29, 0.28) !important;
+}
+.cyber-root .text-rose-950,
+.cyber-root .text-rose-900,
+.cyber-root .text-rose-800,
+.cyber-root .text-rose-700 {
+  color: #fda4af !important;
+}
+.cyber-root .ring-rose-200 {
+  --tw-ring-color: rgba(244, 63, 94, 0.35) !important;
+}
+.cyber-root .bg-sky-50 {
+  background: rgba(8, 47, 73, 0.55) !important;
+}
+.cyber-root .text-sky-800,
+.cyber-root .text-sky-700 {
+  color: #67e8f9 !important;
+}
+.cyber-root .ring-sky-200 {
+  --tw-ring-color: rgba(56, 189, 248, 0.35) !important;
+}
+
+.cyber-root input,
+.cyber-root textarea,
+.cyber-root select {
+  background: rgba(6, 18, 38, 0.86) !important;
+  border-color: rgba(56, 189, 248, 0.24) !important;
+  color: var(--cyber-text) !important;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.03);
+}
+
+.cyber-root input::placeholder,
+.cyber-root textarea::placeholder {
+  color: #5b7190 !important;
+}
+
+.cyber-root input:focus,
+.cyber-root textarea:focus,
+.cyber-root select:focus {
+  border-color: rgba(34, 211, 238, 0.75) !important;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.14), 0 0 28px rgba(34, 211, 238, 0.12) !important;
+  outline: none !important;
+}
+
+.cyber-root button.bg-slate-900,
+.cyber-root a.bg-slate-900 {
+  background: linear-gradient(120deg, #22d3ee, #818cf8) !important;
+  color: #03111f !important;
+  box-shadow: 0 0 24px rgba(34, 211, 238, 0.24);
+}
+
+.cyber-root button.bg-slate-900:hover,
+.cyber-root a.bg-slate-900:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 0 34px rgba(129, 140, 248, 0.38);
+}
+
+.cyber-root .shadow-sm {
+  box-shadow: 0 20px 60px rgba(2, 8, 23, 0.35) !important;
+}
+
+.cyber-root header.bg-white,
+.cyber-root footer.bg-white {
+  background: rgba(4, 10, 24, 0.72) !important;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.cyber-root table thead {
+  color: #7dd3fc !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.cyber-root table tbody tr:hover {
+  background: rgba(34, 211, 238, 0.055) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cyber-bg::after,
+  .cyber-live-dot {
+    animation: none;
+  }
+}
+
+
+/* 半透明 slate 背景（Tailwind 的 /xx 变体）统一压暗，避免卡片发灰。 */
+.cyber-root [class*="bg-slate-50/"],
+.cyber-root [class*="bg-slate-100/"] {
+  background: rgba(8, 20, 42, 0.62) !important;
+}
+
+.cyber-root [data-testid="auth-nav"] a {
+  color: #a5f3fc !important;
+  text-decoration-color: rgba(34, 211, 238, 0.55) !important;
+}
+
+.cyber-root [data-testid="auth-nav"] a:hover {
+  color: #ffffff !important;
+}
+
+.cyber-root [data-testid="auth-nav"] span {
+  color: #64748b !important;
+}
+
+
+/* 首页右上角雷达装饰：同心圆 + 旋转扫描，纯 CSS。 */
+.cyber-radar {
+  width: 420px;
+  height: 420px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 211, 238, 0.18);
+  background:
+    repeating-radial-gradient(circle, rgba(34, 211, 238, 0.16) 0 1px, transparent 1px 64px),
+    radial-gradient(circle, rgba(34, 211, 238, 0.06), transparent 65%);
+  box-shadow: inset 0 0 80px rgba(34, 211, 238, 0.06), 0 0 80px rgba(129, 140, 248, 0.08);
+}
+
+.cyber-radar::before,
+.cyber-radar::after {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  border-radius: 999px;
+  border: 1px solid rgba(129, 140, 248, 0.16);
+}
+
+.cyber-radar::after {
+  inset: 28%;
+  border-color: rgba(34, 211, 238, 0.14);
+}
+
+.cyber-radar-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: conic-gradient(from 0deg, transparent 0deg 300deg, rgba(34, 211, 238, 0.42) 355deg, transparent 360deg);
+  mask-image: radial-gradient(circle, transparent 0 12%, #000 12% 100%);
+  animation: cyber-radar-spin 7s linear infinite;
+}
+
+@keyframes cyber-radar-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cyber-radar-sweep {
+    animation: none;
   }
 }
