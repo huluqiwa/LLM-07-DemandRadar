@@ -2,7 +2,7 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2027-01-01 · **M3 已收口并获负责人确认**；M4 DR-041 已合并 main `abec1f5`；DR-042 收藏与反馈已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；**DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）并回填 `ee3bf4f`（PR #64）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66，main CI run 53008774963 success；设计简报 PR #65 合并 `ca0eb5c`；独立审查 3 轮 0B/0M/4m 可合并）**；DR-046 每日调度已合并 main `d8f0a6a`（PR #69，main CI run 53108537558 success）；DR-047 采集目录管理已合并 main `0fbd2b5`（PR #72，main CI run 53121480279 success；独立审查 3 轮 0B/0M/4m 可进 PR）
+## 1. 当前状态（2027-01-01 · **M3 已收口并获负责人确认**；M4 DR-041 已合并 main `abec1f5`；DR-042 收藏与反馈已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；**DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）并回填 `ee3bf4f`（PR #64）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66，main CI run 53008774963 success；设计简报 PR #65 合并 `ca0eb5c`；独立审查 3 轮 0B/0M/4m 可合并）**；DR-046 每日调度已合并 main `d8f0a6a`（PR #69，main CI run 53108537558 success）；DR-047 采集目录管理已合并 main `0fbd2b5`（PR #72，main CI run 53121480279 success；独立审查 3 轮 0B/0M/4m 可进 PR）；**M4 已按比赛豁免收口（`docs/milestone-M4-closure.md`，3 天 soak/人工截图/独立冒烟未满足，负责人 2027-01-01 豁免）**
 
 | 项 | 状态 |
 | --- | --- |
@@ -102,7 +102,7 @@
 | 关键技术点/坑 | ① 补采 task_run 必须保留 source=admin_catalog（collection task_run_id 分支曾覆盖为 appstore_review，已修并加断言）；② 收录扫描静态主题词，服务/路由文案用“收录”而非“加入”；③ `catalog_backfill` 监控项 kind=pipeline，避免污染更新日志 source_added；④ E2E 搜索/收录全部 route mock，避免真实 iTunes 和产品表污染；⑤ 目录变更先 commit 再写审计（审计失败只告警，非事务一致；崩溃可能缺一条审计，运营变更以 DB 为准）；⑥ `catalog_backfill` task_run 的 error_message 先存 `{product_id,track_id}`，采集成功/失败后被 collection 的 issues 覆盖，产品关联以 `trace_id=catalog:<id>` 和 product 状态为准 |
 | 新增/更新技术债 | 新增 TD-093（API 进程内补采不持久，stale 重试）、TD-094（第 1 页探针近似/50 条封顶）；合计 94 条（已完成 31 / 已采纳 32 / 已延后 30 / 已拒绝 1） |
 | 未验证/遗留 | 待独立复审；未做 200 VU（后台低频）；真实 iTunes 搜索/收录未在 E2E 访问（MockTransport/路由 mock）；主题/缺口分等次日 03:00；未上线 |
-| 下一步 | ✅ PR #72 已合并 main `0fbd2b5`，main CI run 53121480279 success；文档回填 PR → 然后 M4 收口 |
+| 下一步 | ✅ PR #72 已合并 main `0fbd2b5`；M4 已按比赛豁免收口（`docs/milestone-M4-closure.md`）→ 进入层 3 比赛演示准备 |
 
 ### 1.30 DR-047 采集目录管理设计简报（2027-01-01，K1–K6 已确认）
 
