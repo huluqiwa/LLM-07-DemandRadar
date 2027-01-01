@@ -399,7 +399,7 @@
 - **修复后复测（实现者）**：后端全量 **516 passed**（新增 40 项：`test_daily_units.py` 8 + `test_daily_pipeline.py` 28 + `test_suggest_collector_units.py` 4），关键包分支覆盖率 **90%**（全量 app 89%，CI 门槛 85%）；ruff/format/mypy 与静态词表/意图种子词扫描通过；前端 lint/typecheck/`test:unit` 24/build 通过；Playwright E2E **50 passed / 1 skipped**（跳过为既有 `admin-clusters` 门禁满足夹具缺失，本点无新增页面）；`alembic` 0004 head。E2E 测试用户/反馈/日志/缓存键已清理（用户 1、feedback 0、session 0、daily_update_log 0、draft 4670）。
 - **未验证/如实记录**：复审未复跑全量/E2E（只读审查 + 引用实现者门禁结果）；未做 200 VU 压测（夜批低频，TD-025 时长目标留 M4 收口实测）；worker/scheduler 容器在 E2E 前临时停止、未做真实全链路夜批冒烟；未上线。
 - **新增/更新技术债**：TD-088 已完成（联想采集器）、TD-091 已完成（advisory lock 关闭并发创建）；TD-090 保留（步骤数据写入无法回滚/外部 HTTP 重复）；新增 TD-092（父任务扫描 1000 行/表达式索引）；合计 92 条（已完成 31 / 已采纳 30 / 已延后 30 / 已拒绝 1）。
-- **PR / CI / 合并**：待回填。
+- **PR / CI / 合并**：PR #69（`feature/DR-046-daily-scheduler`，3 个提交：`6e9e5bc` 后端 / `e5b8127` 前端 / `69a759a` 文档）PR CI run 53031233046 四 check 全绿（变更范围识别 / 密钥扫描 / 后端门禁 2m35s / 前端门禁 33s）；负责人确认后 squash 合并 main `d8f0a6a`、feature 分支已删，main 推送 CI run 53108537558 四 check success。
 
 ## 特别约定
 

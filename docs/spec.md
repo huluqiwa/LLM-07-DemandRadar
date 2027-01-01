@@ -321,7 +321,7 @@
 
 **依赖**：DR-012、DR-013、DR-021、DR-022、DR-023、DR-045。**风险**：中。
 
-**实现结果（2027-01-01，K1–K6 已按推荐确认；实现分支 `feature/DR-046-daily-scheduler`）**：
+**实现结果（2027-01-01，K1–K6 已按推荐确认；PR #69 已合并 main `d8f0a6a`，main CI run 53108537558 success）**：
 - 调度拓扑：`scheduler.py` 按业务时区 `config/daily.yaml` 的 `run_time`（默认 03:00）每个 tick 检查，到点且业务日无 `daily_collect` 父 `task_run` 时创建 running 父任务（source=scheduler），不执行长任务；`worker.py` 轮询领取 running 父任务并执行八步，保留心跳与优雅退出；scheduler/worker 重启按父任务与父 JSON 步骤状态判重/续跑；worker 与 CLI 用父 JSON owner token + `claimed_at` 6h 租约、每步续租、行锁校验 owner（fencing），失败/结束释放，避免同一天被双执行。
 - 八步：`refresh_products`（iTunes lookup 批量刷新评分/评分数/版本，lookup 缺字段保留旧值并降级，刷新 `added_count=0`）、`collect_reviews`（复用采集，today=业务日）、`collect_suggest`（新增百度联想公开接口采集器 source=`suggest_baidu`，品类名+主题关键词种子，写 `suggest_term`；独立 5s 客户端、连续失败熔断、端点 `{seed}` 校验）、`normalize_and_dedup`、`embed_pending`、`classify_themes`、`cluster_and_metrics`（归簇 + 指标两个子 task_run）、`write_daily_log`（复用 DR-045，写自己的子 task_run）；每步调用既有 service 并保留自己的 task_run；`failed` 停止后续，`partial/degraded` 继续且父任务最终 partial；步骤超时按 `step_timeout_seconds` 视为 failed，并把遗留 running 子任务标 failed；父任务 `error_message` JSON 记录步骤状态/耗时/子 task_run。
 - 配置/兼容：新增 `config/daily.yaml` + `daily_config.py`（八步顺序、run_time、tick/poll、step 7200s/claim 21600s、批次上限校验，`_bootstrap` 加载）；`config/collector.yaml` 增加 `suggest` 段（端点/超时 5s/重试 2/间隔/种子与结果上限/熔断阈值）；`config/tasks.yaml` 增加 `daily_collect` 与 `suggest_baidu` 监控项；无新迁移。
