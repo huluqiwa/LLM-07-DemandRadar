@@ -1,0 +1,104 @@
+# demand_probe.yaml — DR-048 需求探针（公开搜索联想；免登录）
+enabled: true
+task_source: demand_probe
+templates:
+  - "有没有一个App可以"
+  - "有没有一个小程序可以"
+  - "有没有一个网站可以"
+strip_prefixes:
+  - "有没有什么App可以"
+  - "有没有什么小程序可以"
+  - "有没有什么网站可以"
+  - "有没有什么可以"
+  - "有没有App可以"
+  - "有没有小程序可以"
+  - "有没有网站可以"
+  - "有没有可以"
+  - "有什么好的App可以"
+  - "有什么好的小程序可以"
+  - "有什么好的网站可以"
+  - "有什么App可以"
+  - "有什么小程序可以"
+  - "有什么网站可以"
+  - "有什么办法可以"
+  - "什么App可以"
+  - "什么小程序可以"
+  - "什么网站可以"
+  - "一个App可以"
+  - "一个小程序可以"
+  - "一个网站可以"
+  - "App可以"
+  - "小程序可以"
+  - "网站可以"
+  - "有没有"
+sources:
+  baidu:
+    label: 百度
+    enabled: true
+    mode: baidu_jsonp
+    encoding: gb18030
+    endpoint: "https://suggestion.baidu.com/su?wd={seed}"
+  "360":
+    label: "360"
+    enabled: true
+    mode: json_360
+    encoding: utf-8
+    endpoint: "https://sug.so.360.cn/suggest?word={seed}&encodein=utf-8&encodeout=utf-8"
+  sogou:
+    label: 搜狗
+    enabled: true
+    mode: sogou_jsonp
+    encoding: gb18030
+    endpoint: "https://sor.html5.qq.com/api/getsug?key={seed}"
+  bilibili:
+    label: B站
+    enabled: true
+    mode: json_bilibili
+    encoding: utf-8
+    endpoint: "https://s.search.bilibili.com/main/suggest?term={seed}"
+max_results_per_source: 10
+request_timeout_seconds: 8
+max_retries: 1
+backoff_base_seconds: 0.5
+backoff_max_seconds: 5
+request_interval_seconds: 0.3
+window_days: 7
+min_term_chars: 4
+max_term_chars: 60
+max_raw_chars: 200
+max_examples: 5
+related_match_threshold: 0.2
+blocklist_patterns:
+  - "赚钱"
+  - "开奖"
+  - "赌"
+  - "贷款"
+  - "破解"
+  - "查个人信息"
+  - "定位别人"
+  - "色情"
+  - "约炮"
+  - "免费领取"
+  - "查对方"
+  - "搜集对方"
+  - "手写签名"
+  - "监听"
+  - "跟踪"
+  - "个人信息"
+  - "^玩的游戏$"
+  - "^看韩剧的?$"
+  - "^锁应用的?$"
+  - "^可以看动漫的网站有没有$"
+  - "^看所有电视剧$"
+  - "^搜小说情节$"
+  - "^跳转浏览器$"
+  - "^直接玩游戏不用登$"
+  - "^入手的app$"
+  - "^看抖音"
+  - "^直接看的网站$"
+  - "^有网站吗"
+  - "^了解全世界的事情$"
+  - "^看以往试卷"
+  - "^(怎么|如何|在哪)"
+  - "找到他|查他是谁"
+  - "(?i)^(免费)?下载.*(歌曲|音乐|mp3|游戏)$"

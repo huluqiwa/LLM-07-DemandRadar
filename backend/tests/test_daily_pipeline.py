@@ -15,8 +15,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.collector.base import FetchError, PageResult, RawReviewItem
 from app.config import get_settings
-from app.models.catalog import Category, Evidence, Product, SuggestTerm
-from app.models.tasks import TaskRun
+from app.models.catalog import Category, DemandProbe, Evidence, Product, SuggestTerm
+from app.models.tasks import DailyUpdateLog, TaskRun
 from app.models.theme import Theme
 from app.services import (
     daily_pipeline,
@@ -144,6 +144,16 @@ class _FakeSuggestSource:
         return ["联想词甲", "联想词乙"]
 
 
+class _FakeDemandSource:
+    """需求探针假源：每个模板返回同一条可清洗需求句。"""
+
+    key = "baidu"
+    label = "百度"
+
+    async def fetch_seed(self, client: Any, seed: str) -> list[str]:
+        return [f"{seed}记录单词"]
+
+
 class _FakeEmbedder:
     async def embed(self, texts: list[str]) -> list[list[float]]:
         return [[0.01] * 1024 for _ in texts]
@@ -186,6 +196,7 @@ def _context(track_id: int, day: date, product: Product) -> DailyContext:
         http_client=_FakeHttp(track_id, day),
         suggest_client=_FakeHttp(track_id, day),
         embedder=_FakeEmbedder(),
+        demand_sources=[],
     )
 
 
@@ -242,6 +253,51 @@ async def test_daily_pipeline_runs_eight_steps(env: Any, monkeypatch: pytest.Mon
     ).scalar_one()
     # refresh/collect/suggest/normalize/embed/classify（6）+ 归簇与指标（2）+ 更新日志（1）。
     assert child_runs == 9
+
+
+async def test_daily_pipeline_runs_demand_probe_inside_suggest_step(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GWT-5：需求探针并入 collect_suggest 步骤，不新增第 9 步，子任务与聚合都留痕。"""
+    session, _factory = env
+    day = _business_date()
+    await _seed(session, track_id=991101, day=day)
+    product = (await session.execute(select(Product))).scalars().one()
+    context = _context(991101, day, product)
+    context.demand_sources = [_FakeDemandSource()]
+
+    async def _fake_invalidate(*, reason: str, **kwargs: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(update_log_service, "invalidate_public_caches", _fake_invalidate)
+    parent, _ = await ensure_daily_job(session, day, source="cli", trigger="cli")
+    summary = await execute_daily_pipeline(session, int(parent.id), context=context)
+
+    assert summary.status == "success"
+    assert len(summary.steps) == 8
+    suggest_step = next(step for step in summary.steps if step["name"] == "collect_suggest")
+    assert suggest_step["status"] == "success"
+    assert len(suggest_step["task_run_ids"]) == 2
+    assert suggest_step["detail"]["demand"]["status"] == "success"
+    assert suggest_step["detail"]["demand"]["templates_total"] == 3
+    assert suggest_step["detail"]["demand"]["raw_added"] == 3
+
+    demand_runs = (
+        (await session.execute(select(TaskRun).where(TaskRun.task_name == "collect_demand_probe")))
+        .scalars()
+        .all()
+    )
+    assert len(demand_runs) == 1
+    assert demand_runs[0].source == "demand_probe"
+    assert demand_runs[0].trace_id
+    probes = (await session.execute(select(DemandProbe))).scalars().all()
+    assert len(probes) == 1
+    assert probes[0].term == "记录单词"
+    assert probes[0].source_count == 1
+    update_log = (await session.execute(select(DailyUpdateLog))).scalars().one()
+    # DR-046 的 suggest_baidu 与 DR-048 的 baidu 是两类原始联想，更新日志分别计数。
+    assert update_log.source_added.get("suggest_baidu") == 6
+    assert update_log.source_added.get("baidu") == 3
 
 
 async def test_daily_pipeline_failure_stops_following_steps(

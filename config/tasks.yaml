@@ -62,3 +62,8 @@ monitor_tasks:
     task_name: catalog_backfill
     label: 采集目录补采
     kind: pipeline
+  - key: demand_probe
+    source: demand_probe
+    task_name: collect_demand_probe
+    label: 需求探针
+    kind: pipeline

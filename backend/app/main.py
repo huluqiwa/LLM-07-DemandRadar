@@ -22,6 +22,7 @@ from app.cluster_angles import get_cluster_angles_config
 from app.config import get_settings
 from app.daily_config import get_daily_config
 from app.db import get_session_factory
+from app.demand_probe_config import get_demand_probe_config
 from app.errors import error_response, get_trace_id
 from app.feedback_config import get_feedback_config
 from app.models.users import AppUser
@@ -263,6 +264,7 @@ def _bootstrap() -> None:
     get_tasks_config()
     get_daily_config()
     get_catalog_config()
+    get_demand_probe_config()
     get_search_config()
     get_conclusion_templates()
     logging.basicConfig(

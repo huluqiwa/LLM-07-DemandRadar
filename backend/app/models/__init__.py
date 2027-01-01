@@ -1,7 +1,7 @@
 """ORM 模型包。导入本包即把所有表注册进 `Base.metadata`。"""
 
 from app.models.base import Base
-from app.models.catalog import Category, Evidence, Product, RawReview, SuggestTerm
+from app.models.catalog import Category, DemandProbe, Evidence, Product, RawReview, SuggestTerm
 from app.models.metrics import Snapshot
 from app.models.search import IntentTerm
 from app.models.tasks import DailyUpdateLog, NotificationChannel, TaskRun, TaskState
@@ -23,6 +23,7 @@ __all__ = [
     "Cluster",
     "ClusterEvidence",
     "ClusterVersion",
+    "DemandProbe",
     "Evidence",
     "ExportLog",
     "Favorite",

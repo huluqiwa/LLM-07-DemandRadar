@@ -19,13 +19,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.collector.appstore import AppStoreReviewSource
 from app.collector.config import get_collector_config
+from app.collector.demand_sources import build_demand_sources
 from app.collector.suggest import BaiduSuggestSource
 from app.config import get_settings
 from app.daily_config import DailyConfig, get_daily_config
+from app.demand_probe_config import get_demand_probe_config
 from app.embedding import create_embedding_client
 from app.models.tasks import TaskRun
 from app.services import clusters as clusters_service
 from app.services import collection as collection_service
+from app.services import demand_probe as demand_probe_service
 from app.services import evidence as evidence_service
 from app.services import metrics as metrics_service
 from app.services import product_refresh as product_refresh_service
@@ -45,7 +48,7 @@ _BATCH_TOKEN: ContextVar[str | None] = ContextVar("daily_batch_token", default=N
 STEP_CHILD_TASKS: dict[str, tuple[str, ...]] = {
     "refresh_products": ("refresh_products",),
     "collect_reviews": ("collect_appstore_reviews",),
-    "collect_suggest": ("collect_suggest_terms",),
+    "collect_suggest": ("collect_suggest_terms", "collect_demand_probe"),
     "normalize_and_dedup": ("normalize_evidence",),
     "embed_pending": ("embed_pending",),
     "classify_themes": ("classify_themes",),
@@ -63,6 +66,7 @@ class DailyContext:
     http_client: Any
     suggest_client: Any
     embedder: Any
+    demand_sources: list[Any]
 
 
 @dataclass(slots=True)
@@ -100,12 +104,14 @@ def build_daily_context() -> DailyContext:
     cfg = get_collector_config()
     if cfg.suggest is None:
         raise RuntimeError("config/collector.yaml 缺少 suggest 段")
+    demand_cfg = get_demand_probe_config()
     return DailyContext(
         review_source=AppStoreReviewSource(cfg.appstore, tz_name=get_settings().tz),
         suggest_source=BaiduSuggestSource(cfg.suggest),
         http_client=httpx.AsyncClient(timeout=cfg.appstore.request_timeout_seconds),
         suggest_client=httpx.AsyncClient(timeout=cfg.suggest.timeout_seconds),
         embedder=create_embedding_client(),
+        demand_sources=build_demand_sources(demand_cfg) if demand_cfg.enabled else [],
     )
 
 
@@ -409,10 +415,25 @@ async def _run_step(
             max_consecutive_failures=suggest_cfg.max_consecutive_failures,
             trace_id=_BATCH_TOKEN.get(),
         )
+        parts: list[Any] = [result]
+        status = _step_status(result)
+        if context.demand_sources and get_demand_probe_config().enabled:
+            demand = await demand_probe_service.collect_demand_probe(
+                session,
+                context.demand_sources,
+                client=context.suggest_client,
+                fetched_date=business_date,
+                trace_id=_BATCH_TOKEN.get(),
+            )
+            parts.append(demand)
+            status = max((status, _step_status(demand)), key=lambda value: SEVERITY.get(value, 3))
         return {
-            "status": _step_status(result),
-            "task_run_ids": _task_ids([result]),
-            "detail": _detail(result),
+            "status": status,
+            "task_run_ids": _task_ids(parts),
+            "detail": {
+                "theme": _detail(result),
+                "demand": _detail(parts[-1]) if len(parts) > 1 else None,
+            },
         }
     if name == "normalize_and_dedup":
         result = await evidence_service.normalize_pending(

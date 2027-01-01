@@ -75,3 +75,53 @@ async def fetch_json(
             await asyncio.sleep(delay)
             delay = min(delay * 2, backoff_max_seconds)
     raise FetchError(f"retries exhausted ({attempts} attempts): {last_error}")
+
+
+async def fetch_text(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    encoding: str = "utf-8",
+    max_retries: int,
+    backoff_base_seconds: float,
+    backoff_max_seconds: float,
+    headers: dict[str, str] | None = None,
+    request_timeout: float | None = None,
+) -> str:
+    """GET 并解码文本（支持搜狗等非 UTF-8 响应），重试语义与 fetch_json 一致。"""
+    attempts = max_retries + 1
+    delay = backoff_base_seconds
+    last_error = "unknown"
+    for attempt in range(1, attempts + 1):
+        try:
+            if request_timeout is None:
+                resp = await client.get(url, headers=headers)
+            else:
+                resp = await client.get(url, headers=headers, timeout=request_timeout)
+        except httpx.TimeoutException:
+            last_error = f"timeout: {url}"
+        except httpx.HTTPError as exc:
+            last_error = f"http error: {exc}"
+        else:
+            if resp.status_code == 200:
+                try:
+                    return resp.content.decode(encoding, errors="replace")
+                except LookupError as exc:
+                    raise FetchError(f"unknown encoding {encoding}: {url}") from exc
+            if resp.status_code not in _RETRYABLE_STATUS:
+                raise FetchError(
+                    f"unexpected status {resp.status_code}: {url}",
+                    status_code=resp.status_code,
+                )
+            last_error = f"status {resp.status_code}: {url}"
+        if attempt < attempts:
+            logger.warning(
+                "fetch text failed (attempt %d/%d): %s; retry in %.1fs",
+                attempt,
+                attempts,
+                last_error,
+                delay,
+            )
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, backoff_max_seconds)
+    raise FetchError(f"retries exhausted ({attempts} attempts): {last_error}")
