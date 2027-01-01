@@ -11,7 +11,7 @@
 | 技术债 | **98 条**（TD-001~TD-098；DR-048 新增 TD-095 语义同义合并/source_count 常为 1、TD-096 pg_trgm 关联性能与近似、TD-097 旧行不清理、TD-098 公开联想无 SLA/契约探针）；其余见 `docs/tech-debt.md`，无未处置条目 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 4 workers；api 8 进程；postgres max_connections=200） |
 | 分支 | `main` 最新 `3d0ef8c`（DR-048 PR #78 合并后）；当前分支 `docs/dr048-backfill`（文档回填） |
-| 最近 CI | PR #78 合并 `3d0ef8c`，main 推送 CI run 53172135258 四 check success；PR #78 CI run 53170134400 四 check success；文档回填 PR 待创建 |
+| 最近 CI | PR #78 合并 `3d0ef8c`，main 推送 CI run 53172135258 四 check success；PR #78 CI run 53170134400 四 check success；文档回填 PR #79（`docs/dr048-backfill`）CI 变更范围/密钥扫描 pass，前后端按路径跳过 |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
