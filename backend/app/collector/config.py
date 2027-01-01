@@ -21,6 +21,7 @@ class AppStoreSettings(BaseModel):
     country: str = Field(min_length=2, max_length=2)
     review_rss_url: str = Field(min_length=1)
     lookup_url: str = Field(min_length=1)
+    search_url: str | None = None
     max_pages: int = Field(ge=1, le=10)
     request_timeout_seconds: float = Field(gt=0)
     max_retries: int = Field(ge=0, le=10)
@@ -28,6 +29,13 @@ class AppStoreSettings(BaseModel):
     backoff_max_seconds: float = Field(gt=0)
     request_interval_seconds: float = Field(ge=0)
     user_agent: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _validate_search(self) -> AppStoreSettings:
+        if self.search_url is not None:
+            if "{term}" not in self.search_url or "{limit}" not in self.search_url:
+                raise ValueError("appstore.search_url 必须包含 {term} 与 {limit} 占位符")
+        return self
 
 
 class SuggestSettings(BaseModel):

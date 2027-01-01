@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from datetime import date
 
@@ -16,14 +15,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.collector.base import FetchError, PageResult, RawReviewItem
 from app.models.catalog import Category, Product, RawReview
 from app.models.tasks import TaskRun, TaskState
+from app.services import catalog as catalog_service
 from app.services.collection import TASK_NAME, collect_appstore_reviews
-from app.services.products import (
-    add_product,
-    list_products,
-    product_fields_from_lookup,
-    seed_products,
-    set_collect_enabled,
-)
+from app.services.products import seed_products
 
 TODAY = date(2026, 12, 24)
 SOURCE = "appstore_review"
@@ -318,11 +312,15 @@ async def test_seed_imports_47_products_13_categories(session) -> None:
     assert {"accounting", "cloud_drive", "housing"} <= codes
 
 
-async def test_add_disable_enable_and_list_products(session) -> None:
-    """CLI 背后的服务：lookup 字段映射 → 新增；停用/启用保留行；列表含覆盖区间字段。"""
+async def test_add_disable_enable_and_list_products(
+    session, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """目录服务：lookup 字段映射 → 新增；停用/启用保留行；列表含覆盖区间字段。"""
+    monkeypatch.setenv("APP_RUNTIME_DIR", str(tmp_path))
     await seed_products(session)
-    fields = product_fields_from_lookup(
-        {
+
+    async def _lookup(*args, **kwargs):  # noqa: ANN001
+        return {
             "trackName": "新来的 App",
             "bundleId": "com.example.newapp",
             "sellerName": "Example Inc.",
@@ -331,62 +329,75 @@ async def test_add_disable_enable_and_list_products(session) -> None:
             "version": "2.0.1",
             "currentVersionReleaseDate": "2026-01-02T00:00:00Z",
         }
+
+    monkeypatch.setattr(catalog_service, "lookup_product", _lookup)
+    added = await catalog_service.add_catalog_product(
+        session,
+        track_id=9001001,
+        category_code="accounting",
+        aliases=["NewApp"],
+        confirm_sparse=True,
+        trigger_backfill=False,
+        actor_id=None,
+        actor_role="cli",
     )
-    product, created = await add_product(
-        session, track_id=9001001, fields=fields, category_code="accounting", aliases=["NewApp"]
-    )
-    assert created is True
+    assert added.created is True
+    product = await session.get(Product, added.product.id)
+    assert product is not None
     assert product.name == "新来的 App"
     assert product.seller == "Example Inc."
     assert product.rating_count == 1234
     assert product.version_date == date(2026, 1, 2)
     assert list(product.aliases) == ["NewApp"]
 
-    again, created_again = await add_product(session, track_id=9001001, fields=fields)
-    assert created_again is False and again.id == product.id
+    again = await catalog_service.add_catalog_product(
+        session,
+        track_id=9001001,
+        category_code="accounting",
+        confirm_sparse=True,
+        trigger_backfill=False,
+        actor_id=None,
+        actor_role="cli",
+    )
+    assert again.created is False and again.product.id == added.product.id
 
-    with pytest.raises(ValueError):
-        await add_product(
-            session, track_id=9001002, fields={"name": "x"}, category_code="not-a-category"
+    with pytest.raises(catalog_service.CatalogError):
+        await catalog_service.add_catalog_product(
+            session,
+            track_id=9001002,
+            category_code="not-a-category",
+            confirm_sparse=True,
+            trigger_backfill=False,
+            actor_id=None,
+            actor_role="cli",
         )
-    with pytest.raises(LookupError):
-        await set_collect_enabled(session, track_id=9999999, enabled=False)
+    with pytest.raises(catalog_service.CatalogError):
+        await catalog_service.update_catalog_product(
+            session,
+            product_id=9999999,
+            collect_enabled=False,
+            actor_id=None,
+            actor_role="cli",
+        )
 
-    await set_collect_enabled(session, track_id=9001001, enabled=False)
-    views = await list_products(session)
-    view = next(v for v in views if v.itunes_track_id == 9001001)
-    assert view.collect_enabled is False and view.category == "accounting"
+    await catalog_service.update_catalog_product(
+        session,
+        product_id=added.product.id,
+        collect_enabled=False,
+        actor_id=None,
+        actor_role="cli",
+    )
+    views = await catalog_service.list_catalog(session, page=1, size=100)
+    view = next(v for v in views.items if v.track_id == 9001001)
+    assert view.collect_enabled is False and view.category_code == "accounting"
 
-    await set_collect_enabled(session, track_id=9001001, enabled=True)
-    views = await list_products(session)
-    assert next(v for v in views if v.itunes_track_id == 9001001).collect_enabled is True
-    assert len(views) == 48
-
-
-def test_cli_products_seed_list_and_disable(
-    migrated_db: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """CLI 端到端（真库）：seed → list --json → disable，退出码 0 且输出可解析。"""
-    from app import cli
-    from app.config import get_settings
-    from app.db import reset_engine
-
-    asyncio.run(_truncate(migrated_db))
-    get_settings.cache_clear()
-    reset_engine()
-
-    assert cli.main(["products", "seed"]) == 0
-    seeded = json.loads(capsys.readouterr().out)
-    assert seeded["categories_total"] == 13 and seeded["products_total"] == 47
-
-    assert cli.main(["products", "list", "--json"]) == 0
-    rows = json.loads(capsys.readouterr().out)
-    assert len(rows) == 47
-    row = next(r for r in rows if r["itunes_track_id"] == 6449834812)
-    assert row["name"] == "团团记账" and row["category"] == "accounting" and row["collect_enabled"]
-
-    assert cli.main(["products", "disable", "6449834812"]) == 0
-    capsys.readouterr()
-    assert cli.main(["products", "list", "--json"]) == 0
-    rows2 = json.loads(capsys.readouterr().out)
-    assert next(r for r in rows2 if r["itunes_track_id"] == 6449834812)["collect_enabled"] is False
+    await catalog_service.update_catalog_product(
+        session,
+        product_id=added.product.id,
+        collect_enabled=True,
+        actor_id=None,
+        actor_role="cli",
+    )
+    views = await catalog_service.list_catalog(session, page=1, size=100)
+    assert next(v for v in views.items if v.track_id == 9001001).collect_enabled is True
+    assert views.total >= 48

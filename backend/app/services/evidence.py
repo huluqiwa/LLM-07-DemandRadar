@@ -183,15 +183,21 @@ async def normalize_pending(
     )
 
 
-async def normalize_backfill_raw_ids(
+async def normalize_raw_ids(
     session: AsyncSession,
     raw_ids: Sequence[int],
     *,
+    env: str = "live",
     limits: EvidenceConfig | None = None,
     tz_name: str | None = None,
     country: str = "cn",
 ) -> NormalizeSummary:
-    """只归一化指定 backfill raw_review 行（不创建 live normalize task_run）。"""
+    """只归一化指定 env 的 raw_review 行（不创建额外 task_run）。
+
+    采集目录单产品补采用 env='live'；DR-045 回填继续用 env='backfill' 包装。
+    """
+    if env not in ("live", "backfill"):
+        raise ValueError("env 必须为 live 或 backfill")
     if not raw_ids:
         return NormalizeSummary(
             task_run_id=0, status="success", scanned=0, created=0, merged_duplicates=0, skipped=0
@@ -201,7 +207,7 @@ async def normalize_backfill_raw_ids(
     stmt = (
         select(RawReview, Product.itunes_track_id)
         .join(Product, Product.id == RawReview.product_id)
-        .where(RawReview.id.in_(list(raw_ids)), RawReview.env == "backfill")
+        .where(RawReview.id.in_(list(raw_ids)), RawReview.env == env)
         .order_by(RawReview.id)
     )
     rows = list((await session.execute(stmt)).all())
@@ -216,6 +222,25 @@ async def normalize_backfill_raw_ids(
         created=created,
         merged_duplicates=merged,
         skipped=skipped,
+    )
+
+
+async def normalize_backfill_raw_ids(
+    session: AsyncSession,
+    raw_ids: Sequence[int],
+    *,
+    limits: EvidenceConfig | None = None,
+    tz_name: str | None = None,
+    country: str = "cn",
+) -> NormalizeSummary:
+    """只归一化指定 backfill raw_review 行（DR-045 兼容入口）。"""
+    return await normalize_raw_ids(
+        session,
+        raw_ids,
+        env="backfill",
+        limits=limits,
+        tz_name=tz_name,
+        country=country,
     )
 
 

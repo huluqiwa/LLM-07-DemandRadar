@@ -57,3 +57,8 @@ monitor_tasks:
     label: 每日流水线
     kind: pipeline
     match_source: false
+  - key: catalog_backfill
+    source: admin_catalog
+    task_name: catalog_backfill
+    label: 采集目录补采
+    kind: pipeline

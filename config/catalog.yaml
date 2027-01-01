@@ -1,0 +1,17 @@
+# catalog.yaml — DR-047 采集目录管理配置（改后重启生效）
+search_limit: 10
+query_max_chars: 50
+search_cache_ttl_seconds: 300
+probe_concurrency: 3
+# 单候选探针硬上限（小于 App Store 请求 10s 重试链，避免单个候选拖满整体搜索）
+probe_timeout_seconds: 8
+search_timeout_seconds: 20
+probe_cache_ttl_seconds: 600
+sample_window_days: 30
+sparse_threshold: 10
+backfill_stale_minutes: 10
+list_page_size: 50
+list_max_page_size: 100
+alias_max_count: 10
+alias_max_chars: 50
+note_max_chars: 200

@@ -95,6 +95,23 @@ def test_dr045_task_monitor_objects(migrated_db: str) -> None:
     assert "idx_daily_update_log_date" in {row["indexname"] for row in log_indexes}
 
 
+def test_dr047_catalog_state_columns(migrated_db: str) -> None:
+    """迁移 0005：product 三列、默认 never 与状态 CHECK 存在。"""
+    cols = asyncio.run(
+        _fetch(
+            "SELECT column_name, column_default FROM information_schema.columns "
+            "WHERE table_name = 'product'"
+        )
+    )
+    by_name = {row["column_name"]: row["column_default"] for row in cols}
+    assert {"last_collected_at", "last_collect_status", "last_collect_error"} <= set(by_name)
+    assert "never" in str(by_name["last_collect_status"])
+    checks = asyncio.run(
+        _fetch("SELECT conname FROM pg_constraint WHERE conrelid = 'product'::regclass")
+    )
+    assert "ck_product_last_collect_status" in {row["conname"] for row in checks}
+
+
 async def _dr045_constraint_checks() -> None:
     """DR-045 约束行为：默认 env、check 约束、部分唯一索引、日志唯一与通知空表可插入。"""
     conn = await asyncpg.connect(dsn=dsn_with_db(resolve_test_dsn(), TEST_DB_NAME))
@@ -281,3 +298,61 @@ def test_downgrade_base_clears_tables(migrated_db: str) -> None:
     # 可重复升级（清理上一用例遗留的测试数据）
     command.upgrade(cfg, "head")
     assert _tables() == EXPECTED_TABLES
+
+
+async def _insert_live_product_raw() -> None:
+    """Insert one product + live raw for the 0005 backfill verification."""
+    conn = await asyncpg.connect(dsn=dsn_with_db(resolve_test_dsn(), TEST_DB_NAME))
+    try:
+        product_id = await conn.fetchval(
+            "INSERT INTO product (itunes_track_id, name) VALUES (990001, '迁移回填产品') "
+            "RETURNING id"
+        )
+        await conn.execute(
+            "INSERT INTO raw_review (product_id, source_ref, payload, env) "
+            "VALUES ($1, 'migration-raw', '{}'::jsonb, 'live')",
+            product_id,
+        )
+    finally:
+        await conn.close()
+    return None
+
+
+async def _cleanup_product(track_id: int) -> None:
+    """Remove the migration fixture rows."""
+    conn = await asyncpg.connect(dsn=dsn_with_db(resolve_test_dsn(), TEST_DB_NAME))
+    try:
+        product_id = await conn.fetchval(
+            "SELECT id FROM product WHERE itunes_track_id = $1", track_id
+        )
+        if product_id is not None:
+            await conn.execute("DELETE FROM raw_review WHERE product_id = $1", product_id)
+            await conn.execute("DELETE FROM product WHERE id = $1", product_id)
+    finally:
+        await conn.close()
+
+
+def test_dr047_backfill_and_downgrade(migrated_db: str) -> None:
+    """0005 backfills existing live raw; downgrade removes the three columns cleanly."""
+    cfg = alembic_config()
+    command.downgrade(cfg, "0004")
+    cols = asyncio.run(
+        _fetch("SELECT column_name FROM information_schema.columns WHERE table_name = 'product'")
+    )
+    names = {row["column_name"] for row in cols}
+    assert {"last_collected_at", "last_collect_status", "last_collect_error"}.isdisjoint(names)
+    checks = asyncio.run(
+        _fetch("SELECT conname FROM pg_constraint WHERE conrelid = 'product'::regclass")
+    )
+    assert "ck_product_last_collect_status" not in {row["conname"] for row in checks}
+    asyncio.run(_insert_live_product_raw())
+    command.upgrade(cfg, "head")
+    rows = asyncio.run(
+        _fetch(
+            "SELECT last_collect_status, last_collected_at FROM product "
+            "WHERE itunes_track_id = 990001"
+        )
+    )
+    assert rows[0]["last_collect_status"] == "success"
+    assert rows[0]["last_collected_at"] is not None
+    asyncio.run(_cleanup_product(990001))

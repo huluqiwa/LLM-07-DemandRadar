@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 TASK_NAME = "collect_appstore_reviews"
 TASK_NAME_BACKFILL = "backfill_appstore_reviews"
+TASK_NAME_CATALOG = "catalog_backfill"
 
 
 @dataclass(slots=True)
@@ -102,6 +103,8 @@ async def collect_appstore_reviews(
     target_date: date | None = None,
     task_run_id: int | None = None,
     trace_id: str | None = None,
+    standalone: bool = False,
+    task_source: str | None = None,
 ) -> RunSummary:
     """执行一次 App Store 评论采集（live 或 backfill 指定业务日）。
 
@@ -114,6 +117,7 @@ async def collect_appstore_reviews(
         env: live / backfill；backfill 必须提供 target_date。
         target_date: backfill 目标业务日（只保留该业务日评论，遇到更旧页停止）。
         task_run_id: 可选的预创建 task_run id（后台补跑先落 running 再执行）。
+        standalone: 单产品目录补采：不读写全局 task_state 游标，抓全部页。
     返回:
         RunSummary（task_run id / 状态 / 新增数 / 失败页 / 本次新增 raw_review ids）。
     异常:
@@ -126,6 +130,8 @@ async def collect_appstore_reviews(
         raise ValueError("backfill 必须提供 target_date")
     if env == "live" and target_date is not None:
         raise ValueError("live 采集不能提供 target_date")
+    if standalone and env != "live":
+        raise ValueError("standalone 只支持 live")
     is_backfill = env == "backfill"
     run_date = target_date if is_backfill and target_date is not None else (today or date.today())
     query = (
@@ -139,7 +145,7 @@ async def collect_appstore_reviews(
 
     state: TaskState | None = None
     progress: dict[str, dict[str, Any]] = {}
-    if not is_backfill:
+    if not is_backfill and not standalone:
         state = await _get_or_create_state(session, source.source)
         progress = _resume_progress(state, run_date)
 
@@ -147,16 +153,24 @@ async def collect_appstore_reviews(
         run = await session.get(TaskRun, task_run_id)
         if run is None:
             raise ValueError(f"task_run 不存在: {task_run_id}")
-        run.task_name = TASK_NAME_BACKFILL if is_backfill else TASK_NAME
-        run.source = source.source
+        run.task_name = (
+            TASK_NAME_BACKFILL if is_backfill else TASK_NAME_CATALOG if standalone else TASK_NAME
+        )
+        run.source = task_source or source.source
         run.env = env
         run.target_date = target_date
         run.trace_id = trace_id
         run.status = "running"
     else:
         run = TaskRun(
-            task_name=TASK_NAME_BACKFILL if is_backfill else TASK_NAME,
-            source=source.source,
+            task_name=(
+                TASK_NAME_BACKFILL
+                if is_backfill
+                else TASK_NAME_CATALOG
+                if standalone
+                else TASK_NAME
+            ),
+            source=task_source or source.source,
             env=env,
             target_date=target_date,
             trace_id=trace_id,
@@ -175,6 +189,59 @@ async def collect_appstore_reviews(
 
     try:
         for product in products:
+            if standalone:
+                attempted = succeeded = 0
+                sp_failed: list[int] = []
+                sp_error: str | None = None
+                for page in range(1, source.max_pages + 1):
+                    if attempted > 0 and source.request_interval_seconds > 0:
+                        await asyncio.sleep(source.request_interval_seconds)
+                    attempted += 1
+                    try:
+                        page_result = await source.fetch_page(client, product, page)
+                    except FetchError as exc:
+                        sp_failed.append(page)
+                        failed_pages.add(page)
+                        sp_error = str(exc)
+                        logger.warning(
+                            "catalog backfill failed: track_id=%s page=%s: %s",
+                            product.itunes_track_id,
+                            page,
+                            exc,
+                        )
+                        continue
+                    succeeded += 1
+                    items = page_result.items
+                    if items:
+                        added_total += await insert_raw_reviews(
+                            session,
+                            product_id=product.id,
+                            items=items,
+                            env="live",
+                            inserted_ids=raw_ids,
+                        )
+                        _merge_coverage(product, [item.review_date for item in items])
+                    await session.commit()
+                    if not items:
+                        break
+                if attempted > 0:
+                    if succeeded == 0:
+                        products_failed += 1
+                        issues[str(product.id)] = {
+                            "track_id": product.itunes_track_id,
+                            "status": "failed",
+                            "failed_pages": sp_failed,
+                            "error": sp_error,
+                        }
+                    elif sp_failed:
+                        products_partial += 1
+                        issues[str(product.id)] = {
+                            "track_id": product.itunes_track_id,
+                            "status": "partial",
+                            "failed_pages": sp_failed,
+                            "error": sp_error,
+                        }
+                continue
             if is_backfill:
                 attempted = succeeded = 0
                 p_failed: list[int] = []

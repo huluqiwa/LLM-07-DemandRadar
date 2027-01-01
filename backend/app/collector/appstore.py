@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from app.collector.base import APPSTORE_REVIEW_SOURCE, FetchError, PageResult, RawReviewItem
 from app.collector.config import AppStoreSettings
@@ -87,6 +88,16 @@ class AppStoreReviewSource:
     def _headers(self) -> dict[str, str]:
         """伪装浏览器 UA（说明书 DR-012 范围）。"""
         return {"User-Agent": self._settings.user_agent, "Accept": "application/json"}
+
+    async def fetch_track_page(
+        self, client: AsyncClient, track_id: int, page: int = 1
+    ) -> PageResult:
+        """按 trackId 抓一页评论（采集目录候选探针用，不落库）。"""
+        from app.models.catalog import Product
+
+        return await self.fetch_page(
+            client, Product(itunes_track_id=track_id, name=f"track-{track_id}"), page
+        )
 
     async def fetch_page(self, client: AsyncClient, product: Product, page: int) -> PageResult:
         """抓取某产品第 `page` 页评论 RSS 并解析。
@@ -187,3 +198,69 @@ async def lookup_products(
     if not isinstance(results, list):
         raise FetchError(f"itunes lookup 返回结构异常: track_ids={ids}")
     return [item for item in results if isinstance(item, dict)]
+
+
+def parse_search_results(data: Any, *, limit: int) -> list[dict[str, Any]]:
+    """把 iTunes Search 响应解析成候选列表（只保留有 trackId/trackName 的软件）。"""
+    results = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(results, list):
+        return []
+    items: list[dict[str, Any]] = []
+    for raw in results:
+        if not isinstance(raw, dict):
+            continue
+        track_value = raw.get("trackId")
+        name = raw.get("trackName")
+        if (
+            not isinstance(track_value, int | float)
+            or not isinstance(name, str)
+            or not name.strip()
+        ):
+            continue
+        if raw.get("kind") not in (None, "software"):
+            continue
+        rating_count = raw.get("userRatingCount")
+        items.append(
+            {
+                "track_id": int(track_value),
+                "name": name.strip(),
+                "seller": str(raw["sellerName"])
+                if isinstance(raw.get("sellerName"), str)
+                else None,
+                "bundle_id": str(raw["bundleId"]) if isinstance(raw.get("bundleId"), str) else None,
+                "avg_rating": float(raw["averageUserRating"])
+                if isinstance(raw.get("averageUserRating"), int | float)
+                else None,
+                "rating_count": int(rating_count)
+                if isinstance(rating_count, int | float)
+                else None,
+                "artwork_url": str(raw["artworkUrl100"])
+                if isinstance(raw.get("artworkUrl100"), str)
+                else None,
+            }
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+async def search_apps(
+    client: AsyncClient, term: str, settings: AppStoreSettings, *, limit: int
+) -> list[dict[str, Any]]:
+    """调 iTunes Search 搜索 App；端点必须由配置提供（业务代码不写死 URL）。"""
+    if not settings.search_url:
+        raise FetchError("appstore.search_url 未配置")
+    url = (
+        settings.search_url.replace("{country}", settings.country)
+        .replace("{term}", quote(term))
+        .replace("{limit}", str(limit))
+    )
+    data = await fetch_json(
+        client,
+        url,
+        max_retries=settings.max_retries,
+        backoff_base_seconds=settings.backoff_base_seconds,
+        backoff_max_seconds=settings.backoff_max_seconds,
+        headers={"User-Agent": settings.user_agent, "Accept": "application/json"},
+    )
+    return parse_search_results(data, limit=limit)
