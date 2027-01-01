@@ -141,3 +141,27 @@ async def test_fetch_json_backoff_capped(sleep_calls: list[float]) -> None:
             )
 
     assert sleep_calls == [10.0, 15.0, 15.0]
+
+
+async def test_fetch_text_retry_exhausted_keeps_429_status(sleep_calls: list[float]) -> None:
+    """DR-050：429 重试耗尽后 FetchError 仍带 status_code，实时链路才能触发熔断。"""
+    from app.collector.http import fetch_text
+
+    request_count = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal request_count
+        request_count += 1
+        return httpx.Response(429, text="rate limited")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(FetchError) as caught:
+            await fetch_text(
+                client,
+                "https://example.test/suggest",
+                max_retries=1,
+                backoff_base_seconds=0.1,
+                backoff_max_seconds=1.0,
+            )
+    assert caught.value.status_code == 429
+    assert request_count == 2

@@ -1,0 +1,39 @@
+# live_probe.yaml — DR-050 实时联想旁路（登录用户点击触发；不写库）
+enabled: true
+query_min_chars: 2
+query_max_chars: 30
+max_results_per_source: 5
+total_timeout_seconds: 3
+per_source_timeout_seconds: 3
+max_retries: 0
+cache_ttl_seconds: 600
+rate_limit_per_minute: 10
+rate_limit_per_hour: 30
+circuit_breaker_seconds: 300
+sources:
+  - baidu
+  - "360"
+  - sogou
+  - bilibili
+blocklist_patterns:
+  - "赚钱"
+  - "开奖"
+  - "赌"
+  - "贷款"
+  - "破解"
+  - "查个人信息"
+  - "定位别人"
+  - "色情"
+  - "约炮"
+  - "免费领取"
+  - "查对方"
+  - "搜集对方"
+  - "手写签名"
+  - "监听"
+  - "跟踪"
+  - "个人信息"
+  - "找到他|查他是谁"
+pii_patterns:
+  - '(?<!\d)1[3-9]\d{9}(?!\d)'
+  - '[\w.+-]+@[\w-]+\.[\w.-]+'
+  - '(?<!\d)\d{17}[\dXx](?!\d)'

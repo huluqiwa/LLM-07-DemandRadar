@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { ClusterCard } from "@/components/ClusterCard";
 import { EvidenceSummary } from "@/components/EvidenceSummary";
+import { LiveProbePanel } from "@/components/LiveProbePanel";
 import { SearchCorrectionForm } from "@/components/SearchCorrectionForm";
 import { WatchCta } from "@/components/WatchCta";
 import type {
@@ -43,7 +44,7 @@ function VerifyResultView({ data }: { data: SearchVerifyResponse }) {
           {data.conclusion.text}
         </p>
         {isFallback ? (
-          <div className="mt-4">
+          <div className="mt-4 space-y-3">
             <Link
               href="/demand"
               data-testid="search-demand-link"
@@ -51,6 +52,7 @@ function VerifyResultView({ data }: { data: SearchVerifyResponse }) {
             >
               看看用户正在搜的需求 →
             </Link>
+            <LiveProbePanel query={data.query} />
           </div>
         ) : null}
         {data.watch_cta_enabled ? (
@@ -219,6 +221,9 @@ function ExploreResultView({ data }: { data: SearchExploreResponse }) {
             >
               看看需求探针 →
             </Link>
+          </div>
+          <div className="mt-4 text-left">
+            <LiveProbePanel query={data.query} />
           </div>
         </section>
       ) : null}
