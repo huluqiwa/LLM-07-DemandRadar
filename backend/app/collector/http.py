@@ -45,6 +45,7 @@ async def fetch_json(
     attempts = max_retries + 1
     delay = backoff_base_seconds
     last_error = "unknown"
+    last_status: int | None = None
     for attempt in range(1, attempts + 1):
         try:
             resp = await client.get(url, headers=headers)
@@ -63,6 +64,7 @@ async def fetch_json(
                     f"unexpected status {resp.status_code}: {url}",
                     status_code=resp.status_code,
                 )
+            last_status = resp.status_code
             last_error = f"status {resp.status_code}: {url}"
         if attempt < attempts:
             logger.warning(
@@ -74,7 +76,10 @@ async def fetch_json(
             )
             await asyncio.sleep(delay)
             delay = min(delay * 2, backoff_max_seconds)
-    raise FetchError(f"retries exhausted ({attempts} attempts): {last_error}")
+    raise FetchError(
+        f"retries exhausted ({attempts} attempts): {last_error}",
+        status_code=last_status,
+    )
 
 
 async def fetch_text(
@@ -92,6 +97,7 @@ async def fetch_text(
     attempts = max_retries + 1
     delay = backoff_base_seconds
     last_error = "unknown"
+    last_status: int | None = None
     for attempt in range(1, attempts + 1):
         try:
             if request_timeout is None:
@@ -113,6 +119,7 @@ async def fetch_text(
                     f"unexpected status {resp.status_code}: {url}",
                     status_code=resp.status_code,
                 )
+            last_status = resp.status_code
             last_error = f"status {resp.status_code}: {url}"
         if attempt < attempts:
             logger.warning(
@@ -124,4 +131,7 @@ async def fetch_text(
             )
             await asyncio.sleep(delay)
             delay = min(delay * 2, backoff_max_seconds)
-    raise FetchError(f"retries exhausted ({attempts} attempts): {last_error}")
+    raise FetchError(
+        f"retries exhausted ({attempts} attempts): {last_error}",
+        status_code=last_status,
+    )

@@ -396,3 +396,18 @@ export interface WatchKeywordListResponse {
   max_keywords: number;
   keyword_max_chars: number;
 }
+
+/** DR-050 实时联想（与 backend/app/schemas/live_probe.py 对齐）。 */
+export interface LiveProbeSource {
+  source: string;
+  label: string;
+  terms: string[];
+}
+
+export interface LiveProbeResponse {
+  query: string;
+  sources: LiveProbeSource[];
+  degraded: boolean;
+  cached: boolean;
+  blocked: boolean;
+}
