@@ -367,3 +367,32 @@ export interface DemandProbeListResponse {
 export type DemandProbeFetchResult =
   | { kind: "ok"; data: DemandProbeListResponse }
   | { kind: "error" };
+
+/** DR-049 监控词（与 backend/app/schemas/watch.py 对齐）。 */
+export interface WatchHitItem {
+  id: number;
+  source: string;
+  term: string;
+  last_seen: string;
+  seen_count: number;
+  position: number | null;
+}
+
+export interface WatchKeywordItem {
+  id: number;
+  keyword: string;
+  status: "active" | "disabled";
+  last_checked_at: string | null;
+  last_hit_at: string | null;
+  hit_count: number;
+  last_error: string | null;
+  created_at: string;
+  hits: WatchHitItem[];
+}
+
+export interface WatchKeywordListResponse {
+  items: WatchKeywordItem[];
+  total: number;
+  max_keywords: number;
+  keyword_max_chars: number;
+}

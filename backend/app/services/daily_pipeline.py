@@ -35,6 +35,8 @@ from app.services import product_refresh as product_refresh_service
 from app.services import suggest as suggest_service
 from app.services import themes as themes_service
 from app.services import update_log as update_log_service
+from app.services import watch_keywords as watch_service
+from app.watch_config import get_watch_config
 
 logger = logging.getLogger("demand_radar.daily_pipeline")
 
@@ -48,7 +50,11 @@ _BATCH_TOKEN: ContextVar[str | None] = ContextVar("daily_batch_token", default=N
 STEP_CHILD_TASKS: dict[str, tuple[str, ...]] = {
     "refresh_products": ("refresh_products",),
     "collect_reviews": ("collect_appstore_reviews",),
-    "collect_suggest": ("collect_suggest_terms", "collect_demand_probe"),
+    "collect_suggest": (
+        "collect_suggest_terms",
+        "collect_demand_probe",
+        "collect_watch_keywords",
+    ),
     "normalize_and_dedup": ("normalize_evidence",),
     "embed_pending": ("embed_pending",),
     "classify_themes": ("classify_themes",),
@@ -67,6 +73,7 @@ class DailyContext:
     suggest_client: Any
     embedder: Any
     demand_sources: list[Any]
+    watch_sources: list[Any]
 
 
 @dataclass(slots=True)
@@ -105,6 +112,7 @@ def build_daily_context() -> DailyContext:
     if cfg.suggest is None:
         raise RuntimeError("config/collector.yaml 缺少 suggest 段")
     demand_cfg = get_demand_probe_config()
+    watch_cfg = get_watch_config()
     return DailyContext(
         review_source=AppStoreReviewSource(cfg.appstore, tz_name=get_settings().tz),
         suggest_source=BaiduSuggestSource(cfg.suggest),
@@ -112,6 +120,7 @@ def build_daily_context() -> DailyContext:
         suggest_client=httpx.AsyncClient(timeout=cfg.suggest.timeout_seconds),
         embedder=create_embedding_client(),
         demand_sources=build_demand_sources(demand_cfg) if demand_cfg.enabled else [],
+        watch_sources=watch_service.build_watch_sources(watch_cfg) if watch_cfg.enabled else [],
     )
 
 
@@ -417,6 +426,7 @@ async def _run_step(
         )
         parts: list[Any] = [result]
         status = _step_status(result)
+        demand_detail: Any = None
         if context.demand_sources and get_demand_probe_config().enabled:
             demand = await demand_probe_service.collect_demand_probe(
                 session,
@@ -426,13 +436,31 @@ async def _run_step(
                 trace_id=_BATCH_TOKEN.get(),
             )
             parts.append(demand)
+            demand_detail = _detail(demand)
             status = max((status, _step_status(demand)), key=lambda value: SEVERITY.get(value, 3))
+        watch_detail: Any = None
+        if context.watch_sources and get_watch_config().enabled:
+            try:
+                watch = await watch_service.collect_watch_keywords(
+                    session,
+                    context.watch_sources,
+                    client=context.suggest_client,
+                    fetched_date=business_date,
+                    trace_id=_BATCH_TOKEN.get(),
+                )
+                watch_detail = _detail(watch)
+                if watch.task_run_id is not None:
+                    parts.append(watch)
+            except Exception as exc:  # noqa: BLE001 - 监控子任务失败不阻断核心日批
+                logger.warning("watch keyword step degraded err=%s", type(exc).__name__)
+                watch_detail = {"status": "failed", "error": type(exc).__name__}
         return {
             "status": status,
             "task_run_ids": _task_ids(parts),
             "detail": {
                 "theme": _detail(result),
-                "demand": _detail(parts[-1]) if len(parts) > 1 else None,
+                "demand": demand_detail,
+                "watch": watch_detail,
             },
         }
     if name == "normalize_and_dedup":

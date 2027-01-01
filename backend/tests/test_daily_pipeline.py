@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.models.catalog import Category, DemandProbe, Evidence, Product, SuggestTerm
 from app.models.tasks import DailyUpdateLog, TaskRun
 from app.models.theme import Theme
+from app.models.users import AppUser, WatchHit, WatchKeyword
 from app.services import (
     daily_pipeline,
 )
@@ -154,6 +155,26 @@ class _FakeDemandSource:
         return [f"{seed}记录单词"]
 
 
+class _FakeWatchSource:
+    """监控词假源：按种子返回一条可清洗命中。"""
+
+    key = "baidu"
+    label = "百度"
+
+    async def fetch_seed(self, client: Any, seed: str) -> list[str]:
+        return [f"{seed}软件广告"]
+
+
+class _BrokenWatchSource:
+    """监控词假源：抛非 FetchError，验证日批隔离。"""
+
+    key = "baidu"
+    label = "百度"
+
+    async def fetch_seed(self, client: Any, seed: str) -> list[str]:
+        raise RuntimeError("watch boom")
+
+
 class _FakeEmbedder:
     async def embed(self, texts: list[str]) -> list[list[float]]:
         return [[0.01] * 1024 for _ in texts]
@@ -197,6 +218,7 @@ def _context(track_id: int, day: date, product: Product) -> DailyContext:
         suggest_client=_FakeHttp(track_id, day),
         embedder=_FakeEmbedder(),
         demand_sources=[],
+        watch_sources=[],
     )
 
 
@@ -298,6 +320,57 @@ async def test_daily_pipeline_runs_demand_probe_inside_suggest_step(
     # DR-046 的 suggest_baidu 与 DR-048 的 baidu 是两类原始联想，更新日志分别计数。
     assert update_log.source_added.get("suggest_baidu") == 6
     assert update_log.source_added.get("baidu") == 3
+
+
+async def test_daily_pipeline_runs_watch_keywords_inside_suggest_step(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DR-049：监控词并入 collect_suggest，命中落 watch_hit，不改变主步骤状态。"""
+    session, _factory = env
+    day = _business_date()
+    await _seed(session, track_id=991201, day=day)
+    product = (await session.execute(select(Product))).scalars().one()
+    user = AppUser(email="daily-watch@example.com", password_hash="x", role="user", is_active=True)
+    session.add(user)
+    await session.flush()
+    session.add(
+        WatchKeyword(
+            user_id=int(user.id),
+            keyword="记账",
+            normalized_keyword="记账",
+            status="active",
+        )
+    )
+    await session.commit()
+    context = _context(991201, day, product)
+    context.watch_sources = [_FakeWatchSource()]
+
+    async def _fake_invalidate(*, reason: str, **kwargs: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(update_log_service, "invalidate_public_caches", _fake_invalidate)
+    parent, _ = await ensure_daily_job(session, day, source="cli", trigger="cli")
+    summary = await execute_daily_pipeline(session, int(parent.id), context=context)
+
+    assert summary.status == "success"
+    suggest_step = next(step for step in summary.steps if step["name"] == "collect_suggest")
+    assert suggest_step["status"] == "success"
+    assert suggest_step["detail"]["watch"]["status"] == "success"
+    assert suggest_step["detail"]["watch"]["new_hits"] == 1
+    watch_runs = (
+        (
+            await session.execute(
+                select(TaskRun).where(TaskRun.task_name == "collect_watch_keywords")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(watch_runs) == 1
+    assert watch_runs[0].trace_id
+    hits = (await session.execute(select(WatchHit))).scalars().all()
+    assert len(hits) == 1
+    assert hits[0].term == "记账软件广告"
 
 
 async def test_daily_pipeline_failure_stops_following_steps(
@@ -1024,3 +1097,46 @@ async def test_context_token_isolated_between_parents(
     assert tokens[0] is not None and tokens[1] is not None
     assert tokens[0] != tokens[1]
     assert daily_pipeline._BATCH_TOKEN.get() is None
+
+
+async def test_daily_pipeline_isolates_broken_watch_subtask(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DR-049：监控子任务异常时主步骤仍 success，后续步骤继续，watch TaskRun failed。"""
+    session, _factory = env
+    day = _business_date()
+    await _seed(session, track_id=991301, day=day)
+    product = (await session.execute(select(Product))).scalars().one()
+    user = AppUser(
+        email="daily-watch-broken@example.com", password_hash="x", role="user", is_active=True
+    )
+    session.add(user)
+    await session.flush()
+    session.add(
+        WatchKeyword(
+            user_id=int(user.id),
+            keyword="记账",
+            normalized_keyword="记账",
+            status="active",
+        )
+    )
+    await session.commit()
+    context = _context(991301, day, product)
+    context.watch_sources = [_BrokenWatchSource()]
+
+    async def _fake_invalidate(*, reason: str, **kwargs: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(update_log_service, "invalidate_public_caches", _fake_invalidate)
+    parent, _ = await ensure_daily_job(session, day, source="cli", trigger="cli")
+    summary = await execute_daily_pipeline(session, int(parent.id), context=context)
+
+    assert summary.status == "success"
+    assert len(summary.steps) == 8
+    suggest_step = next(step for step in summary.steps if step["name"] == "collect_suggest")
+    assert suggest_step["status"] == "success"
+    assert suggest_step["detail"]["watch"]["status"] == "failed"
+    watch_run = (
+        await session.execute(select(TaskRun).where(TaskRun.task_name == "collect_watch_keywords"))
+    ).scalar_one()
+    assert watch_run.status == "failed"

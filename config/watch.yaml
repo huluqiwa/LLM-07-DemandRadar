@@ -1,0 +1,36 @@
+# watch.yaml — DR-049 监控词（公开联想、站内命中；不是评论证据）
+enabled: true
+max_keywords_per_user: 5
+keyword_min_chars: 2
+keyword_max_chars: 30
+max_active_keywords: 500
+daily_max_per_user: 10
+request_interval_seconds: 0.3
+request_timeout_seconds: 5
+max_retries: 1
+max_results_per_source: 10
+sources:
+  - baidu
+  - "360"
+blocklist_patterns:
+  - "赚钱"
+  - "开奖"
+  - "赌"
+  - "贷款"
+  - "破解"
+  - "查个人信息"
+  - "定位别人"
+  - "色情"
+  - "约炮"
+  - "免费领取"
+  - "查对方"
+  - "搜集对方"
+  - "手写签名"
+  - "监听"
+  - "跟踪"
+  - "个人信息"
+  - "找到他|查他是谁"
+pii_patterns:
+  - '(?<!\d)1[3-9]\d{9}(?!\d)'
+  - '[\w.+-]+@[\w-]+\.[\w.-]+'
+  - '(?<!\d)\d{17}[\dXx](?!\d)'

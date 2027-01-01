@@ -36,6 +36,7 @@ from app.routers import auth as auth_router
 from app.routers import favorites as favorites_router
 from app.routers import feedback as feedback_router
 from app.routers import public as public_router
+from app.routers import watch as watch_router
 from app.search_config import get_search_config
 from app.search_templates import get_conclusion_templates
 from app.services import public_search as search_service
@@ -43,6 +44,7 @@ from app.services.auth import AuthError
 from app.services.reference_invalidation import reference_invalidation_loop
 from app.tasks_config import get_tasks_config
 from app.vocab_admin_config import get_vocab_admin_config
+from app.watch_config import get_watch_config
 
 logger = logging.getLogger("demand_radar")
 
@@ -80,6 +82,8 @@ app.include_router(public_router.router, prefix="/api")
 app.include_router(auth_router.router, prefix="/api")
 app.include_router(favorites_router.router, prefix="/api")
 app.include_router(feedback_router.router, prefix="/api")
+app.include_router(watch_router.router, prefix="/api")
+app.include_router(watch_router.admin_router, prefix="/api")
 app.include_router(admin_feedback_router.router, prefix="/api")
 app.include_router(admin_clusters_router.router, prefix="/api")
 app.include_router(admin_vocab_router.themes_router, prefix="/api")
@@ -194,6 +198,8 @@ async def attach_trace_id(
         or path.startswith("/api/favorites/")
         or path == "/api/feedback"
         or path.startswith("/api/feedback/")
+        or path == "/api/watch-keywords"
+        or path.startswith("/api/watch-keywords/")
         or path == "/api/admin"
         or path.startswith("/api/admin/")
     ):
@@ -265,6 +271,7 @@ def _bootstrap() -> None:
     get_daily_config()
     get_catalog_config()
     get_demand_probe_config()
+    get_watch_config()
     get_search_config()
     get_conclusion_templates()
     logging.basicConfig(

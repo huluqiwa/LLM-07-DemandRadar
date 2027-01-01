@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit import write_account_deletion_record, write_audit_event
 from app.auth_config import AuthConfig, get_auth_config
 from app.auth_tokens import verify_password
-from app.models.users import AppUser, Favorite, Feedback, UserSession, Watch
+from app.models.users import AppUser, Favorite, Feedback, UserSession, Watch, WatchKeyword
 from app.services.auth import (
     AccountLockedError,
     InvalidCredentialsError,
@@ -156,6 +156,14 @@ async def delete_account(
                 .execution_options(synchronize_session=False)
             )
         ).rowcount or 0
+        watch_keyword_rows = (
+            await session.execute(
+                delete(WatchKeyword)
+                .where(WatchKeyword.user_id == locked_user.id)
+                .execution_options(synchronize_session=False)
+            )
+        ).rowcount or 0
+        watch_rows += watch_keyword_rows
         await session.execute(
             delete(AppUser)
             .where(AppUser.id == locked_user.id)

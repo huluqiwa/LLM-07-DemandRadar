@@ -47,6 +47,8 @@ EXPECTED_TABLES = {
     "theme_candidate",
     "user_session",
     "watch",
+    "watch_hit",
+    "watch_keyword",
 }
 
 
@@ -65,7 +67,7 @@ def _tables() -> set[str]:
 
 
 def test_upgrade_head_on_empty_db(migrated_db: str) -> None:
-    """GWT-1：空库 upgrade head 一次成功，24 张业务表 + alembic_version 齐备。"""
+    """GWT-1：空库 upgrade head 一次成功，26 张业务表 + alembic_version 齐备。"""
     assert _tables() == EXPECTED_TABLES
 
 
@@ -388,3 +390,56 @@ def test_dr048_demand_probe_objects(migrated_db: str) -> None:
         _fetch("SELECT indexname FROM pg_indexes WHERE tablename = 'demand_probe'")
     )
     assert "idx_demand_probe_order" in {row["indexname"] for row in indexes}
+
+
+def test_dr049_watch_objects(migrated_db: str) -> None:
+    """迁移 0007：watch_keyword/watch_hit 列、唯一键/CHECK 与索引齐备。"""
+    cols = asyncio.run(
+        _fetch(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'watch_keyword'"
+        )
+    )
+    names = {row["column_name"] for row in cols}
+    assert {
+        "keyword",
+        "normalized_keyword",
+        "status",
+        "hit_count",
+        "last_checked_at",
+        "last_hit_at",
+        "last_error",
+    } <= names
+    constraints = asyncio.run(
+        _fetch("SELECT conname FROM pg_constraint WHERE conrelid = 'watch_keyword'::regclass")
+    )
+    con_names = {row["conname"] for row in constraints}
+    assert "uq_watch_keyword_user_normalized" in con_names
+    assert "ck_watch_keyword_status" in con_names
+    hit_cols = asyncio.run(
+        _fetch("SELECT column_name FROM information_schema.columns WHERE table_name = 'watch_hit'")
+    )
+    assert {"watch_id", "source", "term", "first_seen", "last_seen", "seen_count", "position"} <= {
+        row["column_name"] for row in hit_cols
+    }
+    hit_constraints = asyncio.run(
+        _fetch("SELECT conname FROM pg_constraint WHERE conrelid = 'watch_hit'::regclass")
+    )
+    hit_names = {row["conname"] for row in hit_constraints}
+    assert {"uq_watch_hit", "ck_watch_hit_seen_count", "ck_watch_hit_position"} <= hit_names
+    indexes = asyncio.run(
+        _fetch("SELECT indexname FROM pg_indexes WHERE tablename IN ('watch_keyword','watch_hit')")
+    )
+    index_names = {row["indexname"] for row in indexes}
+    assert {
+        "idx_watch_keyword_status_checked",
+        "idx_watch_keyword_user_created",
+        "idx_watch_hit_watch_seen",
+    } <= index_names
+    fk_rules = asyncio.run(
+        _fetch(
+            "SELECT conname, confdeltype FROM pg_constraint "
+            "WHERE conrelid IN ('watch_keyword'::regclass, 'watch_hit'::regclass) AND contype = 'f'"
+        )
+    )
+    assert len(fk_rules) == 2
+    assert {row["confdeltype"] for row in fk_rules} == {b"c"}

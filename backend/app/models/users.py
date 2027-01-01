@@ -7,15 +7,18 @@ export_log。
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
+    SmallInteger,
     Text,
     UniqueConstraint,
     text,
@@ -154,6 +157,79 @@ class Watch(Base):
     target_id: Mapped[int | None] = mapped_column(BigInteger)
     keyword: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class WatchKeyword(Base):
+    """用户监控词（DR-049）。`watch` 表保留为二期通用订阅预留，本表只服务关键词监控。"""
+
+    __tablename__ = "watch_keyword"
+    __table_args__ = (
+        UniqueConstraint("user_id", "normalized_keyword", name="uq_watch_keyword_user_normalized"),
+        CheckConstraint("status IN ('active','disabled')", name="ck_watch_keyword_status"),
+        CheckConstraint("hit_count >= 0", name="ck_watch_keyword_hit_count"),
+        Index(
+            "idx_watch_keyword_status_checked",
+            text("status"),
+            text("last_checked_at ASC NULLS FIRST"),
+        ),
+        Index(
+            "idx_watch_keyword_user_created",
+            text("user_id"),
+            text("created_at DESC"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("app_user.id", ondelete="CASCADE"), nullable=False
+    )
+    keyword: Mapped[str] = mapped_column(Text, nullable=False)
+    normalized_keyword: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'active'"))
+    hit_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class WatchHit(Base):
+    """监控词命中：某源某日出现的一条公开联想词。"""
+
+    __tablename__ = "watch_hit"
+    __table_args__ = (
+        UniqueConstraint("watch_id", "source", "normalized_term", name="uq_watch_hit"),
+        CheckConstraint("seen_count >= 1", name="ck_watch_hit_seen_count"),
+        CheckConstraint("position IS NULL OR position >= 1", name="ck_watch_hit_position"),
+        Index(
+            "idx_watch_hit_watch_seen",
+            text("watch_id"),
+            text("last_seen DESC"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    watch_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("watch_keyword.id", ondelete="CASCADE"), nullable=False
+    )
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    term: Mapped[str] = mapped_column(Text, nullable=False)
+    normalized_term: Mapped[str] = mapped_column(Text, nullable=False)
+    first_seen: Mapped[date] = mapped_column(Date, nullable=False)
+    last_seen: Mapped[date] = mapped_column(Date, nullable=False)
+    seen_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+    position: Mapped[int | None] = mapped_column(SmallInteger)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
 
