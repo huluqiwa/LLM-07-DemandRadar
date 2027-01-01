@@ -18,6 +18,7 @@ import {
 test.describe("版式：无横向溢出与站点文案红线", () => {
   for (const [name, path] of [
     ["首页", "/"],
+    ["需求探针", "/demand"],
     ["搜索·验证假设", `/search?q=${encodeURIComponent(GWT_QUERIES.verify)}`],
     ["搜索·宽泛探索", `/search?q=${encodeURIComponent(GWT_QUERIES.explore)}`],
     ["搜索·低分兜底", `/search?q=${encodeURIComponent(GWT_QUERIES.fallback)}`],

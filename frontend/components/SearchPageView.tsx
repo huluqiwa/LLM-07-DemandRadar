@@ -107,6 +107,13 @@ export function SearchEmptyState() {
         >
           先看需求榜
         </Link>
+        <Link
+          href="/demand"
+          data-testid="search-demand-link"
+          className="inline-flex min-h-11 items-center rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-4 text-sm font-medium text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-400/20"
+        >
+          看看需求探针
+        </Link>
       </div>
     </section>
   );
@@ -138,12 +145,18 @@ export function SearchDegradedState() {
       <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-amber-900">
         搜索暂时不可用，请稍后重试；你仍然可以使用上方搜索框或先回到榜单首页。
       </p>
-      <div className="mt-6">
+      <div className="mt-6 flex flex-wrap justify-center gap-3">
         <Link
           href="/"
           className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-4 text-sm font-medium text-white transition hover:bg-slate-700"
         >
           返回榜单首页
+        </Link>
+        <Link
+          href="/demand"
+          className="inline-flex min-h-11 items-center rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-4 text-sm font-medium text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-400/20"
+        >
+          看看需求探针
         </Link>
       </div>
     </section>

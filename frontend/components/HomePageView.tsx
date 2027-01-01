@@ -1,9 +1,13 @@
 import { ClusterCard } from "@/components/ClusterCard";
 import { FooterUpdateLog } from "@/components/FooterUpdateLog";
 import { SearchForm } from "@/components/SearchForm";
-import type { ClusterListResponse, UpdateLogItem } from "@/lib/types";
+import type {
+  ClusterListResponse,
+  DemandProbeListResponse,
+  UpdateLogItem,
+} from "@/lib/types";
 
-const SOURCE_NOTE = "数据来源：App Store 公开评论与搜索联想词";
+const SOURCE_NOTE = "数据来源：App Store 公开评论与百度 / 360 / 搜狗 / B 站公开搜索联想";
 
 function CutoffBadge({ cutoff }: { cutoff: string | null }) {
   return (
@@ -59,6 +63,14 @@ function SiteHeader({ cutoff, total }: { cutoff: string | null; total: number })
           <span>
             <span className="text-cyan-300">LATENCY</span> ≤3 MIN
           </span>
+          <span className="text-slate-400">/</span>
+          <a
+            href="/demand"
+            data-testid="home-demand-link"
+            className="text-cyan-300 transition hover:text-cyan-100"
+          >
+            需求探针 DEMAND PROBE →
+          </a>
         </div>
         <div className="mt-5 hidden flex-wrap gap-x-6 gap-y-2 border-t border-slate-200 pt-3 font-mono text-[0.6rem] tracking-[0.16em] text-slate-500 2xl:flex">
           <span>SOURCE / APP STORE REVIEWS</span>
@@ -130,12 +142,71 @@ function DegradedState() {
   );
 }
 
+function DemandProbePreview({ data }: { data: DemandProbeListResponse | null }) {
+  if (!data || data.items.length === 0) {
+    return null;
+  }
+  return (
+    <section
+      aria-labelledby="demand-preview-heading"
+      data-testid="home-demand-preview"
+      className="mt-6 rounded-2xl border border-cyan-400/25 bg-slate-950/70 p-4 ring-1 ring-cyan-400/15 sm:p-5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="cyber-eyebrow">DEMAND PROBE // SEARCH INTENT</p>
+          <h2
+            id="demand-preview-heading"
+            className="mt-1 text-xl font-black tracking-tight text-slate-900"
+          >
+            用户正在搜、但还没被满足的需求
+          </h2>
+          <p className="mt-1 text-sm text-slate-600">
+            搜索意图信号，不是搜索量；来自百度 / 360 / 搜狗 / B 站公开联想。
+          </p>
+        </div>
+        <a
+          href="/demand"
+          className="inline-flex min-h-10 items-center rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-3 text-sm font-medium text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-400/20"
+        >
+          查看 Top 20 <span aria-hidden>→</span>
+        </a>
+      </div>
+      <ol className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+        {data.items.slice(0, 3).map((item, index) => (
+          <li key={item.id}>
+            <a
+              href={`/search?q=${encodeURIComponent(item.term)}`}
+              className="block h-full rounded-xl border border-slate-200 bg-slate-50 p-4 transition hover:border-cyan-400/50 hover:bg-cyan-400/5"
+            >
+              <p className="font-mono text-[0.6rem] tracking-[0.16em] text-cyan-300/80">
+                #{String(index + 1).padStart(2, "0")} · {item.source_count} 个来源 · 近 {data.window_days} 天出现 {item.days_seen} 天
+              </p>
+              <p
+                data-testid="demand-probe-term"
+                className="mt-2 line-clamp-2 text-base font-semibold leading-snug text-slate-900"
+              >
+                {item.term}
+              </p>
+              <p className="mt-2 text-xs text-slate-500">
+                {item.sources.map((source) => `${source.label} #${source.best_rank}`).join(" / ")}
+              </p>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 /** 首页纯展示视图（同步、无数据请求），供首页 HTML 缓存渲染复用。 */
 export function HomePageView({
   data,
+  demand = null,
   updateLog = null,
 }: {
   data: ClusterListResponse | null;
+  demand?: DemandProbeListResponse | null;
   updateLog?: UpdateLogItem | null;
 }) {
   const cutoff = data?.data_cutoff ?? null;
@@ -172,6 +243,7 @@ export function HomePageView({
             </div>
           </section>
         )}
+        <DemandProbePreview data={demand} />
       </main>
 
       <SiteFooter cutoff={cutoff} updateLog={updateLog} />

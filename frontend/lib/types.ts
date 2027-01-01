@@ -328,3 +328,42 @@ export interface UpdateLogItem {
   published_clusters: number;
   generated_at: string;
 }
+
+/** DR-048 需求探针（与 backend/app/schemas/demand_probe.py 对齐）。 */
+export interface DemandProbeSource {
+  source: string;
+  label: string;
+  best_rank: number;
+}
+
+export interface DemandProbeRawExample {
+  source: string;
+  seed: string;
+  term: string;
+  position: number;
+  fetched_date: string | null;
+}
+
+export interface DemandProbeItem {
+  id: number;
+  term: string;
+  sources: DemandProbeSource[];
+  source_count: number;
+  best_rank: number;
+  days_seen: number;
+  related_evidence_count: number;
+  raw_examples?: DemandProbeRawExample[];
+  first_seen: string | null;
+  last_seen: string | null;
+}
+
+export interface DemandProbeListResponse {
+  items: DemandProbeItem[];
+  total: number;
+  window_days: number;
+  data_updated_at: string | null;
+}
+
+export type DemandProbeFetchResult =
+  | { kind: "ok"; data: DemandProbeListResponse }
+  | { kind: "error" };

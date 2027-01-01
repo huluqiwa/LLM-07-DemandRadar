@@ -5,6 +5,8 @@ import type {
   ClusterDetailResponse,
   ClusterEvidenceResponse,
   ClusterListResponse,
+  DemandProbeFetchResult,
+  DemandProbeListResponse,
   ProductProfileFetchResult,
   ProductProfileResponse,
   SearchBaseResponse,
@@ -71,6 +73,73 @@ export async function getHomeClusters(): Promise<ClusterListResponse | null> {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function isDemandProbeResponse(value: unknown): value is DemandProbeListResponse {
+  if (!isRecord(value) || !Array.isArray(value.items)) {
+    return false;
+  }
+  return (
+    typeof value.total === "number" &&
+    typeof value.window_days === "number" &&
+    (value.data_updated_at === null || typeof value.data_updated_at === "string") &&
+    value.items.every((item) => {
+      if (!isRecord(item) || !Array.isArray(item.sources)) {
+        return false;
+      }
+      return (
+        typeof item.id === "number" &&
+        typeof item.term === "string" &&
+        typeof item.source_count === "number" &&
+        typeof item.best_rank === "number" &&
+        typeof item.days_seen === "number" &&
+        typeof item.related_evidence_count === "number" &&
+        (item.first_seen === null || typeof item.first_seen === "string") &&
+        (item.last_seen === null || typeof item.last_seen === "string") &&
+        item.sources.every(
+          (source) =>
+            isRecord(source) &&
+            typeof source.source === "string" &&
+            typeof source.label === "string" &&
+            typeof source.best_rank === "number",
+        )
+      );
+    })
+  );
+}
+
+/** 拉取需求探针 Top N；失败/超时/结构异常返回 error，由页面进入降级态。 */
+export async function getDemandProbes(limit = 20): Promise<DemandProbeFetchResult> {
+  try {
+    const resp = await fetch(`${API_BASE}/api/demand-probes?limit=${limit}`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(requestTimeoutMs()),
+    });
+    if (!resp.ok) {
+      console.error(`[demand] api status=${resp.status}`);
+      return { kind: "error" };
+    }
+    const body: unknown = await resp.json();
+    if (!isDemandProbeResponse(body)) {
+      console.error("[demand] api returned unexpected shape");
+      return { kind: "error" };
+    }
+    return { kind: "ok", data: body };
+  } catch (err) {
+    console.error(`[demand] api error=${err instanceof Error ? err.name : "unknown"}`);
+    return { kind: "error" };
+  }
+}
+
+/** 需求探针接口结果的进程内短缓存（默认 60 秒），只缓存成功结果。 */
+export async function getDemandProbesCached(limit = 20): Promise<DemandProbeFetchResult> {
+  return ssrCacheGetOrLoad(
+    `demand-probes:${limit}`,
+    60_000,
+    () => getDemandProbes(limit),
+    (result) => result.kind === "ok",
+  );
 }
 
 function isProfileResponse(value: unknown): value is ProductProfileResponse {
