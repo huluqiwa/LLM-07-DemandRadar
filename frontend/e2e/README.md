@@ -76,3 +76,9 @@ $env:E2E_ADMIN_EMAIL="e2e-admin@example.com"; $env:E2E_ADMIN_PASSWORD="E2e-Admin
 - 两个已知前提：① “请求体恰好等于上限”的用例从**运行测试的 shell** 读 `CORRECTION_MAX_BODY_BYTES`（默认 2048），而容器里的值来自 `.env`；如果在 `.env` 里改了它，跑 E2E 前要在 shell 里导出同名变量。② “主机名大小写”的用例把请求发到 `http://localhost:<端口>`，依赖本机 `localhost` 能解析到容器绑定的 `127.0.0.1`。
 - 外链点击用例把站外请求替换为假响应，只验证“新窗口打开的地址”，不依赖公网。
 - 失败时的 trace / 截图在 `frontend/test-results/`（已 gitignore）。
+
+## 采集目录用例（DR-047，`admin-catalog.spec.ts`）
+
+- 需要 `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD`；未提供时跳过。
+- 搜索/收录的外部 iTunes 响应由 Playwright 路由 mock，不访问真实外网、不写入 dev 产品表；真实采集/归一化由后端测试覆盖。
+- 普通用户用例会注册 `e2e-catalog-*` 账号并在用例内删除；若中断，按上面的 `e2e-%@example.com` SQL 清理。
