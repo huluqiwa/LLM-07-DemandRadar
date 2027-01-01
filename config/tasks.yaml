@@ -16,6 +16,11 @@ monitor_tasks:
     task_name: normalize_evidence
     label: 证据归一化
     kind: pipeline
+  - key: suggest_baidu
+    source: suggest_baidu
+    task_name: collect_suggest_terms
+    label: 百度联想词采集
+    kind: collector
   - key: embed
     source: embedding
     task_name: embed_pending
@@ -46,3 +51,9 @@ monitor_tasks:
     task_name: cluster_counter_evidence
     label: 人工操作
     kind: manual
+  - key: daily_collect
+    source: scheduler
+    task_name: daily_collect
+    label: 每日流水线
+    kind: pipeline
+    match_source: false

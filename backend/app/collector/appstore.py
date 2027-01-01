@@ -157,3 +157,33 @@ async def lookup_product(
     if not isinstance(first, dict):
         raise FetchError(f"itunes lookup 返回结构异常: track_id={track_id}")
     return first
+
+
+async def lookup_products(
+    client: AsyncClient, track_ids: list[int], settings: AppStoreSettings
+) -> list[dict[str, Any]]:
+    """批量 iTunes lookup（id 逗号分隔），返回 result 字典列表。
+
+    参数:
+        client: httpx 异步客户端。
+        track_ids: 要查询的 trackId 列表（1..200）。
+        settings: App Store 配置。
+    返回:
+        lookup `results` 中的字典列表；结构异常/失败抛 FetchError。
+    """
+    if not track_ids:
+        return []
+    ids = ",".join(str(int(track_id)) for track_id in track_ids)
+    url = settings.lookup_url.format(country=settings.country, track_id=ids)
+    data = await fetch_json(
+        client,
+        url,
+        max_retries=settings.max_retries,
+        backoff_base_seconds=settings.backoff_base_seconds,
+        backoff_max_seconds=settings.backoff_max_seconds,
+        headers={"User-Agent": settings.user_agent, "Accept": "application/json"},
+    )
+    results = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(results, list):
+        raise FetchError(f"itunes lookup 返回结构异常: track_ids={ids}")
+    return [item for item in results if isinstance(item, dict)]

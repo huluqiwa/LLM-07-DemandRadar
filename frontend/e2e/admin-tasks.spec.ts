@@ -98,10 +98,12 @@ test.describe("后台任务监控与更新日志（DR-045）", () => {
     expect(latestBody.item).not.toBeNull();
     const item = latestBody.item as UpdateLogItem;
     const sourceCount = item.source_added.appstore_review ?? 0;
+    const suggestCount = item.source_added.suggest_baidu ?? 0;
+    const sourceText = `App Store 评论 ${sourceCount} 条、百度联想词 ${suggestCount} 条`;
     const adminRow = page.locator('[data-testid="admin-log-row"]').first();
     await expect(adminRow).toContainText(item.log_date);
     await expect(adminRow.locator('[data-testid="admin-log-source-added"]')).toHaveText(
-      `App Store 评论 ${sourceCount} 条`,
+      sourceText,
     );
     await expect(adminRow.locator('[data-testid="admin-log-new-clusters"]')).toHaveText(
       String(item.new_clusters),
@@ -116,7 +118,7 @@ test.describe("后台任务监控与更新日志（DR-045）", () => {
     const footerLog = page.locator('[data-testid="footer-update-log"]');
     await expect(footerLog).toBeVisible();
     await expect(footerLog).toContainText(`更新日志 ${item.log_date}`);
-    await expect(footerLog).toContainText(`App Store 评论 ${sourceCount} 条`);
+    await expect(footerLog).toContainText(sourceText);
     await expect(footerLog.locator('[data-testid="footer-new-clusters"]')).toHaveText(
       String(item.new_clusters),
     );

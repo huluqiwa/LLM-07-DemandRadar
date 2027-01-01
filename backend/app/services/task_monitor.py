@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -41,7 +42,46 @@ def truncate_error(message: str | None) -> str | None:
     return text if len(text) <= _ERROR_MAX_CHARS else text[:_ERROR_MAX_CHARS]
 
 
+def daily_run_error(run: TaskRun) -> str | None:
+    """把 daily_collect 父 JSON 压成可读错误；成功/进行中不展示历史错误，partial 展示降级步骤。"""
+    if run.status in ("success", "running"):
+        return None
+    if not run.error_message:
+        return None
+    try:
+        payload = json.loads(run.error_message)
+    except (ValueError, TypeError):
+        return truncate_error(run.error_message)
+    if not isinstance(payload, dict):
+        return truncate_error(run.error_message)
+    fatal = payload.get("fatal_error")
+    if isinstance(fatal, str) and fatal:
+        return truncate_error(fatal)
+    steps = payload.get("steps")
+    if isinstance(steps, list):
+        degraded: str | None = None
+        for step in steps:
+            if not isinstance(step, dict):
+                continue
+            name = str(step.get("name") or "unknown")
+            status = str(step.get("status") or "")
+            reason = str(step.get("error") or "")
+            if status == "failed":
+                return truncate_error(f"步骤 {name} 失败: {reason or 'unknown'}")
+            if status == "degraded" and degraded is None:
+                degraded = f"步骤 {name} 降级: {reason or '降级继续'}"
+        if degraded is not None:
+            return truncate_error(degraded)
+        return None
+    return truncate_error(run.error_message)
+
+
 def _last_run_view(run: TaskRun) -> TaskLastRun:
+    error = (
+        daily_run_error(run)
+        if run.task_name == "daily_collect"
+        else truncate_error(run.error_message)
+    )
     return TaskLastRun(
         id=int(run.id),
         task_name=run.task_name,
@@ -53,7 +93,7 @@ def _last_run_view(run: TaskRun) -> TaskLastRun:
         duration_ms=duration_ms(run.started_at, run.finished_at),
         added_count=int(run.added_count or 0),
         failed_pages=list(run.failed_pages or []),
-        error_message=truncate_error(run.error_message),
+        error_message=error,
     )
 
 
@@ -83,10 +123,11 @@ async def list_task_monitor(
     states = await _source_state_map(session)
     items: list[TaskMonitorItem] = []
     for task in cfg.monitor_tasks:
+        source_filter = [] if not task.match_source else [TaskRun.source == task.source]
         latest = (
             await session.execute(
                 select(TaskRun)
-                .where(TaskRun.source == task.source, TaskRun.task_name == task.task_name)
+                .where(TaskRun.task_name == task.task_name, *source_filter)
                 .order_by(TaskRun.started_at.desc(), TaskRun.id.desc())
                 .limit(1)
             )
@@ -95,9 +136,9 @@ async def list_task_monitor(
             await session.execute(
                 select(TaskRun.id, TaskRun.status)
                 .where(
-                    TaskRun.source == task.source,
                     TaskRun.task_name == task.task_name,
                     TaskRun.env == "live",
+                    *source_filter,
                 )
                 .order_by(TaskRun.started_at.desc(), TaskRun.id.desc())
                 .limit(_STREAK_LOOKBACK_LIMIT)

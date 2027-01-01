@@ -150,6 +150,7 @@ async def compute_metrics(
     session: AsyncSession,
     *,
     config: MetricsConfig | None = None,
+    trace_id: str | None = None,
 ) -> MetricsSummary:
     """计算全部产品×主题与草稿簇的指标，写回草稿簇并 upsert 每日快照。
 
@@ -165,7 +166,12 @@ async def compute_metrics(
         Exception: 处理失败时记 task_run=failed 后原样上抛。
     """
     cfg = config or get_metrics_config()
-    run = TaskRun(task_name=TASK_METRICS_SNAPSHOT, source=SOURCE_METRICS_ENGINE, status="running")
+    run = TaskRun(
+        task_name=TASK_METRICS_SNAPSHOT,
+        source=SOURCE_METRICS_ENGINE,
+        trace_id=trace_id,
+        status="running",
+    )
     session.add(run)
     await session.commit()
     run_id = int(run.id)

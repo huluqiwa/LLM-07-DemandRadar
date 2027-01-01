@@ -2,16 +2,16 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2026-12-31 · **M3 已收口并获负责人确认**；M4 DR-041 已合并 main `abec1f5`；DR-042 收藏与反馈已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；**DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）并回填 `ee3bf4f`（PR #64）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66，main CI run 53008774963 success；设计简报 PR #65 合并 `ca0eb5c`；独立审查 3 轮 0B/0M/4m 可合并）**；DR-046 每日调度设计简报已产出，待负责人确认 K1–K6）
+## 1. 当前状态（2026-12-31 · **M3 已收口并获负责人确认**；M4 DR-041 已合并 main `abec1f5`；DR-042 收藏与反馈已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；**DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）并回填 `ee3bf4f`（PR #64）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66，main CI run 53008774963 success；设计简报 PR #65 合并 `ca0eb5c`；独立审查 3 轮 0B/0M/4m 可合并）**；DR-046 每日调度设计简报 PR #68 合并 `7377dab`（K1–K6 已按推荐确认），实现分支 `feature/DR-046-daily-scheduler` 本地门禁完成，待独立审查/PR）
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：**M3 已收口（负责人 2026-12-30 确认）**；M4 第一个功能点 **DR-041 鉴权登录已合并 main `abec1f5`（PR #54）**：注册/登录/刷新/登出/me + JWT 双令牌 + `/api/admin/*` 中间件 + 登录锁定 + JSONL 审计 + `/login`、`/register`、`/admin` 壳；本地门禁与 E2E 通过；独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已修复；main 推送 CI run 52769454585 success；DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，本地门禁 435 passed / 关键包 93% / 前端单测 21 / E2E 44；已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；**DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66）；DR-046 每日调度设计简报（`docs/design-briefs/DR-046.md`）待负责人确认 K1–K6（中风险：夜批失败/重复触发/长任务）**→ 之后 DR-047 |
+| 当前阶段 | 阶段三 层 1：**M3 已收口（负责人 2026-12-30 确认）**；M4 第一个功能点 **DR-041 鉴权登录已合并 main `abec1f5`（PR #54）**：注册/登录/刷新/登出/me + JWT 双令牌 + `/api/admin/*` 中间件 + 登录锁定 + JSONL 审计 + `/login`、`/register`、`/admin` 壳；本地门禁与 E2E 通过；独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已修复；main 推送 CI run 52769454585 success；DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，本地门禁 435 passed / 关键包 93% / 前端单测 21 / E2E 44；已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；**DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66）；DR-046 每日调度已按 K1–K6 实现（分支 `feature/DR-046-daily-scheduler`，独立审查 4 轮 0B/0M/5m 可进 PR）**→ 之后 DR-047 |
 | 数据现状 | `product` 50 款、`evidence` 10500 条、嵌入覆盖 100%；`theme` 13 行；已归类 5501 / 未归类 4999；**`cluster` 4711 = draft 4670 + published 30 + archived 11**；`cluster_version` 30；已发布簇反证非空 12；**`snapshot` 4762 行**；**`intent_term` 89 行**；**迁移 `0004` 已应用（raw_review/task_run env、daily_update_log、notification_channel 空表）**；`data_cutoff=2026-12-22`；`task_run` 最新 #40 |
-| 技术债 | **89 条**（TD-001~TD-089；已完成 29 / 已采纳 29 / 已延后 30 / 已拒绝 1，无未处置条目）：DR-045 关闭 TD-023，更新 TD-004（已预留通知表/接口），新增 TD-087（进程内补跑不持久，DR-046/层 3 迁队列）、TD-088（百度联想采集器缺失，DR-046 前确认）、TD-089（监控有界 N+1/聚合索引取舍）；DR-044 关闭 TD-026/029/059/075，TD-027 保留已延后，新增 TD-086；其余见 `docs/tech-debt.md`；TD-077 已关闭 |
+| 技术债 | **92 条**（TD-001~TD-092；已完成 31 / 已采纳 30 / 已延后 30 / 已拒绝 1，无未处置条目）：DR-046 关闭 TD-088（联想采集器已实现）、TD-091（advisory lock 关闭并发创建），新增 TD-090（步骤数据写入无法回滚/旧批次孤儿）、TD-092（父任务扫描 1000 行/表达式索引）；DR-045 关闭 TD-023，更新 TD-004（已预留通知表/接口），新增 TD-087（进程内补跑不持久）、TD-089（监控有界 N+1/聚合索引取舍）；DR-044 关闭 TD-026/029/059/075，TD-027 保留已延后，新增 TD-086；其余见 `docs/tech-debt.md`；TD-077 已关闭 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 4 workers；api 8 进程；postgres max_connections=200） |
-| 分支 | `main` 最新 `cf6bfd1`（PR #67 文档回填合并后）；当前分支 `docs/DR-046-brief`（DR-046 设计简报待确认）；编码分支确认后从 `main` 拉 |
-| 最近 CI | main 最新 `cf6bfd1`（PR #67 文档回填合并后）推送 CI run 53009354355 success（纯文档）；PR #66 合并 `bdfc521` main CI run 53008774963 四 check success；PR #65 设计简报 main CI run 52994813915 success |
+| 分支 | `main` 最新 `7377dab`（DR-046 设计简报 PR #68 合并后）；当前分支 `feature/DR-046-daily-scheduler`（DR-046 实现，最终复审 0B/0M/5m 可进 PR） |
+| 最近 CI | main 最新 `7377dab`（DR-046 设计简报 PR #68 合并后）推送 CI run 53015179994 success（纯文档）；PR #67 文档回填 main CI run 53009354355 success；PR #66 合并 `bdfc521` main CI run 53008774963 四 check success |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
@@ -92,7 +92,19 @@
 | 未验证/遗留 | 未做 200 VU 压测（登录不在 M3/M4 在线性能门槛内；bcrypt cost 12 单次约 0.35s，已 `asyncio.to_thread` 避免阻塞）；管理员壳 E2E 依赖临时测试管理员（环境变量），默认跳过；未上线 |
 | 下一步 | ✅ 负责人授权后 squash 合并 main `abec1f5`，feature 分支已删，main 推送 CI（run 52769454585）success；下一步进入 DR-042 收藏与反馈（含账号删除，接入 `revoke_user_sessions` 与前端刷新 TD-083） |
 
-### 1.28 DR-046 每日调度设计简报（2027-01-01，待负责人确认 K1–K6）
+### 1.29 DR-046 每日调度做到哪了（2027-01-01，实现分支 `feature/DR-046-daily-scheduler`，最终复审 0B/0M/5m 可进 PR）
+
+| 项 | 结果 |
+| --- | --- |
+| 范围 | `config/daily.yaml` + `daily_config.py`；`collector/suggest.py` + `services/suggest.py`；`services/product_refresh.py`；`services/daily_pipeline.py`；`scheduler.py`/`worker.py` 常驻循环；CLI `daily run/status`；`config/collector.yaml` suggest 段；`config/tasks.yaml` daily_collect + suggest_baidu 监控项；`main` 启动加载 daily 配置；无新迁移 |
+| 编排 | scheduler 业务时区 03:00 创建 `daily_collect` 父 task_run（source=scheduler，不跑长任务）；worker 轮询领取并执行八步（产品刷新 → 评论采集 → 联想采集 → 归一化 → 嵌入 → 归类 → 归簇+指标 → 更新日志）；每步复用既有 service 并保留自己的 task_run；failed 停止后续、partial/degraded 继续；父 JSON 记录步骤状态/耗时/子任务；worker 重启跳过已完成步骤；业务日判重 |
+| 测试 / 门禁 | 新增 40 项（`test_daily_units.py` 8 + `test_daily_pipeline.py` 28 + `test_suggest_collector_units.py` 4），全量 **516 passed**；关键包分支覆盖率 **90%**（全量 app 89%，CI 门槛 85%）；ruff/format/mypy 与静态词表/意图种子词扫描通过；前端 lint/typecheck/`test:unit` 24/build 通过；E2E 50 passed / 1 skipped（跳过为既有 `admin-clusters` 门禁满足夹具缺失，本点无新增页面）；`alembic` 仍 0004 head |
+| 关键技术点/坑 | ① scheduler 只入队，worker 执行，避免 256m scheduler 跑嵌入/归簇；② 父任务复用 task_run + JSON，不新增队列/迁移；③ 八步顺序/失败语义/tz 由 `config/daily.yaml` 驱动；④ 联想公开接口走配置、失败按种子降级；⑤ 40 分钟目标与 TD-025 实测 1–2h 冲突按 K6 保留目标、记录实测；⑥ TD-090 记录步骤数据写入无法回滚、TD-091 已用 advisory lock 完成、TD-092 记录父任务扫描/索引 |
+| 新增/更新技术债 | TD-088 已完成（联想采集器）、TD-091 已完成（advisory lock 关闭父任务并发创建）；TD-090 保留（worker 长任务写入无回滚）；新增 TD-092（父任务扫描 1000 行/表达式索引）；合计 92 条（已完成 31 / 已采纳 30 / 已延后 30 / 已拒绝 1） |
+| 未验证/遗留 | 第 2 轮复审待跑；未做 200 VU 压测（夜批低频）；全链路实测耗时待 M4 收口写入 benchmarks/；未上线 |
+| 下一步 | 独立审查 → 修复/复审 → 原子提交 → push `feature/DR-046-daily-scheduler` → PR CI 全绿 → 等负责人确认合并 → main CI 绿 → 文档回填 PR；然后 DR-047 采集目录管理 |
+
+### 1.28 DR-046 每日调度设计简报（2027-01-01，K1–K6 已确认；PR #68 合并 `7377dab`）
 
 | 项 | 结果 |
 | --- | --- |
@@ -108,7 +120,7 @@
 | 测试 / 门禁 | 后端新增 17 项（`test_tasks_units.py` 5 + `test_tasks_monitor.py` 10 + 迁移对象 2），全量 **476 passed**；关键包覆盖率 **90%**；ruff/format/mypy 与静态词表/意图种子词扫描通过；前端 lint/typecheck/`test:unit` 24/build 通过；E2E 51 passed（新增 `admin-tasks.spec.ts` 2 项，含全量复跑）；真容器 `PUBSUB NUMSUB`=12；`alembic` 升级 `0004 head` |
 | 关键技术点/坑 | ① 补跑先落 running task_run 再后台执行，部分唯一索引防同日期并发（409）；② backfill 只写 raw_review/evidence env=backfill，只归一化本批 raw ids，不改 live 游标/失败计数/最后成功时间，仅同步 coverage_start/end；③ 更新日志按业务时区当日边界统计 live evidence，排除 backfill；④ 新增代码已避开主题种子词（“通知/推送/不支持”等）与意图种子词；⑤ 后台代理白名单加 tasks/logs，`/admin/tasks` 与公开页脚读同一 daily_update_log 行 |
 | 新增/更新技术债 | TD-023 已完成；TD-004 更新为已预留通知表/接口；新增 TD-087（进程内补跑不持久）、TD-088（百度联想采集器缺失）、TD-089（监控有界 N+1/聚合索引取舍）；合计 89 条（已完成 29 / 已采纳 29 / 已延后 30 / 已拒绝 1） |
-| 未验证/遗留 | 待独立审查；未做 200 VU 压测（低频后台）；百度联想采集器未实现（TD-088）；未上线 |
+| 未验证/遗留 | 第 2 轮复审待跑；未做 200 VU 压测（低频后台）；百度联想采集器未实现（TD-088）；未上线 |
 | 下一步 | ✅ 负责人确认后 squash 合并 main `bdfc521`（PR #66），feature 分支已删，main 推送 CI（run 53008774963）success；下一步 DR-046 每日调度 |
 
 ### 1.26 DR-045 任务监控与更新日志设计简报（2026-12-31，K1–K6 已确认；PR #65 合并 `ca0eb5c`）
@@ -457,7 +469,7 @@ CI（`.github/workflows/ci.yml`）：`changes` 判范围 → `backend`（ruff/my
 4. **DR-043 后台簇审核发布已完成并合并**：PR #60 squash 合并 main `a4a0a69`（feature 分支已删，main CI run 52949923706 success）；设计简报 PR #59 合并 `d091472`；本地门禁 446 passed / 关键包覆盖率 92% / 前端单测 22 / E2E 46；独立审查 0B/0M/7m 全部修复并落盘 `docs/review-log.md`。
 5. **DR-044 主题词表配置与试跑已完成并合并**：PR #63 squash 合并 main `749c953`（main CI run 52993160695 success）；文档回填 PR #64 合并 `ee3bf4f`；本地门禁 459 passed / 关键包 90% / 前端单测 23 / E2E 49；独立审查 3 轮 0B/0M/2m 可合并。
 6. **DR-045 任务监控与更新日志已完成并合并**：PR #66 squash 合并 main `bdfc521`（main CI run 53008774963 success）；设计简报 PR #65 合并 `ca0eb5c`；本地门禁 476 passed / 关键包 90% / 前端单测 24 / E2E 51；独立审查 3 轮 0B/0M/4m 可合并并落盘 `docs/review-log.md`；文档回填 PR #67 合并 `cf6bfd1`。
-7. **DR-046 每日调度设计简报待确认**：设计简报 `docs/design-briefs/DR-046.md`，待负责人确认 K1–K6；确认后从 main 拉 `feature/DR-046-daily-scheduler`。
+7. **DR-046 每日调度实现中**：设计简报 PR #68 合并 `7377dab`；分支 `feature/DR-046-daily-scheduler` 本地门禁 516 passed / 关键包 90% / 前端单测 24 / E2E 50 passed+1 skipped；独立审查最终复审 0B/0M/5m 可进 PR → PR → 合并 → 文档回填；之后 DR-047 采集目录管理。
 8. **M4 需跟踪的 M3 遗留**：TD-074/075/076（日志缓冲丢失边界、参考表缓存、锁超时）、TD-062/011（召回质量与重排序留二期）、TD-055/051（SEO 与 gzip 留层 3）；TD-050 已随 DR-043 关闭；M4 起独立审查逐条明细必须写入 `review-log.md`（TD-077 约定）。
 9. **其他已知不阻塞 M4 的差距**：28 个已发布簇缺 `one_liner`（TD-034）、4362 个单条簇碎片化（TD-031）、归档快照 11 条残留（TD-041）、B3 通知接入尚未实现（TD-004）、切入角度不能后台编辑（TD-057）、同赛道参照无功能清单（TD-058）；发布入口/归档/重新发布/版本成员冻结已随 DR-043 关闭。
 10. **未关闭外部输入**：B1（服务器规格）、B2（域名证书）层 3 前必须关闭；B3 已关闭（口径见 `docs/spec.md` D12）。**一期未上线**（层 3 未启动）。

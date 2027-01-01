@@ -9,6 +9,11 @@ test("formatSourceAdded：已知 source 映射中文标签，未知 source 原�
     formatSourceAdded({ appstore_review: 42, suggest_baidu: 3, other: 1 }),
     "App Store 评论 42 条、百度联想词 3 条、other 1 条",
   );
+  // JSONB 会重排键；格式化必须按固定来源顺序输出，不能跟随对象键顺序。
+  assert.equal(
+    formatSourceAdded({ suggest_baidu: 3, appstore_review: 42 }),
+    "App Store 评论 42 条、百度联想词 3 条",
+  );
   assert.equal(formatSourceAdded({ appstore_review: 0 }), "App Store 评论 0 条");
   assert.equal(formatSourceAdded({}), "");
 });

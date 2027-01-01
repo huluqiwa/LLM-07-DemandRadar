@@ -1,0 +1,18 @@
+# daily.yaml — DR-046 每日调度配置（改后重启生效）
+enabled: true
+run_time: "03:00"
+scheduler_tick_seconds: 30
+worker_poll_seconds: 30
+step_timeout_seconds: 7200
+claim_lease_seconds: 21600
+max_daily_runtime_minutes: 180
+product_refresh_batch_size: 50
+steps:
+  - refresh_products
+  - collect_reviews
+  - collect_suggest
+  - normalize_and_dedup
+  - embed_pending
+  - classify_themes
+  - cluster_and_metrics
+  - write_daily_log

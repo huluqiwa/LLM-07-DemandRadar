@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.paths import find_config_file
 
@@ -30,10 +30,32 @@ class AppStoreSettings(BaseModel):
     user_agent: str = Field(min_length=1)
 
 
+class SuggestSettings(BaseModel):
+    """百度联想词采集参数（DR-046）。"""
+
+    endpoint: str = Field(min_length=1)
+    timeout_seconds: float = Field(gt=0)
+    max_retries: int = Field(ge=0, le=10)
+    backoff_base_seconds: float = Field(ge=0)
+    backoff_max_seconds: float = Field(gt=0)
+    request_interval_seconds: float = Field(ge=0)
+    max_seeds: int = Field(ge=1, le=1000)
+    max_results_per_seed: int = Field(ge=1, le=50)
+    max_consecutive_failures: int = Field(default=5, ge=1, le=100)
+    user_agent: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _validate(self) -> SuggestSettings:
+        if "{seed}" not in self.endpoint:
+            raise ValueError("suggest.endpoint 必须包含 {seed} 占位符")
+        return self
+
+
 class CollectorConfig(BaseModel):
     """采集源配置总览（后续渠道在此追加同名字段）。"""
 
     appstore: AppStoreSettings
+    suggest: SuggestSettings | None = None
 
 
 def load_collector_config(path: Path | None = None) -> CollectorConfig:

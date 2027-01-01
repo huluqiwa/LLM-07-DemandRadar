@@ -22,6 +22,8 @@ class MonitoredTask(BaseModel):
     task_name: str = Field(min_length=1, max_length=64)
     label: str = Field(min_length=1, max_length=80)
     kind: Literal["collector", "pipeline", "manual"]
+    # daily_collect 父任务可能由 scheduler 或 CLI 创建，允许监控项忽略 source。
+    match_source: bool = True
     rerun_enabled: bool = False
 
 
