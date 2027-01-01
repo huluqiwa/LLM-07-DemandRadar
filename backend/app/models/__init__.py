@@ -14,6 +14,8 @@ from app.models.users import (
     SearchLog,
     UserSession,
     Watch,
+    WatchHit,
+    WatchKeyword,
 )
 
 __all__ = [
@@ -42,4 +44,6 @@ __all__ = [
     "ThemeCandidate",
     "UserSession",
     "Watch",
+    "WatchHit",
+    "WatchKeyword",
 ]

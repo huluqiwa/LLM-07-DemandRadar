@@ -67,3 +67,8 @@ monitor_tasks:
     task_name: collect_demand_probe
     label: 需求探针
     kind: pipeline
+  - key: watch
+    source: watch
+    task_name: collect_watch_keywords
+    label: 监控词
+    kind: pipeline

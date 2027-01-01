@@ -60,8 +60,21 @@ export default async function AccountPage() {
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6">
         <h2 className="text-base font-semibold text-slate-900">收藏与反馈</h2>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          删除账号时会同时清除你的收藏、反馈与登录会话；该操作立即生效且不可恢复。
+          删除账号时会同时清除你的收藏、反馈、监控词与登录会话；该操作立即生效且不可恢复。
         </p>
+      </section>
+
+      <section className="mt-6 rounded-2xl border border-cyan-400/25 bg-slate-950/60 p-6">
+        <h2 className="text-base font-semibold text-slate-900">监控词</h2>
+        <p className="mt-2 text-sm leading-relaxed text-slate-600">
+          每天检查公开联想，命中只做站内展示；数量与长度按配置，安全词自动通过。
+        </p>
+        <Link
+          href="/account/watches"
+          className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-3 text-sm font-medium text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-400/20"
+        >
+          管理监控词 →
+        </Link>
       </section>
 
       <section className="mt-6 rounded-2xl border border-rose-200 bg-white p-6">
