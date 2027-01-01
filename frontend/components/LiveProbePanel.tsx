@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { OnDemandCollector } from "@/components/OnDemandCollector";
 import { authFetch, loginPath } from "@/lib/auth-client";
 import type { LiveProbeResponse } from "@/lib/types";
 
@@ -119,6 +120,7 @@ export function LiveProbePanel({ query }: { query: string }) {
           <p className="text-[0.68rem] text-slate-500">
             {result.cached ? "来自短缓存" : "刚刚查询"} · 实时结果不写库
           </p>
+          <OnDemandCollector query={query} />
         </div>
       ) : null}
     </section>

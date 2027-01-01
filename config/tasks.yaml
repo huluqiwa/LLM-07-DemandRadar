@@ -72,3 +72,8 @@ monitor_tasks:
     task_name: collect_watch_keywords
     label: 监控词
     kind: pipeline
+  - key: on_demand
+    source: on_demand
+    task_name: on_demand_collect
+    label: 按词补采
+    kind: pipeline

@@ -234,6 +234,77 @@ class WatchHit(Base):
     )
 
 
+class OnDemandJob(Base):
+    """按词异步补采任务（DR-051）；结果只给发起人，不自动公开。"""
+
+    __tablename__ = "on_demand_job"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued','running','success','partial','failed')",
+            name="ck_on_demand_job_status",
+        ),
+        CheckConstraint("item_count >= 0", name="ck_on_demand_job_items"),
+        Index(
+            "idx_on_demand_job_user",
+            text("user_id"),
+            text("created_at DESC"),
+        ),
+        Index(
+            "idx_on_demand_job_status",
+            text("status"),
+            text("created_at"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("app_user.id", ondelete="CASCADE"), nullable=False
+    )
+    keyword: Mapped[str] = mapped_column(Text, nullable=False)
+    normalized_keyword: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'queued'"))
+    item_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class OnDemandItem(Base):
+    """按词补采的临时评论摘要；不进 evidence/搜索/榜单。"""
+
+    __tablename__ = "on_demand_item"
+    __table_args__ = (
+        UniqueConstraint("job_id", "source_ref", name="uq_on_demand_item_source"),
+        CheckConstraint(
+            "rating IS NULL OR rating BETWEEN 1 AND 5", name="ck_on_demand_item_rating"
+        ),
+        Index(
+            "idx_on_demand_item_job",
+            text("job_id"),
+            text("review_date DESC"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    job_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("on_demand_job.id", ondelete="CASCADE"), nullable=False
+    )
+    track_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    product_name: Mapped[str] = mapped_column(Text, nullable=False)
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    rating: Mapped[int | None] = mapped_column(SmallInteger)
+    review_date: Mapped[date] = mapped_column(Date, nullable=False)
+    summary_60: Mapped[str] = mapped_column(Text, nullable=False)
+    source_ref: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
 class ExportLog(Base):
     """导出记录（一期仅建表，不写业务；3.4 架构预留）。"""
 
