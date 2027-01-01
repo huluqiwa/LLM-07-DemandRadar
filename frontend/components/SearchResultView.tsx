@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { ClusterCard } from "@/components/ClusterCard";
 import { EvidenceSummary } from "@/components/EvidenceSummary";
 import { SearchCorrectionForm } from "@/components/SearchCorrectionForm";
@@ -40,6 +42,17 @@ function VerifyResultView({ data }: { data: SearchVerifyResponse }) {
         >
           {data.conclusion.text}
         </p>
+        {isFallback ? (
+          <div className="mt-4">
+            <Link
+              href="/demand"
+              data-testid="search-demand-link"
+              className="inline-flex min-h-10 items-center rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-3 text-sm font-medium text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-400/20"
+            >
+              看看用户正在搜的需求 →
+            </Link>
+          </div>
+        ) : null}
         {data.watch_cta_enabled ? (
           <div className="mt-5 border-t border-slate-100 pt-4">
             <WatchCta query={data.query} />
@@ -197,7 +210,16 @@ function ExploreResultView({ data }: { data: SearchExploreResponse }) {
           data-testid="search-explore-empty"
           className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center text-sm text-slate-600"
         >
-          这个品类暂时还没有可展示的需求簇，可以先回到榜单首页看看其它已发布内容。
+          这个品类暂时还没有可展示的需求簇，可以先回到榜单首页看看其它已发布内容，或看看用户正在搜的需求。
+          <div className="mt-4">
+            <Link
+              href="/demand"
+              data-testid="search-demand-link"
+              className="inline-flex min-h-10 items-center rounded-lg border border-cyan-400/40 bg-cyan-400/10 px-3 text-sm font-medium text-cyan-100 transition hover:border-cyan-300 hover:bg-cyan-400/20"
+            >
+              看看需求探针 →
+            </Link>
+          </div>
         </section>
       ) : null}
     </div>

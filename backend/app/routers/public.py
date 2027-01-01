@@ -26,8 +26,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api_config import ApiConfig, get_api_config
 from app.db import get_session
+from app.demand_probe_config import get_demand_probe_config
 from app.embedding import Embedder
 from app.rate_limit import resolve_client_address
+from app.schemas.demand_probe import (
+    DemandProbeItem,
+    DemandProbeListResponse,
+    DemandProbeRawExample,
+    DemandProbeSource,
+)
 from app.schemas.public import (
     BIGINT_MAX,
     ClusterDetailResponse,
@@ -41,6 +48,7 @@ from app.schemas.public import (
 )
 from app.schemas.tasks_admin import UpdateLogLatestResponse
 from app.search_config import get_search_config
+from app.services import demand_probe as demand_probe_service
 from app.services import update_log as update_log_service
 from app.services.public_cluster_detail import (
     ClusterNotFoundError,
@@ -337,3 +345,59 @@ async def public_search_correction(
         raise HTTPException(status_code=429, detail="提交过于频繁，请稍后再试") from exc
     response.status_code = 201 if outcome.created else 200
     return SearchCorrectionResponse(feedback_id=outcome.feedback_id, status=outcome.status)
+
+
+@router.get("/demand-probes", response_model=DemandProbeListResponse)
+async def list_demand_probes(
+    response: Response,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> Any:
+    """公开需求探针 Top N：搜索意图覆盖，不是搜索量。"""
+    response.headers["Cache-Control"] = "public, max-age=300"
+    cfg = get_demand_probe_config()
+    rows, updated = await demand_probe_service.list_demand_probes(
+        session, limit=limit, window_days=cfg.window_days
+    )
+    related = await demand_probe_service.related_evidence_counts(
+        session,
+        [int(row.id) for row in rows],
+        threshold=cfg.related_match_threshold,
+    )
+    total = await demand_probe_service.count_demand_probes(session, window_days=cfg.window_days)
+    labels = {key: value.label for key, value in cfg.sources.items()}
+    source_order = {key: index for index, key in enumerate(cfg.sources)}
+    items = [
+        DemandProbeItem(
+            id=int(row.id),
+            term=row.term,
+            sources=[
+                DemandProbeSource(
+                    source=source,
+                    label=labels.get(source, source),
+                    best_rank=rank,
+                )
+                for source, rank in sorted(
+                    (row.sources or {}).items(),
+                    key=lambda item: (item[1], source_order.get(item[0], len(source_order))),
+                )
+            ],
+            source_count=int(row.source_count),
+            best_rank=int(row.best_rank),
+            days_seen=int(row.days_seen),
+            related_evidence_count=related.get(int(row.id), 0),
+            raw_examples=[
+                DemandProbeRawExample.model_validate(example)
+                for example in (row.raw_examples or [])[:3]
+            ],
+            first_seen=row.first_seen,
+            last_seen=row.last_seen,
+        )
+        for row in rows
+    ]
+    return DemandProbeListResponse(
+        items=items,
+        total=total,
+        window_days=cfg.window_days,
+        data_updated_at=updated,
+    )

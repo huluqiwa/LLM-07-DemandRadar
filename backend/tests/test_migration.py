@@ -29,6 +29,7 @@ EXPECTED_TABLES = {
     "cluster_evidence",
     "cluster_version",
     "daily_update_log",
+    "demand_probe",
     "evidence",
     "export_log",
     "favorite",
@@ -64,7 +65,7 @@ def _tables() -> set[str]:
 
 
 def test_upgrade_head_on_empty_db(migrated_db: str) -> None:
-    """GWT-1：空库 upgrade head 一次成功，23 张业务表 + alembic_version 齐备。"""
+    """GWT-1：空库 upgrade head 一次成功，24 张业务表 + alembic_version 齐备。"""
     assert _tables() == EXPECTED_TABLES
 
 
@@ -356,3 +357,34 @@ def test_dr047_backfill_and_downgrade(migrated_db: str) -> None:
     assert rows[0]["last_collect_status"] == "success"
     assert rows[0]["last_collected_at"] is not None
     asyncio.run(_cleanup_product(990001))
+
+
+def test_dr048_demand_probe_objects(migrated_db: str) -> None:
+    """迁移 0006：demand_probe 列、唯一键/CHECK 与排序索引齐备。"""
+    cols = asyncio.run(
+        _fetch(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'demand_probe'"
+        )
+    )
+    names = {row["column_name"] for row in cols}
+    assert {
+        "term",
+        "normalized_term",
+        "raw_examples",
+        "sources",
+        "source_count",
+        "best_rank",
+        "days_seen",
+        "first_seen",
+        "last_seen",
+    } <= names
+    constraints = asyncio.run(
+        _fetch("SELECT conname FROM pg_constraint WHERE conrelid = 'demand_probe'::regclass")
+    )
+    con_names = {row["conname"] for row in constraints}
+    assert "uq_demand_probe_normalized" in con_names
+    assert "ck_demand_probe_sources" in con_names
+    indexes = asyncio.run(
+        _fetch("SELECT indexname FROM pg_indexes WHERE tablename = 'demand_probe'")
+    )
+    assert "idx_demand_probe_order" in {row["indexname"] for row in indexes}

@@ -30,6 +30,7 @@ const USER_CONTENT_SELECTOR = [
   '[data-testid="evidence-summary"]',
   '[data-testid="cluster-title"]',
   '[data-testid="cluster-one-liner"]',
+  '[data-testid="demand-probe-term"]',
 ].join(", ");
 
 /** spec DR-034 GWT-1~4 的查询词；依赖种子目录里的记账理财品类与「喵喵记账」。 */

@@ -178,3 +178,43 @@ class SuggestTerm(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
+
+
+class DemandProbe(Base):
+    """搜索需求探针：清洗后的需求句 + 跨源排名聚合（原始联想在 suggest_term）。"""
+
+    __tablename__ = "demand_probe"
+    __table_args__ = (
+        UniqueConstraint("normalized_term", name="uq_demand_probe_normalized"),
+        CheckConstraint(
+            "source_count >= 0 AND source_count <= 4",
+            name="ck_demand_probe_sources",
+        ),
+        CheckConstraint("best_rank >= 1", name="ck_demand_probe_best_rank"),
+        CheckConstraint("days_seen >= 0", name="ck_demand_probe_days"),
+        Index(
+            "idx_demand_probe_order",
+            text("source_count DESC"),
+            text("best_rank ASC"),
+            text("last_seen DESC"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    term: Mapped[str] = mapped_column(Text, nullable=False)
+    normalized_term: Mapped[str] = mapped_column(Text, nullable=False)
+    raw_examples: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    sources: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    source_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    best_rank: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("999"))
+    days_seen: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    first_seen: Mapped[date | None] = mapped_column(Date)
+    last_seen: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
