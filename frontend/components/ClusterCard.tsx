@@ -41,7 +41,7 @@ export function ClusterCard({
       className="group block h-full rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
     >
       <Card
-        className="relative flex h-full cursor-pointer flex-col overflow-hidden border-cyan-400/10 bg-slate-950/40 transition duration-300 hover:-translate-y-1 hover:border-cyan-300/35 hover:shadow-[0_0_48px_rgba(34,211,238,0.16)]"
+        className="relative flex h-full cursor-pointer flex-col overflow-hidden border border-cyan-400/30 bg-slate-950/70 ring-1 ring-cyan-400/20 transition duration-300 hover:-translate-y-1 hover:border-cyan-300/60 hover:ring-cyan-300/40 hover:shadow-[0_0_48px_rgba(34,211,238,0.22)]"
         data-testid="cluster-card"
       >
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-300/70 to-transparent opacity-60 transition group-hover:opacity-100" />

@@ -144,7 +144,7 @@ export function HomePageView({
     <div className="flex min-h-screen flex-col">
       <SiteHeader cutoff={cutoff} total={data?.total ?? 0} />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-3 sm:px-6 lg:px-8">
         {data === null ? (
           <DegradedState />
         ) : data.items.length === 0 ? (
@@ -165,7 +165,7 @@ export function HomePageView({
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
               {data.items.map((cluster, index) => (
                 <ClusterCard key={cluster.id} rank={index + 1} cluster={cluster} />
               ))}
