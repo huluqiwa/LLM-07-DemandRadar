@@ -35,12 +35,13 @@ from dataclasses import asdict
 
 import httpx
 
-from app.collector.appstore import AppStoreReviewSource, lookup_product
+from app.collector.appstore import AppStoreReviewSource
 from app.collector.base import FetchError
 from app.collector.config import get_collector_config
 from app.db import get_engine, get_session_factory, reset_engine
 from app.embedding import EmbeddingClient, create_embedding_client
 from app.llm import LLMClient, create_llm_client
+from app.services import catalog as catalog_service
 from app.services.cluster_review import (
     ClusterReviewError,
     OperatorConfigError,
@@ -58,13 +59,7 @@ from app.services.clusters import (
 from app.services.collection import collect_appstore_reviews
 from app.services.evidence import embed_pending, normalize_pending
 from app.services.metrics import compute_metrics
-from app.services.products import (
-    add_product,
-    list_products,
-    product_fields_from_lookup,
-    seed_products,
-    set_collect_enabled,
-)
+from app.services.products import seed_products
 from app.services.search_terms import seed_intent_terms
 from app.services.themes import classify_pending as classify_themes_pending
 from app.services.themes import list_themes, seed_themes
@@ -82,12 +77,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_list.add_argument("--json", action="store_true", dest="as_json")
     p_add = p_sub.add_parser("add", help="用 iTunes lookup 拉元数据并新增一款产品")
     p_add.add_argument("track_id", type=int)
-    p_add.add_argument("--category", default=None)
+    p_add.add_argument("--category", required=True, help="品类 code（必须启用）")
     p_add.add_argument("--alias", action="append", default=[])
+    p_add.add_argument("--note", default=None)
+    p_add.add_argument("--confirm-sparse", action="store_true", dest="confirm_sparse")
+    p_add.add_argument("--no-backfill", action="store_true", dest="no_backfill")
     p_disable = p_sub.add_parser("disable", help="停用某产品的采集（不删历史）")
     p_disable.add_argument("track_id", type=int)
     p_enable = p_sub.add_parser("enable", help="重新启用某产品的采集")
     p_enable.add_argument("track_id", type=int)
+    p_category = p_sub.add_parser("set-category", help="修改某产品的品类")
+    p_category.add_argument("track_id", type=int)
+    p_category.add_argument("category", help="品类 code（必须启用）")
 
     collect = sub.add_parser("collect", help="手工触发采集")
     c_sub = collect.add_subparsers(dest="collect_command", required=True)
@@ -218,54 +219,78 @@ async def _cmd_products(args: argparse.Namespace) -> int:
         return 0
     if cmd == "list":
         async with factory() as session:
-            views = await list_products(session)
+            first = await catalog_service.list_catalog(session, page=1, size=100)
+            all_items = list(first.items)
+            for page in range(2, first.total_pages + 1):
+                page_data = await catalog_service.list_catalog(session, page=page, size=100)
+                all_items.extend(page_data.items)
         if args.as_json:
-            print(json.dumps([asdict(v) for v in views], ensure_ascii=False, default=str))
+            print(
+                json.dumps(
+                    [item.model_dump(mode="json") for item in all_items],
+                    ensure_ascii=False,
+                )
+            )
         else:
-            for v in views:
-                cov = f"{v.coverage_start or '-'}~{v.coverage_end or '-'}"
-                flag = "ON " if v.collect_enabled else "OFF"
+            for item in all_items:
+                cov = f"{item.coverage_start or '-'}~{item.coverage_end or '-'}"
+                flag = "ON " if item.collect_enabled else "OFF"
                 print(
-                    f"{v.id:>4} {v.itunes_track_id:<12} {flag} "
-                    f"{v.category or '-':<18} {v.name}  [{cov}]"
+                    f"{item.id:>4} {item.track_id:<12} {flag} "
+                    f"{item.category_code or '-':<18} {item.name} "
+                    f"[{cov}] {item.last_collect_status}"
                 )
         return 0
     if cmd == "add":
-        appstore = get_collector_config().appstore
-        async with httpx.AsyncClient(timeout=appstore.request_timeout_seconds) as client:
-            meta = await lookup_product(client, args.track_id, appstore)
-        fields = product_fields_from_lookup(meta)
         async with factory() as session:
-            product, created = await add_product(
+            result = await catalog_service.add_catalog_product(
                 session,
                 track_id=args.track_id,
-                fields=fields,
                 category_code=args.category,
                 aliases=args.alias or None,
+                note=args.note,
+                confirm_sparse=args.confirm_sparse,
+                actor_id=None,
+                actor_role="cli",
+                path="cli:products add",
+                trigger_backfill=not args.no_backfill,
             )
-        print(
-            json.dumps(
-                {
-                    "track_id": args.track_id,
-                    "id": product.id,
-                    "name": product.name,
-                    "created": created,
-                },
-                ensure_ascii=False,
+            product_id = result.product.id
+            task_id = result.backfill_task_id
+        if task_id is not None:
+            await catalog_service.run_catalog_backfill(product_id, task_id)
+            async with factory() as session:
+                refreshed = await catalog_service.product_by_track(session, args.track_id)
+                result = result.model_copy(
+                    update={"product": await catalog_service.catalog_item(session, refreshed)}
+                )
+        print(json.dumps(result.model_dump(mode="json"), ensure_ascii=False, default=str))
+        return 0
+    if cmd == "set-category":
+        async with factory() as session:
+            product = await catalog_service.product_by_track(session, args.track_id)
+            item = await catalog_service.update_catalog_product(
+                session,
+                product_id=int(product.id),
+                category_code=args.category,
+                actor_id=None,
+                actor_role="cli",
+                path="cli:products set-category",
             )
-        )
+        print(item.model_dump_json())
         return 0
     # disable / enable
     async with factory() as session:
-        product = await set_collect_enabled(
-            session, track_id=args.track_id, enabled=(cmd == "enable")
+        product = await catalog_service.product_by_track(session, args.track_id)
+        item = await catalog_service.update_catalog_product(
+            session,
+            product_id=int(product.id),
+            collect_enabled=(cmd == "enable"),
+            actor_id=None,
+            actor_role="cli",
+            path=f"cli:products {cmd}",
         )
-    print(
-        json.dumps(
-            {"track_id": product.itunes_track_id, "name": product.name},
-            ensure_ascii=False,
-        )
-    )
+    print(item.model_dump_json())
     return 0
 
 
@@ -628,7 +653,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return asyncio.run(_dispatch(args))
-    except (FetchError, LookupError, ValueError) as exc:
+    except (FetchError, LookupError, ValueError, catalog_service.CatalogError) as exc:
         print(f"错误: {exc}", file=sys.stderr)
         return 2
 

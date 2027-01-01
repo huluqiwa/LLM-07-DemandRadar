@@ -53,6 +53,12 @@ class Product(Base):
     """被采产品。`itunes_track_id` 唯一；采集开关与软删除都在这里，改它不改代码。"""
 
     __tablename__ = "product"
+    __table_args__ = (
+        CheckConstraint(
+            "last_collect_status IN ('never','pending','running','success','partial','failed')",
+            name="ck_product_last_collect_status",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     itunes_track_id: Mapped[int] = mapped_column(BigInteger, nullable=False, unique=True)
@@ -77,6 +83,11 @@ class Product(Base):
     note: Mapped[str | None] = mapped_column(Text)
     added_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_collect_status: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'never'")
+    )
+    last_collect_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )

@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -35,20 +35,6 @@ class SeedSummary:
     products_created: int
 
 
-@dataclass(frozen=True, slots=True)
-class ProductView:
-    """`products list` 的展示行。"""
-
-    id: int
-    itunes_track_id: int
-    name: str
-    category: str | None
-    collect_enabled: bool
-    is_active: bool
-    coverage_start: date | None
-    coverage_end: date | None
-
-
 def _to_decimal(value: Any) -> Decimal | None:
     """把评分等数值安全转 Decimal；空值或非法值返回 None。"""
     if value is None or value == "":
@@ -71,7 +57,7 @@ def product_fields_from_lookup(result: Mapping[str, Any]) -> dict[str, Any]:
     参数:
         result: iTunes lookup 返回的 `results[0]`。
     返回:
-        可直接传给 `add_product(fields=...)` 的字典。
+        可直接传给采集目录 service 的字典。
     """
     release = result.get("currentVersionReleaseDate")
     version_date: date | None = None
@@ -166,100 +152,3 @@ async def seed_products(session: AsyncSession, *, path: Path | None = None) -> S
         products_total=len(existing_products),
         products_created=created_products,
     )
-
-
-async def add_product(
-    session: AsyncSession,
-    *,
-    track_id: int,
-    fields: Mapping[str, Any],
-    category_code: str | None = None,
-    aliases: Sequence[str] | None = None,
-) -> tuple[Product, bool]:
-    """新增一款产品；已存在（同 `itunes_track_id`）则原样返回。
-
-    参数:
-        session: 数据库会话。
-        track_id: App Store trackId。
-        fields: `product_fields_from_lookup()` 结构的字段（测试可直接传字典）。
-        category_code: 品类 code（category 表必须已存在）。
-        aliases: 别名列表（供"查竞品"意图命中）。
-    返回:
-        (Product, created)。created=False 表示已存在。
-    异常:
-        ValueError: 名称缺失，或 category_code 不存在。
-    """
-    existing = (
-        await session.execute(select(Product).where(Product.itunes_track_id == track_id))
-    ).scalar_one_or_none()
-    if existing is not None:
-        return existing, False
-    name = fields.get("name")
-    if not name:
-        raise ValueError(f"product name missing for track_id={track_id}")
-    category_id: int | None = None
-    if category_code:
-        cat = (
-            await session.execute(select(Category).where(Category.code == category_code))
-        ).scalar_one_or_none()
-        if cat is None:
-            raise ValueError(f"未知品类 code: {category_code}")
-        category_id = cat.id
-    product = Product(
-        itunes_track_id=track_id,
-        name=str(name),
-        bundle_id=fields.get("bundle_id"),
-        seller=fields.get("seller"),
-        avg_rating=_to_decimal(fields.get("avg_rating")),
-        rating_count=fields.get("rating_count"),
-        current_version=fields.get("current_version"),
-        version_date=fields.get("version_date"),
-        category_id=category_id,
-        aliases=list(aliases) if aliases else [],
-    )
-    session.add(product)
-    await session.commit()
-    await session.refresh(product)
-    logger.info("product added: track_id=%s name=%s", track_id, name)
-    return product, True
-
-
-async def set_collect_enabled(session: AsyncSession, *, track_id: int, enabled: bool) -> Product:
-    """启用 / 停用某产品的采集（不删行，历史保留）。
-
-    异常:
-        LookupError: 产品不存在。
-    """
-    product = (
-        await session.execute(select(Product).where(Product.itunes_track_id == track_id))
-    ).scalar_one_or_none()
-    if product is None:
-        raise LookupError(f"产品不存在: itunes_track_id={track_id}")
-    product.collect_enabled = enabled
-    await session.commit()
-    logger.info("product %s: collect_enabled=%s", track_id, enabled)
-    return product
-
-
-async def list_products(session: AsyncSession) -> list[ProductView]:
-    """列出全部产品（含品类 code、采集开关与覆盖区间），按 id 升序。"""
-    rows = (
-        await session.execute(
-            select(Product, Category.code)
-            .outerjoin(Category, Product.category_id == Category.id)
-            .order_by(Product.id)
-        )
-    ).all()
-    return [
-        ProductView(
-            id=p.id,
-            itunes_track_id=p.itunes_track_id,
-            name=p.name,
-            category=code,
-            collect_enabled=p.collect_enabled,
-            is_active=p.is_active,
-            coverage_start=p.coverage_start,
-            coverage_end=p.coverage_end,
-        )
-        for p, code in rows
-    ]

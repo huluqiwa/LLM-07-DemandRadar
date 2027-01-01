@@ -367,6 +367,8 @@ CREATE INDEX idx_cluster_title_trgm ON cluster USING gin (title gin_trgm_ops);
 
 🔴 **采集目录的真相在库，不在文件**：`category` 与 `product` 表是唯一运行时数据源；`config/products.seed.yaml` 只是首次初始化（`uv run python -m app.cli products seed`）与灾后重建用的种子，运行期任何代码路径都不得回读该文件。增删与停用走 DR-047 后台或 CLI，二者共用同一个 service；每次变更写审计。这一条同时是 §10 配置分层与 §5.4 配置化的落点——"今天要采哪 47 款"属于业务数据，不属于代码。
 
+🟢 **DR-047 落地细节**：后台 `/admin/catalog` 通过 `services/catalog.py` 搜 iTunes Search、对候选抓评论第 1 页估算近 30 日/覆盖（并发 3、单探针 8s、整体 20s、50 条封顶、缓存 5/10 分钟）；收录时服务端重新 lookup、要求启用品类、唯一 `itunes_track_id` 查重、稀疏/样本未知 409 确认；`product` 迁移 0005 增加 `last_collected_at/last_collect_status/last_collect_error` 并按 live raw 回填。收录后创建 `catalog_backfill`（source=admin_catalog）task_run，API 进程后台调用 `collect_appstore_reviews(standalone=True, only_track_ids=[id], task_source=admin_catalog)` → `normalize_raw_ids(env='live')`，不读写全局 `task_state` 游标；同产品用 advisory lock + stale 互斥，失败/部分失败写产品状态。5 分钟口径只承诺档案页可访问/证据/覆盖，主题与缺口分等次日 03:00 日批。停用只改 `collect_enabled`，历史证据和 `is_active` 不动；改品类只影响后续聚合。目录变更先 commit 再写审计（审计失败只告警，非事务一致）；`catalog_backfill` 的 `error_message` 在采集后被 issues 覆盖，产品关联以 `trace_id=catalog:<id>` 和 product 状态为准。
+
 🟡 `cluster_version` 存发布瞬间的整行 JSON 快照，用于"前台读已发布版本、后台改草稿"的双态隔离；前台查询只读 `status='published'` 且 `version` 最新的快照。M2 收口最小 CLI 只写入快照，前台尚未切换到读版本快照，消费切换归 DR-043 / DR-031~033（TD-045）。
 
 🟡 `evidence.body` 与 `summary_60` 分离：原文入库供检索与重算，展示层只允许渲染 `summary_60`，这是 3.6 红线在数据层的落点，不允许前端绕过。

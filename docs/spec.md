@@ -350,6 +350,13 @@
 
 **依赖**：DR-011、DR-012、DR-041。**风险**：中。
 
+**实现结果（2027-01-01，K1–K6 已按推荐确认；实现分支 `feature/DR-047-catalog-admin`）**：
+- 数据：迁移 `0005` 给 `product` 增加 `last_collected_at`（仅成功补采更新）、`last_collect_status`（`never/pending/running/success/partial/failed` + CHECK）、`last_collect_error`；按 `raw_review(env=live)` 的 `max(fetched_at)` 回填已有产品，downgrade 删三列。
+- 后端：新增 `config/catalog.yaml` + `catalog_config.py`（搜索条数/探针并发/超时/缓存/稀疏阈值/分页/备注别名上限）；`collector/appstore.py` 增加 iTunes Search 与单 track 探针；`services/catalog.py` 统一 search/add/update/start/backfill/list；`collection.collect_appstore_reviews(standalone=True)` 单产品补采不读写全局 `task_state` 游标；`evidence.normalize_raw_ids(env='live')` 定向归一化；API `/api/admin/catalog/search|categories|""|{id}|{id}/backfill`，后台任务先落 `catalog_backfill` task_run 再执行；CLI `products add|list|disable|enable|set-category` 全部走同一 service。
+- 前端：新增 `/admin/catalog`（搜索候选、稀疏确认弹窗、目录表、启停/改品类/重试补采）、`/admin` 入口、代理白名单 `catalog`；停用只改 `collect_enabled`，档案页沿用既有“已停止采集，数据止于 …”展示。
+- 验证：新增 DR-047 测试 20 项（`test_catalog.py` 12 + `test_catalog_units.py` 6 + 迁移 2），全量 **535 passed**；关键包分支覆盖率 **88%**（全量 app 88%，CI 门槛 85%）；ruff/format/mypy 与静态词表/意图种子词扫描通过；前端 lint/typecheck/`test:unit` 24/build 通过；Playwright E2E **52 passed / 1 skipped**（跳过为既有 `admin-clusters` 夹具缺失；新增 `admin-catalog.spec.ts` 2 项，外部搜索/收录用路由 mock，不污染 dev 库）；`alembic` head `0005`；E2E 测试用户/反馈/日志/缓存键已清理。
+- 已知边界：候选近 30 日/覆盖来自评论第 1 页且 50 条封顶（TD-094）；补采为 API 进程内任务，重启中断靠 stale 重试（TD-093）；5 分钟口径只承诺档案页可访问/证据/覆盖，主题与缺口分等次日 03:00 日批；未做 200 VU 压测（后台低频）。
+
 ---
 
 ## 3. 决策记录

@@ -1,4 +1,4 @@
-/** 后台管理接口同源代理（DR-043/DR-044/DR-045）：仅转发白名单 /api/admin/clusters*、themes*、intent-terms*、tasks*、logs*，校验同源/JSON/体积并透传 Cookie/trace。 */
+/** 后台管理接口同源代理（DR-043/044/045/047）：白名单 clusters*、themes*、intent-terms*、tasks*、logs*、catalog*，校验同源/JSON/体积并透传 Cookie/trace。 */
 
 import { NextResponse } from "next/server";
 
@@ -11,7 +11,7 @@ import {
 } from "@/lib/engagement-proxy";
 
 const SEGMENT_PATTERN = /^[A-Za-z0-9_-]+$/;
-const ALLOWED_SECTIONS = new Set(["clusters", "themes", "intent-terms", "tasks", "logs"]);
+const ALLOWED_SECTIONS = new Set(["clusters", "themes", "intent-terms", "tasks", "logs", "catalog"]);
 
 async function buildBackendPath(
   request: Request,

@@ -106,6 +106,13 @@ export default async function AdminPage() {
           >
             进入任务监控与更新日志 →
           </Link>
+          <Link
+            href="/admin/catalog"
+            data-testid="admin-catalog-link"
+            className="text-sm font-medium text-slate-900 underline"
+          >
+            进入采集目录 →
+          </Link>
           <Link href="/" className="text-sm font-medium text-slate-900 underline">
             返回榜单首页
           </Link>
