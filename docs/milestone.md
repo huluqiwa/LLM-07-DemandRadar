@@ -168,7 +168,7 @@
 
 **验收**：DR-052 GWT-1~10、DR-053 GWT-1~9、DR-054 GWT-1~9；后端全量 **682 passed** / 关键包 88%；前端单测 24 + E2E 58 passed / 9 skipped；迁移至 0010（DR-053 新增 evidence_tag / evidence_tag_processed，DR-054 新增 export_share）；375px 无横向溢出；公开页无登录墙（打印/导出/分享创建需登录，只读分享公开）。
 
-**状态**：DR-052 已合并 main `cb1bfa9`；DR-053 已合并 main `394caf0`（PR #87）；DR-054 实现完成、独立审查第 3 轮 0B/0M/9m（已修/登记）、待 PR；DR-055~056 未开始。**M5 不等于上线**，层 3 发布门禁仍未启动。
+**状态**：DR-052 已合并 main `cb1bfa9`；DR-053 已合并 main `394caf0`（PR #87）；DR-054 已合并 main `0bcb9d3`（PR #89，main CI run 53350176274 success；独立审查第 3 轮 0B/0M/9m 已修/登记 TD-117）；DR-055~056 未开始。**M5 不等于上线**，层 3 发布门禁仍未启动。
 
 ---
 

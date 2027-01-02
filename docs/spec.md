@@ -475,7 +475,7 @@
 - GWT-8：导出/分享创建/撤销写 `export_log`，分享创建/撤销写审计；不存导出内容、不返回 `evidence.body`。
 - GWT-9：有效期、可选项、配额、token 字节数、文件名前缀、导出开关配置化；分享/打印路径为固定路由契约（`/share/opportunity/{token}`、`/opportunity/{id}/print`）；公开配置接口驱动前端默认有效期/选项/启用状态（配置读取失败显示不可用、不硬编码默认值；关闭时操作条隐藏按钮、打印页显示关闭态、API 返回 503，不裸 500）。
 
-**实现结果（2027-01-03，PR 待建；独立审查第 3 轮 0B/0M/9m）**：
+**实现结果（2027-01-03，PR #89 已合并 main `0bcb9d3`，main CI run 53350176274 success；独立审查第 3 轮 0B/0M/9m 已修/登记 TD-117）**：
 
 - 数据：迁移 `0010` 新增 `export_share`（token_hash 唯一、cluster_id/created_by FK CASCADE、expires_at > created_at CHECK、索引 `(cluster_id, created_by)`/`(expires_at)`）；复用 `export_log` 记录 `markdown/json/pdf/share/share_revoke`。
 - 后端：`config/export.yaml` + `export_config.py`（含 `share_option_days`）；`services/opportunity_export.py` 渲染 Markdown/JSON、分享创建/列表/撤销/公开读取；`routers/opportunity_export.py`（含公开 `GET /api/export/config`）、`routers/shared_opportunity.py`；`log_redaction.py` 对 `uvicorn.access` 分享路径 token 脱敏；PDF 走浏览器打印（不新增服务端依赖）。

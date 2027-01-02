@@ -537,6 +537,7 @@
   - 剩余 Minor：打印页 `enabled=false` 未单独 E2E（SSR 读取配置，受 E2E 无法覆盖服务端配置限制；已由实现代码、操作条关闭态 E2E 与复审覆盖）。
 - **补充聚焦复审 Minor**：`PrintTrigger` 进入打印页即记一次 `pdf` 导出 → 设计文档明确口径（浏览器打印无成功回执，以进入打印视图为准）；公开分享路径 `/share/opportunity/{token}` 网关访问日志脱敏 → 登记 TD-117，层 3 上线网关前处理。
 - **修复后复测（实现者）**：后端全量 **682 passed**；关键包分支覆盖率 **88%**（门槛 85%）；ruff/format/mypy 全绿；前端 lint/tsc/24 单测/build；Playwright E2E 全量 **58 passed / 9 skipped**，最终加固后受影响 `opportunity-export.spec.ts` **3 passed**；迁移 head `0010`；独立审查未独立复跑全量测试；**未上线**。
+- **PR / CI / 合并**：PR #89（`feature/DR-054-export-share`）四项 check 全绿（run 53349712539）；负责人确认后 squash 合并 main `0bcb9d3`、feature 分支已删；main 推送 CI run 53350176274 success。
 - **新增技术债**：TD-112 PDF 仅浏览器打印、TD-113 分享无访问密码、TD-114 过期分享清理、TD-115 分享实时口径、TD-116 导出不可定制、TD-117 网关分享路径日志脱敏；合计 117 条。
 
 ## 特别约定
