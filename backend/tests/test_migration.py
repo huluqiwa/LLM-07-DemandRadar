@@ -34,6 +34,7 @@ EXPECTED_TABLES = {
     "evidence_tag",
     "evidence_tag_processed",
     "export_log",
+    "export_share",
     "favorite",
     "feedback",
     "intent_term",
@@ -71,7 +72,7 @@ def _tables() -> set[str]:
 
 
 def test_upgrade_head_on_empty_db(migrated_db: str) -> None:
-    """GWT-1：空库 upgrade head 一次成功，30 张业务表 + alembic_version 齐备。"""
+    """GWT-1：空库 upgrade head 一次成功，31 张业务表 + alembic_version 齐备。"""
     assert _tables() == EXPECTED_TABLES
 
 
@@ -568,3 +569,42 @@ def test_dr053_evidence_tag_objects(migrated_db: str) -> None:
         )
     )
     assert "ck_evidence_tag_processed_status" in {row["conname"] for row in processed_constraints}
+
+
+def test_dr054_export_share_objects(migrated_db: str) -> None:
+    """迁移 0010：export_share 列、CHECK、唯一约束、索引与 CASCADE 齐备。"""
+    cols = asyncio.run(
+        _fetch(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name = 'export_share'"
+        )
+    )
+    assert {
+        "id",
+        "token_hash",
+        "cluster_id",
+        "created_by",
+        "expires_at",
+        "revoked_at",
+        "created_at",
+    } <= {row["column_name"] for row in cols}
+    constraints = asyncio.run(
+        _fetch("SELECT conname FROM pg_constraint WHERE conrelid = 'export_share'::regclass")
+    )
+    names = {row["conname"] for row in constraints}
+    assert {"uq_export_share_token_hash", "ck_export_share_expiry"} <= names
+    indexes = asyncio.run(
+        _fetch("SELECT indexname FROM pg_indexes WHERE tablename = 'export_share'")
+    )
+    assert {
+        "idx_export_share_cluster_creator",
+        "idx_export_share_expires",
+    } <= {row["indexname"] for row in indexes}
+    fk_rules = asyncio.run(
+        _fetch(
+            "SELECT confdeltype FROM pg_constraint "
+            "WHERE conrelid = 'export_share'::regclass AND contype = 'f'"
+        )
+    )
+    assert len(fk_rules) == 2
+    assert {row["confdeltype"] for row in fk_rules} == {b"c"}

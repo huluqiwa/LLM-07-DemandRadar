@@ -40,9 +40,24 @@ function formatShare(value: number | null): string {
   return value === null ? "—" : `${(value * 100).toFixed(1)}%`;
 }
 
-function PageHeader({ cutoff }: { cutoff: string | null }) {
+function safeExternalUrl(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function PageHeader({
+  cutoff,
+  showSearch = true,
+}: {
+  cutoff: string | null;
+  showSearch?: boolean;
+}) {
   return (
-    <header className="border-b border-slate-200 bg-white">
+    <header className="border-b border-slate-200 bg-white print:hidden">
       <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <a
@@ -58,9 +73,11 @@ function PageHeader({ cutoff }: { cutoff: string | null }) {
             {cutoff ? `数据截止 ${cutoff}` : "数据截止时间待更新"}
           </span>
         </div>
-        <div className="mt-4 max-w-2xl">
-          <SearchForm />
-        </div>
+        {showSearch ? (
+          <div className="mt-4 max-w-2xl">
+            <SearchForm />
+          </div>
+        ) : null}
       </div>
     </header>
   );
@@ -75,7 +92,7 @@ function PageFooter({
 }) {
   const displayCutoff = updateLog?.data_cutoff ?? cutoff;
   return (
-    <footer className="mt-12 border-t border-slate-200 bg-white">
+    <footer className="mt-12 border-t border-slate-200 bg-white print:hidden">
       <div className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <span>{SOURCE_NOTE}</span>
         <div className="flex flex-wrap items-center gap-3">
@@ -91,9 +108,13 @@ function PageFooter({
 export function OpportunityBriefView({
   dataset,
   updateLog = null,
+  readOnly = false,
+  shareNotice = null,
 }: {
   dataset: OpportunityBriefResponse;
   updateLog?: UpdateLogItem | null;
+  readOnly?: boolean;
+  shareNotice?: string | null;
 }) {
   const { verdict, summary, why_now, audience, alternatives, competitor_gap } = dataset;
   const structuredTags = dataset.structured_tags?.items ?? [];
@@ -103,10 +124,10 @@ export function OpportunityBriefView({
   );
   const style = VERDICT_STYLE[verdict.code];
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
-      <PageHeader cutoff={dataset.data_cutoff} />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-        <nav aria-label="面包屑" className="text-xs text-slate-500">
+    <div className="flex min-h-screen flex-col bg-slate-50 print:bg-white">
+      <PageHeader cutoff={dataset.data_cutoff} showSearch={!readOnly} />
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8 print:max-w-none print:px-0 print:py-0">
+        <nav aria-label="面包屑" className="text-xs text-slate-500 print:hidden">
           <a href="/" className="hover:text-slate-900">
             榜单首页
           </a>
@@ -117,6 +138,23 @@ export function OpportunityBriefView({
           <span className="mx-2">/</span>
           <span>机会简报</span>
         </nav>
+
+        <p className="mb-3 hidden text-xs text-slate-500 print:block">
+          {SOURCE_NOTE} · 数据截止 {dataset.data_cutoff ?? "待更新"}
+        </p>
+
+        {shareNotice ? (
+          <p
+            data-testid="share-notice"
+            className="mt-3 inline-flex rounded-full bg-cyan-50 px-3 py-1 text-xs font-medium text-cyan-900 ring-1 ring-cyan-200 print:hidden"
+          >
+            {shareNotice}
+          </p>
+        ) : null}
+
+        {!readOnly ? (
+          <div data-opportunity-actions-slot className="mt-4 print:hidden" />
+        ) : null}
 
         <div className="mt-4 space-y-5">
           <section
@@ -479,25 +517,37 @@ export function OpportunityBriefView({
               </p>
             ) : (
               <ul className="mt-4 space-y-2">
-                {dataset.evidence.map((item) => (
-                  <li
-                    key={item.id}
-                    data-testid="opportunity-evidence-item"
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
-                  >
-                    <a
-                      href={item.source_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block break-words text-sm leading-relaxed text-slate-800 underline underline-offset-2"
+                {dataset.evidence.map((item) => {
+                  const href = safeExternalUrl(item.source_url);
+                  return (
+                    <li
+                      key={item.id}
+                      data-testid="opportunity-evidence-item"
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
                     >
-                      <EvidenceSummary text={item.summary_60} />
-                    </a>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {item.product_name} · {item.rating ?? "—"} 星 · {item.review_date}
-                    </p>
-                  </li>
-                ))}
+                      {href ? (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block break-words text-sm leading-relaxed text-slate-800 underline underline-offset-2"
+                        >
+                          <EvidenceSummary text={item.summary_60} />
+                        </a>
+                      ) : (
+                        <span className="block break-words text-sm leading-relaxed text-slate-800">
+                          <EvidenceSummary text={item.summary_60} />
+                        </span>
+                      )}
+                      <span className="hidden break-all text-xs text-slate-500 print:block">
+                        {item.source_url}
+                      </span>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {item.product_name} · {item.rating ?? "—"} 星 · {item.review_date}
+                      </p>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

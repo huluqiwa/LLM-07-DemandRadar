@@ -378,6 +378,56 @@ export type OpportunityBriefFetchResult =
   | { kind: "not_found" }
   | { kind: "error" };
 
+export interface PublicExportConfig {
+  enabled: boolean;
+  share_ttl_days: number;
+  share_min_ttl_days: number;
+  share_max_ttl_days: number;
+  share_option_days: number[];
+}
+
+export interface OpportunityExportResponse {
+  cluster_id: number;
+  format: "markdown" | "json" | "pdf";
+  filename: string;
+  content_type: string;
+  content: string;
+  exported_at: string;
+}
+
+export interface ShareCreateResponse {
+  id: number;
+  cluster_id: number;
+  token: string;
+  path: string;
+  expires_at: string;
+}
+
+export interface ShareItem {
+  id: number;
+  cluster_id: number;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  active: boolean;
+  cluster_visible: boolean;
+}
+
+export interface ShareListResponse {
+  items: ShareItem[];
+}
+
+export interface SharedOpportunityResponse {
+  shared: boolean;
+  expires_at: string;
+  brief: OpportunityBriefResponse;
+}
+
+export type SharedOpportunityFetchResult =
+  | { kind: "ok"; data: SharedOpportunityResponse }
+  | { kind: "not_found" }
+  | { kind: "error" };
+
 /** DR-034 搜索三分支类型（与 backend/app/schemas/public.py 对齐）。 */
 
 

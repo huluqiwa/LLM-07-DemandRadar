@@ -25,8 +25,10 @@ from app.db import get_session_factory
 from app.demand_probe_config import get_demand_probe_config
 from app.errors import error_response, get_trace_id
 from app.evidence_tags_config import get_evidence_tags_config
+from app.export_config import get_export_config
 from app.feedback_config import get_feedback_config
 from app.live_probe_config import get_live_probe_config
+from app.log_redaction import install_access_log_redaction
 from app.models.users import AppUser
 from app.on_demand_config import get_on_demand_config
 from app.opportunity_config import get_opportunity_config
@@ -43,7 +45,9 @@ from app.routers import feedback as feedback_router
 from app.routers import live_probe as live_probe_router
 from app.routers import on_demand as on_demand_router
 from app.routers import opportunity as opportunity_router
+from app.routers import opportunity_export as opportunity_export_router
 from app.routers import public as public_router
+from app.routers import shared_opportunity as shared_opportunity_router
 from app.routers import watch as watch_router
 from app.search_config import get_search_config
 from app.search_templates import get_conclusion_templates
@@ -95,6 +99,10 @@ app.include_router(watch_router.admin_router, prefix="/api")
 app.include_router(live_probe_router.router, prefix="/api")
 app.include_router(on_demand_router.router, prefix="/api")
 app.include_router(opportunity_router.router, prefix="/api")
+app.include_router(opportunity_export_router.router, prefix="/api")
+app.include_router(opportunity_export_router.share_router, prefix="/api")
+app.include_router(opportunity_export_router.config_router, prefix="/api")
+app.include_router(shared_opportunity_router.router, prefix="/api")
 app.include_router(admin_evidence_tags_router.router, prefix="/api")
 app.include_router(admin_feedback_router.router, prefix="/api")
 app.include_router(admin_clusters_router.router, prefix="/api")
@@ -215,6 +223,13 @@ async def attach_trace_id(
         or path == "/api/live-probe"
         or path == "/api/on-demand-jobs"
         or path.startswith("/api/on-demand-jobs/")
+        or path.startswith("/api/shares/")
+        or path.startswith("/api/shared/opportunities/")
+        or path.startswith("/api/export/")
+        or (
+            path.startswith("/api/opportunities/")
+            and (path.endswith("/exports") or path.endswith("/shares"))
+        )
         or path == "/api/admin"
         or path.startswith("/api/admin/")
     ):
@@ -290,6 +305,8 @@ def _bootstrap() -> None:
     get_live_probe_config()
     get_on_demand_config()
     get_opportunity_config()
+    get_export_config()
+    install_access_log_redaction()
     get_evidence_tags_config()
     get_search_config()
     get_conclusion_templates()

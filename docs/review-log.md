@@ -525,6 +525,20 @@
 - **新增技术债**：TD-108 仅用 summary_60 抽取、TD-109 标签同义合并靠人工、TD-110 标签无时效衰减/过期、TD-111 证据 ID 未直达来源/多 ID 375px 风险；合计 111 条。
 - **PR / CI / 合并**：PR #87（`feature/DR-053-evidence-tags`）四 check 全绿；squash 合并 main `394caf0`、feature 分支已删；main 推送 CI run 53330789848 success。
 
+## DR-054 证据包导出/分享独立审查（2027-01-03，分支 `feature/DR-054-export-share`，高风险：公开只读分享/导出合规）
+
+- **审查方式**：多轮独立子 Agent（与实现者不同上下文）只读审查 `git diff --staged`；实现者提供本地门禁结果。最终 **0 Blocker / 0 Major**，结论“可以进 PR”。
+- **第 2 轮**：**0 Blocker / 2 Major / 6 Minor**。
+  - M1 路径配置不可实际生效 → 分享/打印路径改为固定路由契约 `/share/opportunity/{token}`、`/opportunity/{id}/print`，移除 `share_path_prefix`/`print_path_template` 配置及 yaml/schema/API/前端/文档引用。
+  - M2 `enabled=false` 未驱动前端 → 操作条配置读取失败显示不可用、关闭时隐藏按钮显示“暂未开放”；打印页配置失败显示不可用、关闭显示关闭态；不再用硬编码默认有效期/选项/路径；E2E 补配置关闭与配置驱动选项。
+  - Minor 修复：归档 404 与列表不可见测试；`/api/export/config` 非默认与关闭态测试；超长 token 返回 404；`list_shares` 默认 50/上限 200 且 `cluster_visible` 要求 published+快照；设计简报状态更新；真实 logger 捕获日志脱敏测试。
+- **第 3 轮（最终独立复审）**：**0 Blocker / 0 Major / 9 Minor**，结论“可以进 PR”；上轮 2 Major / 6 Minor 全部闭环，安全/权限/合规/token 生命周期无阻断问题。
+  - Minor 处置：①文档残留（ADR-18/简报分享页文案）已修；②测试计数已按实测 682/58 回填；③Markdown/JSON 摘要 60 字防御截断 + 超长/控制字符 URL 单测；④撤销改为 `FOR UPDATE` 行锁，避免并发重复写日志/审计；⑤补关闭态分享/公开读取 503、游客撤销 401、列表 limit 越界 422、迁移 0010 对象断言与操作条配置不可用 E2E；⑥“有效期至”按 `Asia/Shanghai` 格式化；⑦日志脱敏正则改为任意路径段，覆盖编码/短 token；⑧来源链接拒绝空白/控制字符；⑨分享列表请求延迟到配置 ready 且 enabled。
+  - 剩余 Minor：打印页 `enabled=false` 未单独 E2E（SSR 读取配置，受 E2E 无法覆盖服务端配置限制；已由实现代码、操作条关闭态 E2E 与复审覆盖）。
+- **补充聚焦复审 Minor**：`PrintTrigger` 进入打印页即记一次 `pdf` 导出 → 设计文档明确口径（浏览器打印无成功回执，以进入打印视图为准）；公开分享路径 `/share/opportunity/{token}` 网关访问日志脱敏 → 登记 TD-117，层 3 上线网关前处理。
+- **修复后复测（实现者）**：后端全量 **682 passed**；关键包分支覆盖率 **88%**（门槛 85%）；ruff/format/mypy 全绿；前端 lint/tsc/24 单测/build；Playwright E2E 全量 **58 passed / 9 skipped**，最终加固后受影响 `opportunity-export.spec.ts` **3 passed**；迁移 head `0010`；独立审查未独立复跑全量测试；**未上线**。
+- **新增技术债**：TD-112 PDF 仅浏览器打印、TD-113 分享无访问密码、TD-114 过期分享清理、TD-115 分享实时口径、TD-116 导出不可定制、TD-117 网关分享路径日志脱敏；合计 117 条。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。

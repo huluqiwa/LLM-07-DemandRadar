@@ -11,12 +11,15 @@ import type {
   OpportunityBriefResponse,
   ProductProfileFetchResult,
   ProductProfileResponse,
+  PublicExportConfig,
   SearchBaseResponse,
   SearchConclusion,
   SearchEvidenceItem,
   SearchFetchResult,
   SearchProductOption,
   SearchResponse,
+  SharedOpportunityFetchResult,
+  SharedOpportunityResponse,
   ThemeEvidenceResponse,
   UpdateLogItem,
 } from "@/lib/types";
@@ -350,7 +353,7 @@ export async function getClusterDetail(
   }
 }
 
-function isOpportunityBriefResponse(value: unknown): value is OpportunityBriefResponse {
+export function isOpportunityBriefResponse(value: unknown): value is OpportunityBriefResponse {
   if (typeof value !== "object" || value === null) {
     return false;
   }
@@ -403,6 +406,74 @@ export async function getOpportunityBrief(
     console.error(
       `[opportunity] api error=${err instanceof Error ? err.name : "unknown"}`,
     );
+    return { kind: "error" };
+  }
+}
+
+/** 读取公开的导出/分享配置（前端有效期选项与开关）；失败返回 null，由调用方展示不可用。 */
+export async function getExportConfig(): Promise<PublicExportConfig | null> {
+  try {
+    const resp = await fetch(`${API_BASE}/api/export/config`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(requestTimeoutMs()),
+    });
+    if (!resp.ok) {
+      return null;
+    }
+    const body = (await resp.json()) as Partial<PublicExportConfig>;
+    if (
+      typeof body.enabled !== "boolean" ||
+      typeof body.share_ttl_days !== "number" ||
+      typeof body.share_min_ttl_days !== "number" ||
+      typeof body.share_max_ttl_days !== "number" ||
+      !Array.isArray(body.share_option_days)
+    ) {
+      return null;
+    }
+    return body as PublicExportConfig;
+  } catch {
+    return null;
+  }
+}
+
+/** 按只读分享 token 拉取机会简报；404 单独返回 not_found，失败/结构异常返回 error。 */
+export async function getSharedOpportunity(
+  token: string,
+): Promise<SharedOpportunityFetchResult> {
+  try {
+    const resp = await fetch(
+      `${API_BASE}/api/shared/opportunities/${encodeURIComponent(token)}`,
+      {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(requestTimeoutMs()),
+      },
+    );
+    if (resp.status === 404) {
+      return { kind: "not_found" };
+    }
+    if (!resp.ok) {
+      console.error(`[share] api status=${resp.status}`);
+      return { kind: "error" };
+    }
+    const body: unknown = await resp.json();
+    if (typeof body !== "object" || body === null) {
+      console.error("[share] api returned unexpected shape");
+      return { kind: "error" };
+    }
+    const record = body as Record<string, unknown>;
+    if (
+      record.shared !== true ||
+      typeof record.expires_at !== "string" ||
+      !isOpportunityBriefResponse(record.brief)
+    ) {
+      console.error("[share] api returned unexpected shape");
+      return { kind: "error" };
+    }
+    return { kind: "ok", data: record as unknown as SharedOpportunityResponse };
+  } catch (err) {
+    console.error(`[share] api error=${err instanceof Error ? err.name : "unknown"}`);
     return { kind: "error" };
   }
 }
