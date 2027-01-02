@@ -497,6 +497,34 @@
 - **新增技术债**：TD-104 判定阈值未用 PM 决策回放校准、TD-105 人群/场景标签覆盖不足、TD-106 替代/竞品缺口为推断且 v1 无导出/分享/决策日志、TD-107 分类覆盖并集掩盖部分产品陈旧；合计 107 条。
 - **PR / CI / 合并**：PR #85（`feature/DR-052-opportunity-brief`）四 check 全绿；负责人确认后 squash 合并 main `cb1bfa9`、feature 分支已删，main 推送 CI run 53287385788 success。
 
+## DR-053 结构化需求标签独立审查（2027-01-03，分支 `feature/DR-053-evidence-tags`，高风险：LLM 输出护栏/后台审核）
+
+- **审查方式**：每轮独立子 Agent（与实现者不同上下文）只读审查 `git diff --staged` 与关键文件；实现者提供本地门禁结果。共 5 轮，最终 **0 Blocker / 0 Major**。
+- **第 1 轮**：**1 Blocker / 6 Major / 10 Minor**，结论“需修复”。
+  - B1 PII 脱敏正则把身份证号片段误判为手机号且漏掉分隔符/截断号码 → 调整正则顺序与边界，补分隔手机号/QQ/微信/兜底 6 位数字测试。
+  - M1 抽取只处理前 limit 条且重复调模型、无进度 → 新增 `evidence_tag_processed` 标记，规则先提交、LLM 逐批提交，失败批不标记。
+  - M2 无 LLM 调用观测 → 每批写 `logs/evidence_tags_trace.jsonl`（仅元数据，不含 prompt/正文/原始输出）。
+  - M3 机会简报标签缺证据 ID 链接/替代补充 → 前端展示证据 ID 链接，`segment` 补充“谁最痛”，`workaround/switching_intent` 补充“现有替代”。
+  - M4 测试缺口（LLM 失败、拒绝标签不公开、合并去重、API 403/合并、迁移新表、后台 E2E）→ 补齐。
+  - M5 E2E 计数与文档不一致 → 迁移 0009 应用后重跑全量 E2E 55 passed / 9 skipped。
+  - M6 GWT-5 文档口径不一致 → 对齐 spec/design/brief。
+- **第 2 轮**：**0 Blocker / 2 Major**。
+  - M1 `llm=None` 仍写 processed，规则-only 永久阻塞后续 LLM → 改为不阻塞；后续第 3 轮进一步改为 `rules_only` 标记，支持 `--limit` 推进且 LLM 可补抽。
+  - M2 `_cmd_collect` 退出码被全局替换误改为 partial 也返回 1 → 恢复 `in ("success","partial")`；`_cmd_tags` 保持仅 success 返回 0。
+- **第 3 轮**：**0 Blocker / 2 Major / 11 Minor**。
+  - M1 评估脚本 `valid=True` 忽略 `rejected`，伪造引用仍 100% → `valid = (rejected == 0)`、details 记录 rejected、输入摘要与生产一致脱敏截断；新增 `test_evidence_tags_eval.py` 伪造 evidence_id/quote 自测。
+  - M2 核心路径/CLI/审计测试缺口 → 补默认已发布簇路径（排除 draft/archived + 旧快照回退 `cluster_evidence`）、`--limit` 分批、非法 JSON 不写 processed 可重试、HTML/控制字符、产品名清洗、审核/合并审计与幂等缓存失效、API 404/422、CLI 退出码与 `collect reviews` partial=0 回归。
+  - 其余修复：规则-only 写 `rules_only`；温度读配置；trace 记模型/提示词版本/input_tokens；`willingness_to_pay` 文案统一“支付意愿”；批量失败回滚内存状态；合并加行锁/配置长度/审计含目标值。
+- **第 4 轮**：**1 Blocker / 1 Major / 3 Minor**。
+  - B1 `tags` 子命令未接入 `_dispatch`，实际执行会落入 `_cmd_collect` 崩溃 → 补分发并新增走 `_dispatch` 的回归测试（断言退出码、evidence_total、rules_only）。
+  - M1 评估对抗样例被 `not valid` 短路，混合响应（有效标签含禁词 + 非法标签）误判安全 → `safe = not leaked`，raw 与已接受标签均检查；新增混合响应自测。
+  - Minor：移除 `partial` 死状态（processed 仅 `success/rules_only`）；TD-105 改回“已采纳”并收窄说明；补 K1–K8 清单、milestone 文案、CLI 用法。
+- **第 5 轮（最终）**：**0 Blocker / 0 Major**，结论“可进 PR”；核对上轮 1B/1M/3m 全部闭合，无新增风险。
+- **修复后复测（实现者）**：后端全量 **664 passed**（新增 29 项）；关键包分支覆盖率 **88%**（门槛 85%）；`evidence_tags.py` 87%；ruff/format/mypy 全绿；前端 lint/tsc/24 单测/build；Playwright **55 passed / 9 skipped**；迁移 head `0009`；eval dry-run 20 黄金 + 3 对抗。
+- **未验证/如实记录**：复审未独立复跑全量真库/E2E；未跑 live 评估批次（需外部 LLM API）；后台管理员交互 E2E 仍受既有夹具限制（游客跳转 E2E + 后端集成覆盖审核/合并）；标签证据 ID 仅跳簇页未直达来源（TD-111）；**未上线**。
+- **新增技术债**：TD-108 仅用 summary_60 抽取、TD-109 标签同义合并靠人工、TD-110 标签无时效衰减/过期、TD-111 证据 ID 未直达来源/多 ID 375px 风险；合计 111 条。
+- **PR / CI / 合并**：PR #87（`feature/DR-053-evidence-tags`）四 check 全绿；squash 合并 main `394caf0`、feature 分支已删；main 推送 CI run 53330789848 success。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。
