@@ -223,6 +223,15 @@ CLI：
 - **真实收口结果（2026-12-26，dev 库）**：11 组合并 → `metrics compute`（task_run #28，活跃簇 4700 快照 upserted 4751，归档跳过 11）→ 12 条反证（task_run #29–#40）→ `--dry-run` 30/30 ready → 正式发布 30/30（`cluster_version` 30，11 个 v2 / 19 个 v1）；`cluster` = draft 4670 + published 30 + archived 11；前台只读入口 `list_published_clusters` 返回 30。测试新增 27（全量 226 passed）；完整证据见 `docs/milestone-M2-closure.md`。
 - **已知边界**：前台暂未消费 `cluster_version`（TD-045），反证审计写 `task_run`（TD-046）；归档簇旧快照仍留在 `snapshot` 表（TD-041）。
 
+### 2.9 M4.1 比赛增强：监控词、实时联想与临时补采（DR-049~051 落盘）
+
+🟡 定位：三点都在“已有证据库”之外增加用户主动输入路径，但都不改变主数据口径：监控词只写 `watch_keyword/watch_hit`，实时联想只走 Redis 短缓存、不落库，补采只写 `on_demand_job/on_demand_item`；三者都不写 `raw_review/evidence/cluster/suggest_term/demand_probe`，也不进入榜单、搜索证据与指标。
+
+- **DR-049 监控词**：`services/watch_keywords.py` 负责校验/创建/删除/日批采集/后台禁用。登录用户最多 5 个词（`config/watch.yaml`），每日日批在 `collect_suggest` 步骤内、需求探针之后跑百度+360 公开联想；按 `(watch_id, source, normalized_term)` upsert，`first_seen=LEAST`、`last_seen=GREATEST`、同日重复只更新位置不重复计次；每词独立事务，单词删除/单源失败不影响其他词和主日批。API 创建/删除共用 Redis 每日写配额（默认 10），`Idempotency-Key` 同键同词 200、不同词 409；后台 `GET/PATCH /api/admin/watch-keywords` 可禁用/启用并审计；账号删除 FK CASCADE。
+- **DR-050 实时联想**：`services/live_probe.py` 复用 DR-048 四源适配器，`GET /api/live-probe` 仅登录用户可用；四源并行、总预算 3s、单源失败跳过、全失败/空源返回 `degraded=true` 而非 500；Redis 10 分钟缓存（只缓存成功/部分成功）、每分钟/每小时限流、上游 429/403 写 5 分钟熔断键；查询只作为 `{seed}` 参数编码，PII/黑名单/URL/控制字符拒绝；不写 DB、不写搜索日志、不调 LLM。Next 同源代理 `LIVE_PROBE_PROXY_TIMEOUT_MS` 默认 8s，保证晚于后端 3s 预算返回。
+- **DR-051 异步评论补采**：`services/on_demand.py` 创建任务先落 `queued` 并返回 202，API 进程内后台任务领取后 iTunes Search 取前 3 个 App、每个取 1 页公开评论，最多 20 条；摘要归一化并截断至 60 字，`source_url` 仅接受 http(s)，否则回退 App Store 页面；只给发起人、7 天内展示，`expires_at` 后查询 404；1 个活跃任务/人、3 次/日、全局 50 次/日；queued/running 超时由创建/查询时恢复为 failed 并关闭 TaskRun；不写核心表、不自动公开、不进指标。
+- **配置**：`config/watch.yaml`、`config/live_probe.yaml`、`config/on_demand.yaml` 分别由 `watch_config.py`、`live_probe_config.py`、`on_demand_config.py` 启动校验；外部源必须存在于 `demand_probe.yaml`，非法/缺失不启动。前端 API 代理超时 `LIVE_PROBE_PROXY_TIMEOUT_MS` 走 `.env`。
+
 ---
 
 ## 3. 数据模型
@@ -254,6 +263,10 @@ CLI：
 | `feedback` | 用户反馈（进候选池） | — |
 | `search_log` | 搜索日志（90 天后匿名化） | — |
 | `watch` | 监控订阅（一期仅建表，不写业务） | `(user_id, target_type, target_id)` 唯一 |
+| `watch_keyword` | 用户监控词（DR-049，迁移 `0007`） | `(user_id, normalized_keyword)` 唯一；`status ∈ active/disabled`；`hit_count ≥ 0`；FK CASCADE |
+| `watch_hit` | 监控词每日公开联想命中（DR-049） | `(watch_id, source, normalized_term)` 唯一；`seen_count ≥ 1`、`position` 为空或 ≥1；FK CASCADE |
+| `on_demand_job` | 异步评论补采任务（DR-051，迁移 `0008`） | `status ∈ queued/running/success/partial/failed`；`item_count ≥ 0`；owner FK CASCADE；`expires_at` 后不再展示 |
+| `on_demand_item` | 补采的临时证据摘要（DR-051） | `(job_id, source_ref)` 唯一；`summary_60` 非空且 ≤60 字；`rating` 为空或 1..5；FK CASCADE |
 | `export_log` | 导出记录（一期仅建表） | — |
 | `daily_update_log` | 每日更新日志（DR-045） | `log_date` 唯一；`source_added JSONB`；计数非负 |
 | `notification_channel` | 告警通知渠道配置预留表（D12/DR-045 仅建空表） | `channel_type/name/config/is_active` |
@@ -544,12 +557,19 @@ gap_score   = round(100 * gap_raw, 2)
 | GET | `/api/favorites` | — | 当前用户已发布收藏 `{cluster_ids}` |
 | DELETE | `/api/favorites/{cluster_id}` | 自然幂等 | 取消收藏 |
 | POST | `/api/feedback` | `Idempotency-Key` | 登录用户反馈进候选池（`cluster/product/general`，1–500 字；库内键 `user:{id}:{key}`；201 新建/200 重放/409 冲突） |
-| DELETE | `/api/auth/account` | 当前密码确认 | 普通用户删除本人及 favorite/feedback/user_session/watch，`search_log.user_id` 置空，写无个人标识删除记录并清 Cookie；管理员 403 |
+| DELETE | `/api/auth/account` | 当前密码确认 | 普通用户删除本人及 favorite/feedback/user_session/watch/watch_keyword/on_demand_job，`search_log.user_id` 置空，写无个人标识删除记录并清 Cookie；管理员 403 |
+| GET | `/api/watch-keywords` | — | DR-049：当前用户监控词列表（≤5 个）+ 最近命中；`max_keywords/keyword_max_chars` 由 `config/watch.yaml` 返回；`Cache-Control: no-store` |
+| POST | `/api/watch-keywords` | `Idempotency-Key` | DR-049：新增监控词（2–30 字；PII/黑名单/URL/控制字符拒绝）；5 词上限、每日写配额（Redis，默认 10）、重复词幂等返回；同键不同词 409 |
+| DELETE | `/api/watch-keywords/{id}` | 自然幂等 | DR-049：仅本人；不存在/越权 404；删除计入每日写配额 |
+| GET | `/api/live-probe?q=` | — | DR-050：仅登录；四源并行公开联想、3s 总预算、Redis 缓存/分钟+小时限流/429+403 熔断；只返回词条与来源，不写库、不写搜索日志；`no-store` |
+| POST | `/api/on-demand-jobs` | — | DR-051：创建异步补采任务返回 202；1 活跃/人、3 次/日、全局 50/日；`Idempotency` 不承诺，重复点击可能新建（TD-102） |
+| GET | `/api/on-demand-jobs` | — | DR-051：本人最近任务列表（含 `poll_seconds`）；过期任务不返回 |
+| GET | `/api/on-demand-jobs/{id}` | — | DR-051：owner-only；queued/running/success/partial/failed 与 ≤20 条摘要；7 天过期 404；不返回评论正文 |
 | POST | `/api/search/corrections` | 请求体 `idempotency_key` | **游客例外（DR-034 K6）**：写 `feedback(target_type='search')` 候选池；字段白名单 + 产品存在性 404 + 幂等键唯一（限 `search` 类型内判重）+ 两级计数闸限流（全站总闸默认 30 次/小时始终生效；按客户端闸默认关闭，开启后按可信跳数解析地址；Redis 故障放行；Hotfix A / D17-P1）；Next 同源代理 `frontend/app/api/search/corrections/route.ts` 做来源/内容类型/请求体大小校验后转发 |
 
 ### 5.3 后台接口（`role='admin'`，内网）
 
-`/api/admin/clusters/{id}/publish`、`/api/admin/clusters/{id}/merge`、`/api/admin/clusters/{id}/split`、`/api/admin/clusters/{id}/draft`、`/api/admin/tasks`、`/api/admin/tasks/{source}/rerun`（JSON `{date:"YYYY-MM-DD"}`）、`/api/admin/logs`、`/api/admin/feedback`（DR-042 只读 pending 列表，默认 20/最大 100）、DR-043：`GET /api/admin/clusters`、`GET /api/admin/clusters/{id}`、`PATCH /api/admin/clusters/{id}`、`POST /api/admin/clusters/{id}/publish|unpublish|archive|merge|split`（状态机/门禁/行锁/审计，详见 §8 DR-043 细节）；DR-044：`GET/POST /api/admin/themes`、`PATCH /api/admin/themes/{id}`、`POST /api/admin/themes/dryrun`、`GET /api/admin/themes/export`、`GET/POST /api/admin/intent-terms`、`PATCH /api/admin/intent-terms/{id}`、`POST /api/admin/intent-terms/dryrun`、`GET /api/admin/intent-terms/export`（校验/试跑只读/审计/参考缓存刷新，详见 §8 DR-044 细节）；DR-045：`GET /api/admin/tasks`、`POST /api/admin/tasks/{source}/rerun`、`GET /api/admin/logs`、`POST /api/admin/logs/generate`（详见 §8 DR-045 细节）。
+`/api/admin/clusters/{id}/publish`、`/api/admin/clusters/{id}/merge`、`/api/admin/clusters/{id}/split`、`/api/admin/clusters/{id}/draft`、`/api/admin/tasks`、`/api/admin/tasks/{source}/rerun`（JSON `{date:"YYYY-MM-DD"}`）、`/api/admin/logs`、`/api/admin/feedback`（DR-042 只读 pending 列表，默认 20/最大 100）、DR-043：`GET /api/admin/clusters`、`GET /api/admin/clusters/{id}`、`PATCH /api/admin/clusters/{id}`、`POST /api/admin/clusters/{id}/publish|unpublish|archive|merge|split`（状态机/门禁/行锁/审计，详见 §8 DR-043 细节）；DR-044：`GET/POST /api/admin/themes`、`PATCH /api/admin/themes/{id}`、`POST /api/admin/themes/dryrun`、`GET /api/admin/themes/export`、`GET/POST /api/admin/intent-terms`、`PATCH /api/admin/intent-terms/{id}`、`POST /api/admin/intent-terms/dryrun`、`GET /api/admin/intent-terms/export`（校验/试跑只读/审计/参考缓存刷新，详见 §8 DR-044 细节）；DR-045：`GET /api/admin/tasks`、`POST /api/admin/tasks/{source}/rerun`、`GET /api/admin/logs`、`POST /api/admin/logs/generate`（详见 §8 DR-045 细节）；DR-049：`GET /api/admin/watch-keywords`、`PATCH /api/admin/watch-keywords/{id}`（禁用/启用，写审计，不删除用户词）。
 
 🔴 发布门禁在服务端判定：`evidence_count ≥ 5 且 product_count ≥ 3`，不满足返回 422 并说明缺哪一项；前端置灰只是提示，不能作为唯一拦截。
 
@@ -564,6 +584,9 @@ gap_score   = round(100 * gap_raw, 2)
 | `/cluster/[id]` | 需求卡页（顶部四块 + 反证 + 证据链 + 可切入角度 + 同赛道参照 + 页脚版本） | DR-033 已实现：`force-dynamic` SSR + 后端 Redis 300s 缓存 + 前端页面级 HTML 缓存 300s（Hotfix C，元数据读取另有进程内 TTL 缓存）；同页 `?rating=1-5&page=n` 筛选/分页；非法/草稿/不存在 ID 返回 404；接口异常显示降级视图 |
 | `/search?q=` | 搜索结果页（三分支同页不同块） | ✅ DR-034 已实现：`force-dynamic` SSR，保留正常水合（关注按钮/纠错表单可交互）；接口结果在 worker 内缓存 30s（`SEARCH_RESULT_CACHE_TTL_MS`，只缓存成功结果，Hotfix C）；空 `q` 显示 `search-empty`、`>100` 字前端不发请求显示 `search-too-long`（后端也 422）；product 服务端 307 到 `/product/{id}?from=search`；verify 首屏 `search-conclusion` → 3 条 `search-evidence-item`（外链 `target="_blank" rel="noopener noreferrer"`）→ `search-landscape` → 簇卡片；explore 显示 `search-track-judgment` + Top3；兜底显示 `search-conclusion-fallback` + `closest-clusters` + `watch-cta`（点击提示登录后开放）+ `search-correction` 表单（Next 同源代理 `/api/search/corrections`）；降级态不显示裸报错；页面不出现“今天/今日/无法理解”；`/search` 空白页已替换 TD-048 |
 | `/admin/*` | 运营后台 | SSR + 客户端交互，强制登录；DR-043 `/admin/clusters` 列表与 `/admin/clusters/[id]` 审核工作台；DR-044 `/admin/themes` 词表配置双 Tab（主题/意图词编辑、试跑、保存、导出）；DR-045 `/admin/tasks` 任务监控 + 手动补跑 + 更新日志（立即生成），均不缓存带管理员身份的页面 |
+| `/demand` | 需求探针 Top 20（DR-048） | 只读公开页；`Cache-Control` 由 `/api/demand-probes` 300s 控制；首屏固定“搜索意图覆盖，不是搜索量” |
+| `/account/watches` | 监控词管理（DR-049） | 登录后可用；列表/新增/删除/最近命中；游客跳登录；不公开、不缓存用户数据 |
+| `/search?q=` 旁路（DR-050/051） | 实时联想 + 补采面板 | 仅在 verify fallback/explore 空态、登录用户点击后请求；不进入搜索 SSR 首屏；补采为 202 异步轮询，结果 7 天内可见 |
 
 🔴 首屏必须出现结论，折叠区只放扩展结果。竞品档案页八块顺序固定：头信息 → 一句话状态 → 主题堆叠条 → 原声 3 条 → 替代品流向 → 功能缺口 → 横向对照 → 覆盖区间声明。
 
@@ -596,8 +619,11 @@ gap_score   = round(100 * gap_raw, 2)
 | 搜索 | ✅ | ✅ | ✅ |
 | 收藏、反馈 | ❌ | ✅ | ✅ |
 | 搜索纠错（搜索页“这其实是某产品”提交） | ✅（DR-034 K6 唯一游客写例外） | ✅ | ✅ |
+| 监控词（DR-049） | ❌ | ✅（本人 ≤5 词、每日写配额） | ✅ |
+| 实时联想 / 异步补采（DR-050/051） | ❌ | ✅（补采本人可见、7 天） | ✅ |
 | 后台上传/合并/发布簇 | ❌ | ❌ | ✅ |
 | 主题词表、任务补跑 | ❌ | ❌ | ✅ |
+| 后台禁用监控词（DR-049） | ❌ | ❌ | ✅ |
 
 🔴 令牌：access 2h（内存/Cookie，`httpOnly`+`SameSite=Lax`）、refresh 7d 落 `user_session`（存 `token_hash`，支持撤销）。密码 `bcrypt cost=12`。`Secure` 标记由 `COOKIE_SECURE` 环境变量控制，本期默认 `false`（无 HTTPS），已在 `tech-debt.md` 登记。
 
@@ -681,8 +707,8 @@ gap_score   = round(100 * gap_raw, 2)
 
 | 层 | 位置 | 内容 | 改后生效 |
 | --- | --- | --- | --- |
-| 密钥与连接 | `.env` | `LLM_*`、`BGE_M3_ENDPOINT`、`DATABASE_URL`、`REDIS_URL`、`JWT_SECRET`、`ADMIN_INIT_*`、`COOKIE_SECURE`、`HOME_HTML_CACHE_TTL_MS`（默认 300000）、`FRONTEND_WORKERS`（默认 4，范围 1–16）、`CORRECTION_MAX_BODY_BYTES`（纠错代理请求体上限，默认 2048，经 `docker-compose.yml` 透传给前端；Hotfix A）；Hotfix C：`API_WORKERS`（uvicorn 进程数，默认 8）、`POSTGRES_MAX_CONNECTIONS`（默认 200，compose 传给 postgres 启动参数）、`DB_POOL_SIZE` / `DB_MAX_OVERFLOW` / `DB_POOL_TIMEOUT_SECONDS`（默认 8 / 8 / 5，每 API 进程连接池）、`PROFILE_HTML_CACHE_TTL_MS` / `CLUSTER_HTML_CACHE_TTL_MS`（默认 300000，0 关闭）、`CLUSTER_META_CACHE_TTL_MS`（簇详情元数据缓存，默认 30000，0 关闭）、`SEARCH_RESULT_CACHE_TTL_MS`（默认 30000，0 关闭）、`PAGE_HTML_CACHE_MAX_ENTRIES`（默认 64）、`PAGE_HTML_CACHE_DEGRADED_TTL_MS`（默认 5000）、`SSR_DATA_CACHE_MAX_ENTRIES`（默认 256）、`API_FETCH_TIMEOUT_MS`（前端调 API 超时，默认 3000）、`AUTH_MAX_BODY_BYTES`（鉴权代理请求体上限，默认 4096，DR-041） | 重启 |
-| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；`config/api.yaml`（DR-031：`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`；DR-032：`profile_cache_ttl_seconds`、`profile_cache_prefix`、`profile_evidence_page_size`、`profile_evidence_max_page_size`、`profile_top_evidence_count`、`profile_feature_gap_count`、`profile_substitute_count`；DR-033：`cluster_cache_ttl_seconds`、`cluster_cache_prefix`、`cluster_evidence_page_size`、`cluster_evidence_max_page_size`、`cluster_reference_count`、`cluster_angle_config_file`）；`config/cluster_angles.yaml`（主题级方向提示，含 `default`）；DR-034：`config/search.yaml`（输入长度、意图阈值与权重/并列优先级、窗口天数、pg_trgm/向量/簇条数、7 天变化、纠错限流、参考表缓存 `reference_cache_ttl_seconds`、搜索日志后台批量落库 `search_log_flush_batch` / `search_log_flush_interval_seconds` / `search_log_max_buffer` / `search_log_flush_max_batches_per_tick`），`config/intent_terms.seed.yaml`（意图词初始种子，仅 `search seed-terms` 读取）；DR-041：`config/auth.yaml`（`max_failed_logins=5`、`lock_minutes=15`、`bcrypt_cost=12`、`password_min_length=8`、`password_max_bytes=72`、Cookie 名与路径、`audit_log_path`、`account_deletion_log_path`）；DR-042：`config/feedback.yaml`（反馈内容长度、幂等键长度、后台反馈列表默认/最大条数）；DR-043：`config/cluster.yaml` 后台审核列表/字段上限；`config/api.yaml` `cache_invalidate_channel`；`.env` `REDIS_URL`/`CACHE_INVALIDATE_CHANNEL` 透传 frontend；DR-044：`config/vocab_admin.yaml`（试跑抽样 1000/样例 20/超时 2.5s、草稿规则总量上限、主题 code 正则、主题/意图词字段与权重上限）；DR-045：`config/tasks.yaml`（受监控任务项、连续失败阈值 3、最近运行/日志条数上限、补跑 stale 分钟数）；DR-046：`config/daily.yaml`（03:00/轮询/步骤超时/批次/八步顺序）、`config/collector.yaml` suggest 段（端点/超时/重试/种子与结果上限） | 重启 |
+| 密钥与连接 | `.env` | `LLM_*`、`BGE_M3_ENDPOINT`、`DATABASE_URL`、`REDIS_URL`、`JWT_SECRET`、`ADMIN_INIT_*`、`COOKIE_SECURE`、`HOME_HTML_CACHE_TTL_MS`（默认 300000）、`FRONTEND_WORKERS`（默认 4，范围 1–16）、`CORRECTION_MAX_BODY_BYTES`（纠错代理请求体上限，默认 2048，经 `docker-compose.yml` 透传给前端；Hotfix A）；Hotfix C：`API_WORKERS`（uvicorn 进程数，默认 8）、`POSTGRES_MAX_CONNECTIONS`（默认 200，compose 传给 postgres 启动参数）、`DB_POOL_SIZE` / `DB_MAX_OVERFLOW` / `DB_POOL_TIMEOUT_SECONDS`（默认 8 / 8 / 5，每 API 进程连接池）、`PROFILE_HTML_CACHE_TTL_MS` / `CLUSTER_HTML_CACHE_TTL_MS`（默认 300000，0 关闭）、`CLUSTER_META_CACHE_TTL_MS`（簇详情元数据缓存，默认 30000，0 关闭）、`SEARCH_RESULT_CACHE_TTL_MS`（默认 30000，0 关闭）、`PAGE_HTML_CACHE_MAX_ENTRIES`（默认 64）、`PAGE_HTML_CACHE_DEGRADED_TTL_MS`（默认 5000）、`SSR_DATA_CACHE_MAX_ENTRIES`（默认 256）、`API_FETCH_TIMEOUT_MS`（前端调 API 超时，默认 3000）、`AUTH_MAX_BODY_BYTES`（鉴权代理请求体上限，默认 4096，DR-041）、`LIVE_PROBE_PROXY_TIMEOUT_MS`（实时联想 Next 代理超时，默认 8000，DR-050） | 重启 |
+| 静态业务配置 | `config/*.yaml` | 采集源清单、品类清单、榜单权重、超时与重试；`config/api.yaml`（DR-031：`home_page_size`、`list_max_page_size`、`list_cache_ttl_seconds`、`redis_timeout_seconds`、`cache_key_prefix`；DR-032：`profile_cache_ttl_seconds`、`profile_cache_prefix`、`profile_evidence_page_size`、`profile_evidence_max_page_size`、`profile_top_evidence_count`、`profile_feature_gap_count`、`profile_substitute_count`；DR-033：`cluster_cache_ttl_seconds`、`cluster_cache_prefix`、`cluster_evidence_page_size`、`cluster_evidence_max_page_size`、`cluster_reference_count`、`cluster_angle_config_file`）；`config/cluster_angles.yaml`（主题级方向提示，含 `default`）；DR-034：`config/search.yaml`（输入长度、意图阈值与权重/并列优先级、窗口天数、pg_trgm/向量/簇条数、7 天变化、纠错限流、参考表缓存 `reference_cache_ttl_seconds`、搜索日志后台批量落库 `search_log_flush_batch` / `search_log_flush_interval_seconds` / `search_log_max_buffer` / `search_log_flush_max_batches_per_tick`），`config/intent_terms.seed.yaml`（意图词初始种子，仅 `search seed-terms` 读取）；DR-041：`config/auth.yaml`（`max_failed_logins=5`、`lock_minutes=15`、`bcrypt_cost=12`、`password_min_length=8`、`password_max_bytes=72`、Cookie 名与路径、`audit_log_path`、`account_deletion_log_path`）；DR-042：`config/feedback.yaml`（反馈内容长度、幂等键长度、后台反馈列表默认/最大条数）；DR-043：`config/cluster.yaml` 后台审核列表/字段上限；`config/api.yaml` `cache_invalidate_channel`；`.env` `REDIS_URL`/`CACHE_INVALIDATE_CHANNEL` 透传 frontend；DR-044：`config/vocab_admin.yaml`（试跑抽样 1000/样例 20/超时 2.5s、草稿规则总量上限、主题 code 正则、主题/意图词字段与权重上限）；DR-045：`config/tasks.yaml`（受监控任务项、连续失败阈值 3、最近运行/日志条数上限、补跑 stale 分钟数）；DR-046：`config/daily.yaml`（03:00/轮询/步骤超时/批次/八步顺序）、`config/collector.yaml` suggest 段（端点/超时/重试/种子与结果上限）；DR-049：`config/watch.yaml`（5 词/人、每日写配额 10、启用源 Baidu+360、PII/黑名单）；DR-050：`config/live_probe.yaml`（查询 2–30 字、每源 5 条、总/单源 3s、缓存 600s、10/分钟+30/小时、熔断 300s、四源、PII/黑名单）；DR-051：`config/on_demand.yaml`（前 3 App、20 条、摘要 60 字、30s 超时、1 重试、1 活跃/3 日/50 全局、7 天展示、轮询 2s、stale 15 分钟） | 重启 |
 | 动态业务配置 | 数据库配置表 | 主题词表、意图词表（`intent_term`）、榜单阈值、**采集目录（品类与产品清单）** | 后台保存或 CLI 即生效 |
 | 提示词 | `prompts/*.md` | 摘要、簇定义、`conclusion.md`（DR-034 结论/格局/赛道/7 天变化模板；Hotfix A 后 12 分段） | 启动加载；下次调用/重启生效 |
 
