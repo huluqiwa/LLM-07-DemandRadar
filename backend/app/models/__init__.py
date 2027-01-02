@@ -10,6 +10,7 @@ from app.models.theme import Cluster, ClusterEvidence, ClusterVersion, Theme, Th
 from app.models.users import (
     AppUser,
     ExportLog,
+    ExportShare,
     Favorite,
     Feedback,
     OnDemandItem,
@@ -33,6 +34,7 @@ __all__ = [
     "EvidenceTag",
     "EvidenceTagProcessed",
     "ExportLog",
+    "ExportShare",
     "Favorite",
     "Feedback",
     "IntentTerm",

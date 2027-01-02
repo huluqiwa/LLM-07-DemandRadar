@@ -2,6 +2,7 @@ import { createElement } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { OpportunityActions } from "@/components/OpportunityActions";
 import { getLatestUpdateLogCached, getOpportunityBrief } from "@/lib/api";
 import { isValidClusterId } from "@/lib/cluster-url";
 import { getCachedPageHtml, pageCacheTtlMs } from "@/lib/page-html-cache";
@@ -110,5 +111,10 @@ export default async function OpportunityBriefPage({
     },
   });
 
-  return <div dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <>
+      <div dangerouslySetInnerHTML={{ __html: html }} />
+      <OpportunityActions clusterId={Number(id)} />
+    </>
+  );
 }

@@ -306,7 +306,7 @@ class OnDemandItem(Base):
 
 
 class ExportLog(Base):
-    """导出记录（一期仅建表，不写业务；3.4 架构预留）。"""
+    """导出记录（DR-054 启用：导出与分享创建/撤销各记一行，不存内容）。"""
 
     __tablename__ = "export_log"
 
@@ -318,6 +318,32 @@ class ExportLog(Base):
         BigInteger, ForeignKey("cluster.id", ondelete="SET NULL")
     )
     format: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'markdown'"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class ExportShare(Base):
+    """只读分享链接（DR-054，迁移 0010）：只存 token 的 SHA-256，不存明文。"""
+
+    __tablename__ = "export_share"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_export_share_token_hash"),
+        CheckConstraint("expires_at > created_at", name="ck_export_share_expiry"),
+        Index("idx_export_share_cluster_creator", "cluster_id", "created_by"),
+        Index("idx_export_share_expires", "expires_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    cluster_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("cluster.id", ondelete="CASCADE"), nullable=False
+    )
+    created_by: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("app_user.id", ondelete="CASCADE"), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )

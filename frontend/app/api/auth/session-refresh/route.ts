@@ -22,7 +22,13 @@ function timeoutMs(): number {
 
 function safeTarget(rawNext: string | null): string {
   const next = safeNextPath(rawNext);
-  return /^\/(?:admin|account)(?:[/?#]|$)/.test(next) ? next : "/admin";
+  if (/^\/(?:admin|account)(?:[/?#]|$)/.test(next)) {
+    return next;
+  }
+  if (/^\/opportunity\/[1-9]\d*\/print(?:[?#]|$)/.test(next)) {
+    return next;
+  }
+  return "/admin";
 }
 
 function publicOrigin(request: Request): string {

@@ -1,0 +1,20 @@
+# export.yaml — DR-054 证据包导出/分享配置（改后重启生效；design.md §2.12）
+#
+# 导出/分享都是低频用户操作；分享链接只存 token 哈希，不存明文。
+enabled: true
+
+# 分享有效期：默认 30 天，允许创建时在 1–90 天内选择
+share_ttl_days: 30
+share_min_ttl_days: 1
+share_max_ttl_days: 90
+# 前端可选的有效期（天）；必须在 min/max 之间
+share_option_days: [7, 30, 90]
+
+# 同一用户对同一簇最多保留的有效分享数（已过期/已撤销不计）
+share_max_per_cluster: 20
+
+# token 随机字节数（URL-safe base64 后约 43 字符）
+token_bytes: 32
+
+# 导出文件名前缀（分享页与打印页路径是固定路由契约：/share/opportunity/{token}、/opportunity/{id}/print）
+filename_prefix: "demand-radar"

@@ -459,6 +459,30 @@
 - 验证：后端全量 **664 passed**（新增 29 项）；关键包 88%；前端 lint/tsc/24 单测/build；E2E 55 passed / 9 skipped；迁移 head `0009`；eval dry-run 20 黄金 + 3 对抗。
 - 已知边界：仅用 summary_60 抽取（TD-108）；同义合并靠人工（TD-109）；标签无时效衰减（TD-110）；不新增采集源、不调用在线 LLM；**未上线**。
 
+#### DR-054 证据包导出/分享（Markdown/JSON/PDF + 只读分享链接）
+
+**目标**：把机会简报导出为可粘贴进 PRD 的 Markdown/JSON 与可打印 PDF，并生成可过期、可撤销的只读分享链接；导出内容带证据 ID、来源链接、数据截止、置信度与方法论，不泄露评论正文。
+
+**验收**：
+
+- GWT-1：登录用户导出 Markdown，包含完整章节、证据 `[E{id}]`/来源链接/星级/日期/≤60 字摘要、结构化标签、数据截止与方法论，不含正文。
+- GWT-2：导出 JSON 与公开机会简报同构并附 `export_meta`。
+- GWT-3：点击“打印 / 存为 PDF”进入需登录的打印视图，打印时隐藏导航/操作按钮，保留结论、证据与来源。
+- GWT-4：复制 Markdown 可粘贴到飞书/Notion。
+- GWT-5：登录用户生成只读分享链接，未登录可打开同一简报，无导出/编辑操作、`noindex`。
+- GWT-6：分享默认 30 天（配置 1–90 天），创建者可列表/撤销；过期/撤销/簇下架或归档访问 404；token 只存 SHA-256，不写应用日志且 uvicorn access log 中路径 token 脱敏为 `[redacted]`。
+- GWT-7：导出/创建/撤销需登录；游客提示登录；不能撤销他人分享（管理员除外）。
+- GWT-8：导出/分享创建/撤销写 `export_log`，分享创建/撤销写审计；不存导出内容、不返回 `evidence.body`。
+- GWT-9：有效期、可选项、配额、token 字节数、文件名前缀、导出开关配置化；分享/打印路径为固定路由契约（`/share/opportunity/{token}`、`/opportunity/{id}/print`）；公开配置接口驱动前端默认有效期/选项/启用状态（配置读取失败显示不可用、不硬编码默认值；关闭时操作条隐藏按钮、打印页显示关闭态、API 返回 503，不裸 500）。
+
+**实现结果（2027-01-03，PR 待建；独立审查第 3 轮 0B/0M/9m）**：
+
+- 数据：迁移 `0010` 新增 `export_share`（token_hash 唯一、cluster_id/created_by FK CASCADE、expires_at > created_at CHECK、索引 `(cluster_id, created_by)`/`(expires_at)`）；复用 `export_log` 记录 `markdown/json/pdf/share/share_revoke`。
+- 后端：`config/export.yaml` + `export_config.py`（含 `share_option_days`）；`services/opportunity_export.py` 渲染 Markdown/JSON、分享创建/列表/撤销/公开读取；`routers/opportunity_export.py`（含公开 `GET /api/export/config`）、`routers/shared_opportunity.py`；`log_redaction.py` 对 `uvicorn.access` 分享路径 token 脱敏；PDF 走浏览器打印（不新增服务端依赖）。
+- 前端：机会简报操作条（导出 Markdown/JSON、复制、打印链接、生成/撤销分享、有效期 7/30/90 天）；`/opportunity/[id]/print` 打印视图；`/share/opportunity/[token]` 只读分享页；Next 同源代理 `/api/opportunity-exports`、`/api/opportunity-shares`、`/api/opportunity-shares/[id]`。
+- 验证：后端全量 **682 passed**（新增 18 项）；关键包 88%；前端 lint/tsc/24 单测/build；E2E 58 passed / 9 skipped；迁移 head `0010`；导出/分享/撤销/过期/越权与只读分享页均有真库与 E2E 覆盖。
+- 已知边界：PDF 仅浏览器打印（TD-112）；分享链接无访问密码（TD-113）；过期分享行不自动清理（TD-114）；分享实时读取而非冻结快照（TD-115）；导出不可自定义勾选章节（TD-116）；公开分享路径网关访问日志脱敏待层 3 接入（TD-117）；**未上线**。
+
 ---
 
 ## 3. 决策记录
