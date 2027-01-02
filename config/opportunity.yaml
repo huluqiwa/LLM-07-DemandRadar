@@ -1,0 +1,54 @@
+# opportunity.yaml — DR-052 机会简报配置（改后重启生效；design.md §10）
+#
+# 所有阈值、置信度口径、验证动作与固定风险文案都在这里；业务代码不写死。
+# 判定只是“按当前证据的默认建议”，不是市场结论。
+
+enabled: true
+cache_ttl_seconds: 300
+recent_days: 7
+evidence_limit: 5
+coverage_gap_min_days: 30
+competitor_limit: 3
+alternative_limit: 3
+
+# 判定阈值（“优先验证”）
+priority_min_gap: 30
+priority_min_evidence: 10
+priority_min_products: 3
+priority_min_coverage_days: 14
+
+# “暂不投入”阈值（已发布簇通常不会触发，保留给数据异常/人工覆盖）
+hold_max_evidence: 5
+hold_max_products: 3
+hold_max_coverage_days: 7
+
+# 置信度阈值；无人群/场景标签或无趋势会直接降为低置信度
+confidence_high_min_evidence: 15
+confidence_high_min_products: 4
+confidence_high_min_coverage_days: 30
+confidence_medium_min_evidence: 8
+confidence_medium_min_products: 3
+confidence_medium_min_coverage_days: 14
+
+verdict_notes:
+  priority_validate: "按当前证据，建议优先做用户验证，不直接进入立项。"
+  observe: "证据还不够硬或趋势不明，建议持续观察并补齐数据。"
+  hold: "当前证据不足以支持投入，暂不进入验证队列。"
+
+validation_templates:
+  priority_validate:
+    - "先做 5 个目标用户访谈，确认场景频率、现有替代与真实使用障碍。"
+    - "用落地页或可点击原型验证使用/购买意愿，再决定是否投入开发。"
+  observe:
+    - "先补齐人群/场景标签与最近趋势数据，再判断是否进入验证。"
+    - "抽查 10 条证据，确认不是单产品/单来源偏差。"
+  hold:
+    - "先扩大样本或换更具体的关键词，再重新评估。"
+
+static_risks:
+  - "应用商店评论是公开自选择样本，不能代表全体用户；结论需结合访谈或行为数据。"
+  - "缺口分是内部证据指标，不是市场规模或收入预测。"
+  - "竞品替代为同品类同主题推断，不是真实用户迁移数据。"
+
+methodology_gap_note: "缺口分是内部证据指标，不是市场规模或收入预测。"
+methodology_sample_note: "评论为公开自选择样本，存在偏差；结论需结合访谈或行为数据。"

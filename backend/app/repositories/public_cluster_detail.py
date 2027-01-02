@@ -57,6 +57,27 @@ class ClusterEvidenceRow:
     product_total: int
 
 
+@dataclass(frozen=True, slots=True)
+class TopEvidenceRow:
+    """机会简报的证据清单条目：跨产品按低星/新近排序。"""
+
+    id: int
+    product_id: int
+    product_name: str
+    summary_60: str
+    rating: int | None
+    review_date: date
+    source_url: str
+
+
+@dataclass(frozen=True, slots=True)
+class CategoryCoverage:
+    """同品类在架产品的评论覆盖边界（用于“为什么现在”的区间标记）。"""
+
+    coverage_start: date | None
+    coverage_end: date | None
+
+
 async def get_published_cluster_snapshot(
     session: AsyncSession, cluster_id: int
 ) -> PublishedClusterSnapshotRow | None:
@@ -173,6 +194,120 @@ async def count_cluster_evidence(
     )
     stmt = _scope_joins(select(func.count()).select_from(Evidence), evidence_ids).where(*filters)
     return int((await session.execute(stmt)).scalar_one())
+
+
+async def count_cluster_evidence_between(
+    session: AsyncSession,
+    *,
+    cluster_id: int,
+    evidence_ids: Sequence[int] | None,
+    start: date,
+    end: date,
+) -> int:
+    """统计簇内指定业务日区间（含首尾）内、公开可见的证据条数。"""
+    if evidence_ids is not None and not evidence_ids:
+        return 0
+    filters = (
+        _snapshot_filters(evidence_ids, None)
+        if evidence_ids is not None
+        else _evidence_filters(cluster_id, None)
+    )
+    filters.append(Evidence.review_date.between(start, end))
+    stmt = _scope_joins(select(func.count()).select_from(Evidence), evidence_ids).where(*filters)
+    return int((await session.execute(stmt)).scalar_one())
+
+
+async def count_recent_theme_evidence(
+    session: AsyncSession,
+    *,
+    category_id: int,
+    theme_id: int,
+    start: date,
+    end: date,
+) -> int:
+    """统计同品类同主题、在架产品的公开证据条数（“为什么现在”的市场信号）。"""
+    stmt = (
+        select(func.count())
+        .select_from(Evidence)
+        .join(Product, Product.id == Evidence.product_id)
+        .where(
+            Product.category_id == category_id,
+            Product.is_active.is_(True),
+            Evidence.theme_id == theme_id,
+            Evidence.summary_60.is_not(None),
+            func.length(func.btrim(Evidence.summary_60)) > 0,
+            Evidence.review_date.between(start, end),
+        )
+    )
+    return int((await session.execute(stmt)).scalar_one())
+
+
+async def get_category_coverage(session: AsyncSession, *, category_id: int) -> CategoryCoverage:
+    """取同品类在架产品的最早覆盖起点与最晚覆盖终点。"""
+    row = (
+        await session.execute(
+            select(
+                func.min(Product.coverage_start),
+                func.max(Product.coverage_end),
+            ).where(
+                Product.category_id == category_id,
+                Product.is_active.is_(True),
+            )
+        )
+    ).first()
+    if row is None:
+        return CategoryCoverage(coverage_start=None, coverage_end=None)
+    return CategoryCoverage(coverage_start=row[0], coverage_end=row[1])
+
+
+async def list_cluster_top_evidence(
+    session: AsyncSession,
+    *,
+    cluster_id: int,
+    evidence_ids: Sequence[int] | None,
+    limit: int,
+) -> list[TopEvidenceRow]:
+    """取机会简报的“最硬”证据：跨产品按低星优先、日期倒序、编号倒序。"""
+    if evidence_ids is not None and not evidence_ids:
+        return []
+    filters = (
+        _snapshot_filters(evidence_ids, None)
+        if evidence_ids is not None
+        else _evidence_filters(cluster_id, None)
+    )
+    stmt = (
+        select(
+            Evidence.id,
+            Evidence.product_id,
+            Product.name,
+            Evidence.summary_60,
+            Evidence.rating,
+            Evidence.review_date,
+            Evidence.source_url,
+        )
+        .join(Product, Product.id == Evidence.product_id)
+        .where(*filters)
+    )
+    if evidence_ids is None:
+        stmt = stmt.join(ClusterEvidence, ClusterEvidence.evidence_id == Evidence.id)
+    stmt = stmt.order_by(
+        Evidence.rating.asc().nulls_last(),
+        Evidence.review_date.desc(),
+        Evidence.id.desc(),
+    ).limit(limit)
+    rows = (await session.execute(stmt)).all()
+    return [
+        TopEvidenceRow(
+            id=int(row[0]),
+            product_id=int(row[1]),
+            product_name=str(row[2]),
+            summary_60=str(row[3]),
+            rating=int(row[4]) if row[4] is not None else None,
+            review_date=row[5],
+            source_url=str(row[6]),
+        )
+        for row in rows
+    ]
 
 
 async def list_cluster_evidence_page(

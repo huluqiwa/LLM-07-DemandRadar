@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal, cast
 
@@ -27,6 +28,7 @@ from app.pipeline.metrics_config import MetricsConfig, get_metrics_config
 from app.repositories.clusters import get_latest_review_date
 from app.repositories.public_cluster_detail import (
     ClusterEvidenceRow,
+    PublishedClusterSnapshotRow,
     count_cluster_evidence,
     get_cluster_rating_counts,
     get_published_cluster_snapshot,
@@ -57,6 +59,16 @@ _TREND_LABELS: dict[str, str] = {"up": "上升", "down": "下降", "flat": "持�
 
 class ClusterNotFoundError(Exception):
     """公开需求卡接口目标不可见（草稿/归档/缺快照/不存在）时抛出。"""
+
+
+@dataclass(frozen=True, slots=True)
+class ClusterDetailBundle:
+    """需求卡详情的内部加载结果：公开响应 + 已查过的快照/成员/同品类行。"""
+
+    response: ClusterDetailResponse
+    snapshot_row: PublishedClusterSnapshotRow
+    member_product_ids: set[int]
+    peers: list[PeerProductRow]
 
 
 def map_signal_label(level: str | None) -> str | None:
@@ -140,7 +152,7 @@ def _snapshot_id(snapshot: dict[str, Any], key: str, fallback: int | None) -> in
     return fallback
 
 
-def _snapshot_evidence_ids(snapshot: dict[str, Any]) -> list[int] | None:
+def snapshot_evidence_ids(snapshot: dict[str, Any]) -> list[int] | None:
     """取快照冻结的成员证据 ID；旧快照缺键/非法返回 None（回退实时 cluster_evidence）。"""
     if "evidence_ids" not in snapshot:
         return None
@@ -281,15 +293,15 @@ def _resolve_cache_client(redis_client: CacheClient | None | object) -> CacheCli
     return cast(CacheClient | None, redis_client)
 
 
-async def fetch_public_cluster_detail(
+async def fetch_public_cluster_detail_bundle(
     session: AsyncSession,
     *,
     cluster_id: int,
     config: ApiConfig | None = None,
     metrics_config: MetricsConfig | None = None,
     angles_config: ClusterAnglesConfig | None = None,
-) -> ClusterDetailResponse:
-    """直查数据库组装需求卡详情（不含缓存逻辑）。"""
+) -> ClusterDetailBundle:
+    """直查数据库组装需求卡详情，并返回已查过的快照/成员/同品类行（供简报复用）。"""
     cfg = config or get_api_config()
     mcfg = metrics_config or get_metrics_config()
     angles_cfg = angles_config or get_cluster_angles_config()
@@ -341,7 +353,7 @@ async def fetch_public_cluster_detail(
         version=row.version,
     )
 
-    snapshot_evidence = _snapshot_evidence_ids(snapshot)
+    snapshot_evidence = snapshot_evidence_ids(snapshot)
     member_ids = await list_cluster_member_product_ids(
         session, row.cluster_id, evidence_ids=snapshot_evidence
     )
@@ -365,13 +377,37 @@ async def fetch_public_cluster_detail(
     )
     data_cutoff = await get_latest_review_date(session)
     angles = resolve_theme_angles(names.theme_code, angles_cfg)
-    return ClusterDetailResponse(
-        cluster=header,
-        counter_evidence=counter_evidence,
-        angles=angles,
-        reference_products=reference_products,
-        data_cutoff=data_cutoff,
+    return ClusterDetailBundle(
+        response=ClusterDetailResponse(
+            cluster=header,
+            counter_evidence=counter_evidence,
+            angles=angles,
+            reference_products=reference_products,
+            data_cutoff=data_cutoff,
+        ),
+        snapshot_row=row,
+        member_product_ids=member_ids,
+        peers=peers,
     )
+
+
+async def fetch_public_cluster_detail(
+    session: AsyncSession,
+    *,
+    cluster_id: int,
+    config: ApiConfig | None = None,
+    metrics_config: MetricsConfig | None = None,
+    angles_config: ClusterAnglesConfig | None = None,
+) -> ClusterDetailResponse:
+    """直查数据库组装需求卡详情（不含缓存逻辑；兼容原调用方）。"""
+    bundle = await fetch_public_cluster_detail_bundle(
+        session,
+        cluster_id=cluster_id,
+        config=config,
+        metrics_config=metrics_config,
+        angles_config=angles_config,
+    )
+    return bundle.response
 
 
 async def get_public_cluster_detail(
@@ -436,7 +472,7 @@ async def get_public_cluster_evidence(
     snapshot_row = await get_published_cluster_snapshot(session, cluster_id)
     if snapshot_row is None:
         raise ClusterNotFoundError(f"cluster {cluster_id} not visible")
-    snapshot_evidence = _snapshot_evidence_ids(snapshot_row.snapshot)
+    snapshot_evidence = snapshot_evidence_ids(snapshot_row.snapshot)
     page_size = cfg.cluster_evidence_page_size if size is None else size
     total = await count_cluster_evidence(
         session, cluster_id=cluster_id, rating=rating, evidence_ids=snapshot_evidence
