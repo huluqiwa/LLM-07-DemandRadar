@@ -7,6 +7,8 @@ import type {
   ClusterListResponse,
   DemandProbeFetchResult,
   DemandProbeListResponse,
+  OpportunityBriefFetchResult,
+  OpportunityBriefResponse,
   ProductProfileFetchResult,
   ProductProfileResponse,
   SearchBaseResponse,
@@ -344,6 +346,63 @@ export async function getClusterDetail(
     return { kind: "ok", data: body };
   } catch (err) {
     console.error(`[cluster] api error=${err instanceof Error ? err.name : "unknown"}`);
+    return { kind: "error" };
+  }
+}
+
+function isOpportunityBriefResponse(value: unknown): value is OpportunityBriefResponse {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const body = value as Record<string, unknown>;
+  const verdict = body.verdict as Record<string, unknown> | null;
+  const summary = body.summary as Record<string, unknown> | null;
+  return (
+    typeof body.cluster_id === "number" &&
+    typeof body.version === "number" &&
+    typeof body.generated_at === "string" &&
+    typeof verdict === "object" &&
+    verdict !== null &&
+    typeof verdict.code === "string" &&
+    typeof verdict.label === "string" &&
+    typeof verdict.confidence === "string" &&
+    typeof summary === "object" &&
+    summary !== null &&
+    typeof summary.title === "string" &&
+    Array.isArray(body.evidence)
+  );
+}
+
+/** 拉取机会简报；404 单独返回 not_found，失败/超时/结构异常返回 error 让页面降级。 */
+export async function getOpportunityBrief(
+  clusterId: number | string,
+): Promise<OpportunityBriefFetchResult> {
+  try {
+    const resp = await fetch(
+      `${API_BASE}/api/opportunities/${encodeURIComponent(String(clusterId))}`,
+      {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(requestTimeoutMs()),
+      },
+    );
+    if (resp.status === 404) {
+      return { kind: "not_found" };
+    }
+    if (!resp.ok) {
+      console.error(`[opportunity] api status=${resp.status}`);
+      return { kind: "error" };
+    }
+    const body: unknown = await resp.json();
+    if (!isOpportunityBriefResponse(body)) {
+      console.error("[opportunity] api returned unexpected shape");
+      return { kind: "error" };
+    }
+    return { kind: "ok", data: body };
+  } catch (err) {
+    console.error(
+      `[opportunity] api error=${err instanceof Error ? err.name : "unknown"}`,
+    );
     return { kind: "error" };
   }
 }

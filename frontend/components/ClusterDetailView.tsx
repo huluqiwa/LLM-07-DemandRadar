@@ -141,6 +141,14 @@ export function ClusterDetailView({
                 </p>
               )}
               <div data-favorite-slot className="mt-3" />
+              <a
+                data-testid="opportunity-brief-link"
+                href={`/opportunity/${cluster.id}`}
+                className="mt-3 inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white transition hover:bg-slate-700"
+              >
+                生成机会简报
+                <span aria-hidden="true">→</span>
+              </a>
             </div>
 
             <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">

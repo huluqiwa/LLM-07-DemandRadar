@@ -481,6 +481,22 @@
 - **新增技术债**：TD-099 补采 API 进程内后台任务、TD-100 过期行不物理清理、TD-101 摘要 PII 未过滤、TD-102 全局配额无 advisory lock/无幂等键；合计 103 条（含 TD-103 实时联想熔断/客户端复用/过滤配置漂移，编号在 DR-050 审查分配）。
 - **PR / CI / 合并**：PR #82（`feature/DR-051-on-demand`）PR CI 全绿；负责人 2027-01-02 确认后 squash 合并 main `9869f37`、feature 分支已删；main 推送 CI run 53265147948 success。
 
+## DR-052 机会简报独立审查（2027-01-02，分支 `feature/DR-052-opportunity-brief`，中风险）
+
+- **审查方式**：独立子 Agent（与实现者不同上下文）只读审查 `git diff --staged` 与完整文件；实现者提供后端 635 passed / 关键包 88% / 前端 24 单测 / E2E 54 passed+9 skipped；复审者未复跑全量真库与 E2E。
+- **第 1 轮**：**0 Blocker / 5 Major / 11 Minor**，结论“需修复”。
+  - M1 最近 7 天窗口锚在 `coverage_end`，页面显示全局数据截止，口径自相矛盾 → 改为以 `data_cutoff` 为锚。
+  - M2 反证一律算“还需要补的数据”，语义反转 → 从 `data_gaps` 移除，固定放风险区提示。
+  - M3 置信度不随关键数据缺口降档，与已确认 §6.2 不一致 → 无人群/场景标签或无趋势降为低置信度。
+  - M4 每次缓存未命中重复查 snapshot/member/peers（约 11 次 SQL）→ 新增 `ClusterDetailBundle`，需求卡与简报复用同一次加载。
+  - M5 场景测试缺口（归档 404、稀疏/observe、反证、旧快照回退、enabled=false、空标签 E2E）→ 全部补齐。
+- **后续复审核对**：又发现“最近 7 天”仍只数发布快照冻结成员，发布后必然恒 0 → 改为同品类同主题、在架产品的 live `evidence` 计数（`recent_scope` 标注口径）；新增 `coverage_stale/coverage_short` 与页面“数据止于 X/样本区间不足”标记，满足 A.2.5；测试进一步锁定主题过滤、停用产品过滤、category coverage 与 cluster coverage 的差异。
+- **最终增量复审**：**0 Blocker / 0 Major**，结论“可进 PR”。剩余 Minor（分类覆盖并集掩盖部分产品陈旧、short+0 主行文案、fallback 分支未覆盖、E2E 未断言 coverage flag）已登记/记录，其中覆盖并集登记 TD-107。
+- **修复后复测（实现者）**：后端全量 **635 passed**；关键包分支覆盖率 **88%**；ruff/format/mypy 全绿；前端 lint/tsc/24 单测/build；Playwright **54 passed / 9 skipped**；迁移 head `0008`（无新表）；真实 `/opportunity/32` 返回优先验证/低置信度，`why_now` 同品类同主题 7 天 77 条、覆盖完整。
+- **未验证/如实记录**：复审未独立复跑全量真库/E2E/next build/k6；375px 新 flag 仅经结构/E2E 设计判断；未做 GWT-9 的 k6 P95 压测（沿用现有缓存口径，M5 收口再压）。
+- **新增技术债**：TD-104 判定阈值未用 PM 决策回放校准、TD-105 人群/场景标签覆盖不足、TD-106 替代/竞品缺口为推断且 v1 无导出/分享/决策日志、TD-107 分类覆盖并集掩盖部分产品陈旧；合计 107 条。
+- **PR / CI / 合并**：PR #85（`feature/DR-052-opportunity-brief`）待 CI；负责人确认后 squash 合并，main 推送 CI 以实际 run 为准。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。

@@ -230,7 +230,142 @@ export type ClusterDetailFetchResult =
   | { kind: "not_found" }
   | { kind: "error" };
 
+/** DR-052 机会简报类型（与 backend/app/schemas/opportunity.py 对齐）。 */
+
+export type OpportunityVerdictCode = "priority_validate" | "observe" | "hold";
+export type OpportunityConfidence = "high" | "medium" | "low";
+
+export interface OpportunityVerdict {
+  code: OpportunityVerdictCode;
+  label: string;
+  confidence: OpportunityConfidence;
+  confidence_label: string;
+  note: string;
+  reasons: string[];
+  data_gaps: string[];
+}
+
+export interface OpportunitySummary {
+  title: string;
+  one_liner: string | null;
+  category_code: string | null;
+  category_name: string | null;
+  theme_code: string | null;
+  theme_name: string | null;
+  evidence_count: number;
+  product_count: number;
+  coverage_start: string | null;
+  coverage_end: string | null;
+  gap_score: number | null;
+  gap_grade: string | null;
+  signal_level: SignalLevel;
+  signal_label: string | null;
+  trend: Trend;
+  trend_label: string | null;
+  version: number;
+}
+
+export interface OpportunityWhyNow {
+  trend: Trend;
+  recent_evidence_count: number;
+  recent_days: number;
+  recent_scope: "category_theme" | "snapshot_members";
+  coverage_start: string | null;
+  coverage_end: string | null;
+  coverage_stale: boolean;
+  coverage_short: boolean;
+  published_at: string | null;
+  note: string;
+}
+
+export interface OpportunityAudience {
+  audience_tags: string[];
+  scene_tags: string[];
+  note: string;
+}
+
+export interface OpportunityAlternativeItem {
+  product_id: number;
+  name: string;
+  gap_score: number | null;
+  theme_share: number | null;
+  gap_label: string | null;
+}
+
+export interface OpportunityAlternatives {
+  items: OpportunityAlternativeItem[];
+  note: string;
+}
+
+export interface OpportunityCompetitorItem {
+  product_id: number;
+  name: string;
+  theme_share: number | null;
+  gap_score: number | null;
+  gap_label: string | null;
+}
+
+export interface OpportunityCompetitors {
+  items: OpportunityCompetitorItem[];
+  note: string;
+}
+
+export interface OpportunityWedge {
+  items: string[];
+  note: string;
+}
+
+export interface OpportunityRisks {
+  counter_evidence: string | null;
+  items: string[];
+}
+
+export interface OpportunityValidation {
+  items: string[];
+  note: string;
+}
+
+export interface OpportunityEvidenceItem {
+  id: number;
+  product_id: number;
+  product_name: string;
+  rating: number | null;
+  review_date: string;
+  summary_60: string;
+  source_url: string;
+}
+
+export interface OpportunityMethodology {
+  gap_score_note: string;
+  sample_note: string;
+  version: string;
+}
+
+export interface OpportunityBriefResponse {
+  cluster_id: number;
+  version: number;
+  generated_at: string;
+  data_cutoff: string | null;
+  verdict: OpportunityVerdict;
+  summary: OpportunitySummary;
+  why_now: OpportunityWhyNow;
+  audience: OpportunityAudience;
+  alternatives: OpportunityAlternatives;
+  competitor_gap: OpportunityCompetitors;
+  wedge: OpportunityWedge;
+  risks: OpportunityRisks;
+  validation: OpportunityValidation;
+  evidence: OpportunityEvidenceItem[];
+  methodology: OpportunityMethodology;
+}
+
+export type OpportunityBriefFetchResult =
+  | { kind: "ok"; data: OpportunityBriefResponse }
+  | { kind: "not_found" }
+  | { kind: "error" };
+
 /** DR-034 搜索三分支类型（与 backend/app/schemas/public.py 对齐）。 */
+
 
 export type SearchIntent = "product" | "verify_hypothesis" | "explore";
 export type SearchIntentSource = "scored" | "fallback";

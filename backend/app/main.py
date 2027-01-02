@@ -28,6 +28,7 @@ from app.feedback_config import get_feedback_config
 from app.live_probe_config import get_live_probe_config
 from app.models.users import AppUser
 from app.on_demand_config import get_on_demand_config
+from app.opportunity_config import get_opportunity_config
 from app.routers import admin_catalog as admin_catalog_router
 from app.routers import admin_clusters as admin_clusters_router
 from app.routers import admin_feedback as admin_feedback_router
@@ -39,6 +40,7 @@ from app.routers import favorites as favorites_router
 from app.routers import feedback as feedback_router
 from app.routers import live_probe as live_probe_router
 from app.routers import on_demand as on_demand_router
+from app.routers import opportunity as opportunity_router
 from app.routers import public as public_router
 from app.routers import watch as watch_router
 from app.search_config import get_search_config
@@ -90,6 +92,7 @@ app.include_router(watch_router.router, prefix="/api")
 app.include_router(watch_router.admin_router, prefix="/api")
 app.include_router(live_probe_router.router, prefix="/api")
 app.include_router(on_demand_router.router, prefix="/api")
+app.include_router(opportunity_router.router, prefix="/api")
 app.include_router(admin_feedback_router.router, prefix="/api")
 app.include_router(admin_clusters_router.router, prefix="/api")
 app.include_router(admin_vocab_router.themes_router, prefix="/api")
@@ -283,6 +286,7 @@ def _bootstrap() -> None:
     get_watch_config()
     get_live_probe_config()
     get_on_demand_config()
+    get_opportunity_config()
     get_search_config()
     get_conclusion_templates()
     logging.basicConfig(
