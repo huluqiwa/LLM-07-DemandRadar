@@ -495,7 +495,7 @@
 - **修复后复测（实现者）**：后端全量 **635 passed**；关键包分支覆盖率 **88%**；ruff/format/mypy 全绿；前端 lint/tsc/24 单测/build；Playwright **54 passed / 9 skipped**；迁移 head `0008`（无新表）；真实 `/opportunity/32` 返回优先验证/低置信度，`why_now` 同品类同主题 7 天 77 条、覆盖完整。
 - **未验证/如实记录**：复审未独立复跑全量真库/E2E/next build/k6；375px 新 flag 仅经结构/E2E 设计判断；未做 GWT-9 的 k6 P95 压测（沿用现有缓存口径，M5 收口再压）。
 - **新增技术债**：TD-104 判定阈值未用 PM 决策回放校准、TD-105 人群/场景标签覆盖不足、TD-106 替代/竞品缺口为推断且 v1 无导出/分享/决策日志、TD-107 分类覆盖并集掩盖部分产品陈旧；合计 107 条。
-- **PR / CI / 合并**：PR #85（`feature/DR-052-opportunity-brief`）待 CI；负责人确认后 squash 合并，main 推送 CI 以实际 run 为准。
+- **PR / CI / 合并**：PR #85（`feature/DR-052-opportunity-brief`）四 check 全绿；负责人确认后 squash 合并 main `cb1bfa9`、feature 分支已删，main 推送 CI run 53287385788 success。
 
 ## 特别约定
 

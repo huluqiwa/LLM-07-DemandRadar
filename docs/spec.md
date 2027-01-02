@@ -428,7 +428,7 @@
 - GWT-9：首屏 P95 ≤1.5s；接口 P95 ≤500ms；Redis 300s，发布后失效。
 - GWT-10：阈值、置信度口径、验证模板、静态风险文案全部在 `config/opportunity.yaml`。
 
-**实现结果（2027-01-02，PR #85 待合并）**：
+**实现结果（2027-01-02，PR #85 已合并 main `cb1bfa9`，main CI run 53287385788 success）**：
 
 - 后端：`config/opportunity.yaml` + `opportunity_config.py`；`repositories/public_cluster_detail.py` 增加同品类同主题 live 证据计数、覆盖边界与跨产品低星证据查询；`services/opportunity_brief.py` 纯规则判定/置信度 + 快照/证据/竞品快照组装 + Redis 300s 缓存；`GET /api/opportunities/{cluster_id}` 公开只读，草稿/归档/缺快照 404；`config/cache_invalidation` 复用需求卡前缀，发布后一起失效。
 - 前端：`/opportunity/[id]` SSR + 页级 HTML 缓存；需求卡增加“生成机会简报”入口；首屏判断、数据缺口、证据清单、375px 无横向溢出。
