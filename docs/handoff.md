@@ -2,16 +2,16 @@
 
 > 每个功能点完成后必须更新本文件第 1 节。任何 AI 工具接手前先读：`AGENTS.md` → `docs/spec.md` → `docs/milestone.md` → 本文件。
 
-## 1. 当前状态（2027-01-02 · **M3 已收口并获负责人确认**；M4 DR-041 已合并 main `abec1f5`；DR-042 收藏与反馈已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；**DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）并回填 `ee3bf4f`（PR #64）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66，main CI run 53008774963 success；设计简报 PR #65 合并 `ca0eb5c`；独立审查 3 轮 0B/0M/4m 可合并）**；DR-046 每日调度已合并 main `d8f0a6a`（PR #69，main CI run 53108537558 success）；DR-047 采集目录管理已合并 main `0fbd2b5`（PR #72，main CI run 53121480279 success；独立审查 3 轮 0B/0M/4m 可进 PR）；**M4 已按比赛豁免收口（`docs/milestone-M4-closure.md`，3 天 soak/人工截图/独立冒烟未满足，负责人 2027-01-01 豁免）**；**DR-048 需求探针（M4.1 比赛增强）已合并 main `3d0ef8c`（PR #78，main CI run 53172135258 success；独立审查首轮 0B/4M/10m → 修复后复审 0B/0M）**；**M4.1 比赛增强 DR-049 监控词已合并 main `e9328e8`（PR #80，main CI run 53192194501 success；0B/0M）、DR-050 实时联想已合并 main `e39aff7`（PR #81，main CI run 53198264733 success；0B/0M）、DR-051 异步评论补采已合并 main `9869f37`（PR #82，main CI run 53265147948 success；0B/0M）**；**M5 决策增强第一个点 DR-052 机会简报已实现（分支 `feature/DR-052-opportunity-brief`，PR 待建；后端 635 passed / 关键包 88% / E2E 54+9 skipped；独立审查首轮 0B/5M/11m → 4 轮修复后 0B/0M，PR #85 待合并）**
+## 1. 当前状态（2027-01-02 · **M3 已收口并获负责人确认**；M4 DR-041 已合并 main `abec1f5`；DR-042 收藏与反馈已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；**DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）并回填 `ee3bf4f`（PR #64）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66，main CI run 53008774963 success；设计简报 PR #65 合并 `ca0eb5c`；独立审查 3 轮 0B/0M/4m 可合并）**；DR-046 每日调度已合并 main `d8f0a6a`（PR #69，main CI run 53108537558 success）；DR-047 采集目录管理已合并 main `0fbd2b5`（PR #72，main CI run 53121480279 success；独立审查 3 轮 0B/0M/4m 可进 PR）；**M4 已按比赛豁免收口（`docs/milestone-M4-closure.md`，3 天 soak/人工截图/独立冒烟未满足，负责人 2027-01-01 豁免）**；**DR-048 需求探针（M4.1 比赛增强）已合并 main `3d0ef8c`（PR #78，main CI run 53172135258 success；独立审查首轮 0B/4M/10m → 修复后复审 0B/0M）**；**M4.1 比赛增强 DR-049 监控词已合并 main `e9328e8`（PR #80，main CI run 53192194501 success；0B/0M）、DR-050 实时联想已合并 main `e39aff7`（PR #81，main CI run 53198264733 success；0B/0M）、DR-051 异步评论补采已合并 main `9869f37`（PR #82，main CI run 53265147948 success；0B/0M）**；**M5 决策增强第一个点 DR-052 机会简报已合并 main `cb1bfa9`（PR #85，main CI run 53287385788 success；0B/0M）**
 
 | 项 | 状态 |
 | --- | --- |
-| 当前阶段 | 阶段三 层 1：**M3 已收口（负责人 2026-12-30 确认）**；M4 第一个功能点 **DR-041 鉴权登录已合并 main `abec1f5`（PR #54）**：注册/登录/刷新/登出/me + JWT 双令牌 + `/api/admin/*` 中间件 + 登录锁定 + JSONL 审计 + `/login`、`/register`、`/admin` 壳；本地门禁与 E2E 通过；独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已修复；main 推送 CI run 52769454585 success；DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，本地门禁 435 passed / 关键包 93% / 前端单测 21 / E2E 44；已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；**DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66）；DR-046 每日调度已合并 main `d8f0a6a`（PR #69）；DR-047 采集目录管理已合并 main `0fbd2b5`（PR #72，main CI run 53121480279 success）**→ 之后 M4 收口；**DR-048 需求探针为 M4.1 比赛增强，已合并 main `3d0ef8c`，557 passed / 关键包 88% / E2E 48 passed / 9 skipped；DR-049/050/051 亦为 M4.1 比赛增强，已分别合并 `e9328e8`/`e39aff7`/`9869f37`：后端全量 615 passed / 关键包 88% / E2E 53 passed / 9 skipped；均未上线**；**M5 第一个点 DR-052 机会简报：独立 `/opportunity/[id]`，判断/置信度/数据缺口/证据/竞品/验证动作；后端 635 passed / 关键包 88% / E2E 54+9 skipped；PR #85 待合并，未上线** |
+| 当前阶段 | 阶段三 层 1：**M3 已收口（负责人 2026-12-30 确认）**；M4 第一个功能点 **DR-041 鉴权登录已合并 main `abec1f5`（PR #54）**：注册/登录/刷新/登出/me + JWT 双令牌 + `/api/admin/*` 中间件 + 登录锁定 + JSONL 审计 + `/login`、`/register`、`/admin` 壳；本地门禁与 E2E 通过；独立审查首轮 0 Blocker / 2 Major / 11 Minor 修复后复审 0 Blocker / 0 Major / 4 Minor 已修复；main 推送 CI run 52769454585 success；DR-042 收藏与反馈已实现（分支 `feature/DR-042-favorites-feedback`，本地门禁 435 passed / 关键包 93% / 前端单测 21 / E2E 44；已合并 main `e3fad1b`（PR #57）并回填 `e6bade1`（PR #58）；**DR-043 后台簇审核与发布已合并 main `a4a0a69`（PR #60）并回填 `6f965f3`（PR #61）；DR-044 主题词表配置与试跑已合并 main `749c953`（PR #63）；DR-045 任务监控与更新日志已合并 main `bdfc521`（PR #66）；DR-046 每日调度已合并 main `d8f0a6a`（PR #69）；DR-047 采集目录管理已合并 main `0fbd2b5`（PR #72，main CI run 53121480279 success）**→ 之后 M4 收口；**DR-048 需求探针为 M4.1 比赛增强，已合并 main `3d0ef8c`，557 passed / 关键包 88% / E2E 48 passed / 9 skipped；DR-049/050/051 亦为 M4.1 比赛增强，已分别合并 `e9328e8`/`e39aff7`/`9869f37`：后端全量 615 passed / 关键包 88% / E2E 53 passed / 9 skipped；均未上线**；**M5 第一个点 DR-052 机会简报：独立 `/opportunity/[id]`，判断/置信度/数据缺口/证据/竞品/验证动作；后端 635 passed / 关键包 88% / E2E 54+9 skipped；PR #85 已合并 main `cb1bfa9`，未上线** |
 | 数据现状 | `product` 50 款、`evidence` 14067 条（2027-01-02 日批 #82 已完成采集/联想/归一化/嵌入/归类/归簇/更新日志）；`demand_probe` 60 条；`theme` 13 行；**`cluster` 6303 = draft 6262 + published 30 + archived 11**；`cluster_version` 30；**`intent_term` 89 行**；**迁移 `0008` 已应用（`watch_keyword`/`watch_hit`/`on_demand_job`/`on_demand_item`，本地 `watch_keyword`/`on_demand_job` 均为 0 行，等待真实登录用户操作）**；`data_cutoff=2026-12-31`；`task_run` 最新 #89 |
 | 技术债 | **107 条**（TD-001~TD-107；DR-048 新增 TD-095~098，DR-049/050/051 新增 TD-099~103，DR-052 新增 TD-104 判定阈值未用 PM 决策回放校准、TD-105 人群/场景标签覆盖不足、TD-106 替代/竞品缺口为推断且 v1 无导出/分享/决策日志、TD-107 分类覆盖并集掩盖部分产品陈旧）；其余见 `docs/tech-debt.md`，无未处置条目 |
 | 技术栈版本 | 后端 fastapi 0.168.4 / starlette 1.11.2 / pytest 9.2.0 / pytest-asyncio 1.5.0 / bcrypt 4.2.1 / pytest-cov 7.1.0；前端 next 16.5.3 / eslint-config-next 16.5.3 / tailwindcss 4.3.5 / clsx 2.1.1 / tailwind-merge 3.7.3 / playwright 1.66.1；本地容器 7 个 healthy（frontend 4 workers；api 8 进程；postgres max_connections=200） |
-| 分支 | `main` 最新 `4d826aa`（DR-052 设计简报合并后）；当前分支 `feature/DR-052-opportunity-brief`（机会简报实现，PR 待建） |
-| 最近 CI | DR-049/050/051 main CI 均 success；DR-052 设计简报 PR #84 文档 CI 通过并合并；DR-052 实现 PR #85 待合并，本地门禁已过（635 passed / 88% / E2E 54+9） |
+| 分支 | `main` 最新 `cb1bfa9`（DR-052 机会简报合并后）；当前分支 `docs/DR-052-backfill`（文档回填） |
+| 最近 CI | DR-052 实现 PR #85 CI 四 check success、main 推送 run 53287385788 success；本地门禁 635 passed / 88% / E2E 54+9；设计简报 PR #84 文档 CI 通过 |
 | 一期交付 | **未上线**（层 3 未启动，无域名无 HTTPS） |
 
 **M1→M2 门禁核对**：真实数据 10500 条 ≥ 1 万 ✅、覆盖区间 50/50 正确 ✅、嵌入覆盖 100% ≥ 99% ✅。允许进入 M2。
@@ -92,7 +92,7 @@
 | 未验证/遗留 | 未做 200 VU 压测（登录不在 M3/M4 在线性能门槛内；bcrypt cost 12 单次约 0.35s，已 `asyncio.to_thread` 避免阻塞）；管理员壳 E2E 依赖临时测试管理员（环境变量），默认跳过；未上线 |
 | 下一步 | ✅ 负责人授权后 squash 合并 main `abec1f5`，feature 分支已删，main 推送 CI（run 52769454585）success；下一步进入 DR-042 收藏与反馈（含账号删除，接入 `revoke_user_sessions` 与前端刷新 TD-083） |
 
-### 1.35 DR-052 机会简报做到哪了（2027-01-02，PR #85 待合并）
+### 1.35 DR-052 机会简报做到哪了（2027-01-02，已合并 main `cb1bfa9`，PR #85）
 
 | 项 | 状态 |
 | --- | --- |
@@ -103,7 +103,7 @@
 | 独立审查 | 首轮 0B/5M/11m；修复窗口锚点/反证语义/置信度/重复查询/测试；复审又发现 A.2.5 覆盖标记、测试真实性/过滤覆盖，全部修复；最终 **0B/0M 可进 PR** |
 | 门禁 | 后端全量 **635 passed**；关键包 88%；ruff/format/mypy 全绿；前端 lint/tsc/24 单测/build；E2E **54 passed / 9 skipped**（新增 opportunity 1 项；跳过为既有 admin 夹具）；无迁移 |
 | 已知边界 | 替代/竞品缺口仍为推断；JTBD/迁移意图/功能请求待 DR-053；v1 无导出/分享（DR-054）；分类覆盖用 min/max 会掩盖部分产品陈旧（TD-107）；未上线 |
-| 下一步 | PR #85 CI/合并 → DR-053 结构化需求标签 → DR-054 证据包导出/分享 → DR-055 变化摘要 |
+| 下一步 | PR #85 已合并；下一步 DR-053 结构化需求标签 → DR-054 证据包导出/分享 → DR-055 变化摘要 |
 
 **场景示例**：产品经理在需求卡点“生成机会简报”；首屏看到“优先验证 / 低置信度”，并明确“人群/场景未标注、趋势样本不足”；“为什么现在”按数据截止显示同品类同主题最近 7 天新增条数，若同品类数据止于 X 则标“样本区间不足”；下方竞品缺口、反证、验证动作和 3 条低星证据均可点回来源。他不会再拿“0 条新增”误读成市场没变化，也不会把“优先验证”当成立项结论。
 
