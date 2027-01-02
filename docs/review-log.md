@@ -438,6 +438,49 @@
 - **新增技术债**：TD-095（语义同义合并/source_count 常 1）、TD-096（pg_trgm 关联近似/性能）、TD-097（demand_probe 旧行不清理）、TD-098（公开联想无 SLA/契约探针）；合计 98 条。
 - **PR / CI / 合并**：PR #78（`feature/DR-048-demand-probe`，2 个提交：`8972421` 后端 / `3924eb2` 前端）PR CI run 53170134400 四 check 全绿；负责人 2027-01-02 确认后 squash 合并 main `3d0ef8c`、feature 分支已删，main 推送 CI run 53172135258 四 check success。
 
+## DR-049 监控词独立审查（2027-01-02，分支 `feature/DR-049-watch-keywords`，中风险）
+
+- **审查方式**：独立子 Agent（与实现者不同上下文）只读审查 `git diff --staged` 与完整文件；实现者提供门禁（后端 583 passed、关键包 88%、前端 24 单测、E2E 51 passed/9 skipped）。
+- **第 1 轮**：**0 Blocker / 5 Major / 8 Minor**，结论“需修复”。
+  - **M1（Major，已修）**：每日写配额只覆盖新增、不覆盖删除，用户可无限删了重建绕过 10 次/日 → 新增/删除统一走 Redis `window_allows` 计数。
+  - **M2（Major，已修）**：PII 正则硬编码在服务代码，违反配置化 → 移入 `config/watch.yaml` 并由 `watch_config.py` 启动校验。
+  - **M3（Major，已修）**：日批先取 ORM 对象、逐词处理期间词被删除会整批失败 → 改为 `(id, keyword)` 快照 + 每词独立事务，`IntegrityError` 回滚跳过；补删除竞态测试。
+  - **M4（Major，已修）**：前端把 5 词/30 字写死，且接口错误无错误态 → API 返回 `max_keywords/keyword_max_chars`，前端错误态与重试提示。
+  - **M5（Major，已修）**：测试缺口（配额、幂等键异词 409、账号删除级联、单词删除不阻断）→ 补齐。
+- **第 2 轮增量复审（最终）**：**0 Blocker / 0 Major**，8 个 Minor 已修/记录（全局 500 词 warning、`no-store`、`first_seen=LEAST`、同日重复不重复计次、迁移断言等），结论“可进 PR”。
+- **修复后复测（实现者）**：后端全量 **583 passed**；关键包分支覆盖率 **88%**；ruff/format/mypy 全绿；前端 lint/tsc/24 单测/build；Playwright **51 passed / 9 skipped**（跳过为既有 admin 夹具）；迁移 head `0007`。
+- **未验证/如实记录**：复审未跑全量/DB 集成/E2E；监控词命中依赖百度+360 公开联想可用性；未做 200 VU（登录用户低频写）；**未上线**。
+- **新增技术债**：无新增编号（配额/竞态/过滤均在本点闭合）；合计仍 98 条。
+- **PR / CI / 合并**：PR #80（`feature/DR-049-watch-keywords`）PR CI 全绿；负责人 2027-01-02 确认后 squash 合并 main `e9328e8`、feature 分支已删；main 推送 CI run 53192194501 success。
+
+## DR-050 实时联想独立审查（2027-01-02，分支 `feature/DR-050-live-probe`，中风险）
+
+- **审查方式**：独立子 Agent（与实现者不同上下文）只读审查 `git diff --staged` 与完整文件；实现者提供门禁（后端 600 passed、关键包 88%、前端 24 单测、E2E 53 passed/9 skipped）。
+- **第 1 轮**：**0 Blocker / 2 Major / 10 Minor**，结论“需修复”。
+  - **M1（Major，已修）**：`fetch_text` 重试耗尽丢失最后一次 HTTP 状态码，429/403 无法触发熔断 → 适配器保留 `last_status`，`FetchError(..., status_code=...)`；补真实 `HttpDemandSource` MockTransport 429 测试。
+  - **M2（Major，已修）**：Next 代理默认 3s 比后端 3s 总预算更短，代理先超时返回 502 会取代 degraded → 新增 `LIVE_PROBE_PROXY_TIMEOUT_MS=8000`（compose/.env.example/route），测试覆盖。
+  - **m1–m10（Minor，已修/记录）**：空源 `asyncio.wait([])` 500 改 degraded；单源失败跳过；缓存只存成功/部分成功；分钟/小时限流与缓存顺序；熔断全局单键说明；不写 DB/搜索日志；PII/黑名单/URL 校验；结果 ≤60 字；`no-store`；375px。
+- **第 2 轮增量复审（最终）**：**0 Blocker / 0 Major**，结论“可进 PR”；空源 500 复审再次闭合。
+- **修复后复测（实现者）**：后端全量 **600 passed**；关键包分支覆盖率 **88%**；ruff/format/mypy 全绿；前端 lint/tsc/24 单测/build；Playwright **53 passed / 9 skipped**（新增 `live-probe.spec.ts` 2 项：游客 401、登录后 mock 成功 + 375px；跳过为既有 admin 夹具）；无迁移。
+- **未验证/如实记录**：复审未跑全量/DB 集成/E2E；未做 200 VU（单用户点击、低频）；上游无 SLA、不承诺不被限流；**未上线**。
+- **新增技术债**：TD-103 实时联想熔断全局单键（任一源 403 停 4 源 5 分钟）、每次点击新建 `httpx.AsyncClient`、live/watch/demand 三份 blocklist/PII 配置可能漂移；合计 99 条。
+- **PR / CI / 合并**：PR #81（`feature/DR-050-live-probe`）PR CI 全绿；负责人 2027-01-02 确认后 squash 合并 main `e39aff7`、feature 分支已删；main 推送 CI run 53198264733 success。
+
+## DR-051 异步评论补采独立审查（2027-01-02，分支 `feature/DR-051-on-demand`，中风险）
+
+- **审查方式**：独立子 Agent（与实现者不同上下文）只读审查 `git diff --staged` 与完整文件；实现者提供门禁（后端 615 passed、关键包 88%、前端 24 单测、E2E 53 passed/9 skipped）。
+- **第 1 轮**：**0 Blocker / 5 Major / 10 Minor**，结论“需修复”。
+  - **M1（Major，已修）**：stale 任务只在创建时恢复，列表/查询不恢复；活跃/全局配额把已过期任务也算进去 → 创建/列表/查询统一 `_recover_stale_jobs`，配额过滤 `expires_at > now`，恢复时关闭 TaskRun。
+  - **M2（Major，已修）**：`run_on_demand_job` 失败/空 feed 不写 TaskRun 或状态语义错误（空 feed 被当失败）→ 成功/部分/失败与 TaskRun 同状态，空 feed 计 `empty_feeds` 但仍可 success。
+  - **M3（Major，已修）**：`enabled`、`max_retries`、`poll_seconds` 配置读入但未生效（死键）→ 全部接线，接测试。
+  - **M4（Major，已修）**：摘要未严格截断 60 字、`source_url` 未限制 http(s) → 归一化 + 60 字截断，非 http(s) 回退 App Store 页。
+  - **M5（Major，已修）**：测试缺口（stale、配额过期、空 feed、TaskRun、owner 越权）→ 补齐到 14 项。
+- **第 2 轮增量复审（最终）**：**0 Blocker / 0 Major**，10 个 Minor 已修/记录（前端 401 链接、断词、轮询定时器清理、空结果文案、429、迁移索引与模型一致等），结论“可进 PR”。
+- **修复后复测（实现者）**：后端全量 **615 passed**；关键包分支覆盖率 **88%**；ruff/format/mypy 全绿；前端 lint/tsc/24 单测/build；Playwright **53 passed / 9 skipped**（on-demand mock：queued→轮询→success；跳过为既有 admin 夹具）；迁移 head `0008`。
+- **未验证/如实记录**：复审未跑全量/DB 集成/E2E；API 进程内任务重启中断靠 stale 恢复；7 天后不展示但不物理清理；摘要未做 PII 过滤；全局配额无 advisory lock/无幂等键；未做 200 VU（登录用户异步低频）；**未上线**。
+- **新增技术债**：TD-099 补采 API 进程内后台任务、TD-100 过期行不物理清理、TD-101 摘要 PII 未过滤、TD-102 全局配额无 advisory lock/无幂等键；合计 103 条（含 TD-103 实时联想熔断/客户端复用/过滤配置漂移，编号在 DR-050 审查分配）。
+- **PR / CI / 合并**：PR #82（`feature/DR-051-on-demand`）PR CI 全绿；负责人 2027-01-02 确认后 squash 合并 main `9869f37`、feature 分支已删；main 推送 CI run 53265147948 success。
+
 ## 特别约定
 
 1. 高风险功能点（DR-041 鉴权、DR-043 簇发布状态机）除常规审查外，必须额外核对状态机转移表与越权路径。
