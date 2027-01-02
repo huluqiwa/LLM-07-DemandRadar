@@ -411,3 +411,30 @@ export interface LiveProbeResponse {
   cached: boolean;
   blocked: boolean;
 }
+
+/** DR-051 异步补采（与 backend/app/schemas/on_demand.py 对齐）。 */
+export interface OnDemandItem {
+  id: number;
+  track_id: number;
+  product_name: string;
+  source_url: string;
+  rating: number | null;
+  review_date: string;
+  summary_60: string;
+}
+
+export type OnDemandStatus = "queued" | "running" | "success" | "partial" | "failed";
+
+export interface OnDemandJob {
+  id: number;
+  keyword: string;
+  status: OnDemandStatus;
+  item_count: number;
+  error_message: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  expires_at: string;
+  poll_seconds: number;
+  items: OnDemandItem[];
+}

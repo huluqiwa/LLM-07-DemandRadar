@@ -66,6 +66,61 @@ test.describe("实时联想（DR-050）", () => {
     await expect(panel.locator('[data-testid="live-probe-result"]')).toContainText("记账软件广告");
     await expect(panel.locator('[data-testid="live-probe-result"]')).toContainText("记账工具");
     await expect(panel).toContainText("未入库");
+    await page.route("**/api/on-demand-jobs", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: 9,
+          keyword: FALLBACK_QUERY,
+          status: "queued",
+          item_count: 0,
+          error_message: null,
+          created_at: "2027-01-02T00:00:00Z",
+          started_at: null,
+          finished_at: null,
+          expires_at: "2027-01-09T00:00:00Z",
+          poll_seconds: 1,
+          items: [],
+        }),
+      });
+    });
+    await page.route("**/api/on-demand-jobs/9", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: 9,
+          keyword: FALLBACK_QUERY,
+          status: "success",
+          item_count: 1,
+          error_message: null,
+          created_at: "2027-01-02T00:00:00Z",
+          started_at: "2027-01-02T00:00:01Z",
+          finished_at: "2027-01-02T00:00:02Z",
+          expires_at: "2027-01-09T00:00:00Z",
+          poll_seconds: 1,
+          items: [
+            {
+              id: 1,
+              track_id: 1001,
+              product_name: "测试 App",
+              source_url: "https://example.test/app",
+              rating: 2,
+              review_date: "2027-01-01",
+              summary_60: "临时评论摘要",
+            },
+          ],
+        }),
+      });
+    });
+    await panel.locator('[data-testid="on-demand-start"]').click();
+    await expect(panel.locator('[data-testid="on-demand-job"]')).toContainText("补采完成");
+    await expect(panel.locator('[data-testid="on-demand-job"]')).toContainText("临时评论摘要");
     await page.setViewportSize({ width: 375, height: 812 });
     await expectNoHorizontalOverflow(page);
     await page.request.delete("/api/auth/account", { data: { password: PASSWORD } });

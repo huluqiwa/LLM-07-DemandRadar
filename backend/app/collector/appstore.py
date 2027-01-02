@@ -237,6 +237,9 @@ def parse_search_results(data: Any, *, limit: int) -> list[dict[str, Any]]:
                 "artwork_url": str(raw["artworkUrl100"])
                 if isinstance(raw.get("artworkUrl100"), str)
                 else None,
+                "view_url": str(raw["trackViewUrl"])
+                if isinstance(raw.get("trackViewUrl"), str)
+                else None,
             }
         )
         if len(items) >= limit:

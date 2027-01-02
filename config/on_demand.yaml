@@ -1,0 +1,13 @@
+# on_demand.yaml — DR-051 按词异步补采（临时证据，不自动公开）
+enabled: true
+max_apps: 3
+max_reviews: 20
+summary_max_chars: 60
+request_timeout_seconds: 30
+max_retries: 1
+max_active_jobs_per_user: 1
+daily_jobs_per_user: 3
+max_global_jobs: 50
+job_ttl_days: 7
+poll_seconds: 2
+stale_minutes: 15

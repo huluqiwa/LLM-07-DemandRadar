@@ -36,6 +36,8 @@ EXPECTED_TABLES = {
     "feedback",
     "intent_term",
     "notification_channel",
+    "on_demand_item",
+    "on_demand_job",
     "product",
     "raw_review",
     "search_log",
@@ -67,7 +69,7 @@ def _tables() -> set[str]:
 
 
 def test_upgrade_head_on_empty_db(migrated_db: str) -> None:
-    """GWT-1：空库 upgrade head 一次成功，26 张业务表 + alembic_version 齐备。"""
+    """GWT-1：空库 upgrade head 一次成功，28 张业务表 + alembic_version 齐备。"""
     assert _tables() == EXPECTED_TABLES
 
 
@@ -439,6 +441,65 @@ def test_dr049_watch_objects(migrated_db: str) -> None:
         _fetch(
             "SELECT conname, confdeltype FROM pg_constraint "
             "WHERE conrelid IN ('watch_keyword'::regclass, 'watch_hit'::regclass) AND contype = 'f'"
+        )
+    )
+    assert len(fk_rules) == 2
+    assert {row["confdeltype"] for row in fk_rules} == {b"c"}
+
+
+def test_dr051_on_demand_objects(migrated_db: str) -> None:
+    """迁移 0008：任务/临时证据列、CHECK、索引与 CASCADE 齐备。"""
+    job_cols = asyncio.run(
+        _fetch(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'on_demand_job'"
+        )
+    )
+    job_names = {row["column_name"] for row in job_cols}
+    assert {
+        "user_id",
+        "keyword",
+        "normalized_keyword",
+        "status",
+        "item_count",
+        "expires_at",
+    } <= job_names
+    constraints = asyncio.run(
+        _fetch("SELECT conname FROM pg_constraint WHERE conrelid = 'on_demand_job'::regclass")
+    )
+    con_names = {row["conname"] for row in constraints}
+    assert {"ck_on_demand_job_status", "ck_on_demand_job_items"} <= con_names
+    item_cols = asyncio.run(
+        _fetch(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'on_demand_item'"
+        )
+    )
+    assert {
+        "job_id",
+        "track_id",
+        "product_name",
+        "source_url",
+        "rating",
+        "review_date",
+        "summary_60",
+        "source_ref",
+    } <= {row["column_name"] for row in item_cols}
+    indexes = asyncio.run(
+        _fetch(
+            "SELECT indexname FROM pg_indexes "
+            "WHERE tablename IN ('on_demand_job','on_demand_item')"
+        )
+    )
+    index_names = {row["indexname"] for row in indexes}
+    assert {
+        "idx_on_demand_job_user",
+        "idx_on_demand_job_status",
+        "idx_on_demand_item_job",
+    } <= index_names
+    fk_rules = asyncio.run(
+        _fetch(
+            "SELECT confdeltype FROM pg_constraint "
+            "WHERE conrelid IN ('on_demand_job'::regclass, 'on_demand_item'::regclass) "
+            "AND contype = 'f'"
         )
     )
     assert len(fk_rules) == 2
