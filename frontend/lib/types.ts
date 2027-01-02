@@ -335,6 +335,19 @@ export interface OpportunityEvidenceItem {
   source_url: string;
 }
 
+export interface OpportunityStructuredTagItem {
+  tag_type: string;
+  label: string;
+  value: string;
+  evidence_count: number;
+  evidence_ids: number[];
+}
+
+export interface OpportunityStructuredTags {
+  items: OpportunityStructuredTagItem[];
+  note: string;
+}
+
 export interface OpportunityMethodology {
   gap_score_note: string;
   sample_note: string;
@@ -356,6 +369,7 @@ export interface OpportunityBriefResponse {
   risks: OpportunityRisks;
   validation: OpportunityValidation;
   evidence: OpportunityEvidenceItem[];
+  structured_tags: OpportunityStructuredTags;
   methodology: OpportunityMethodology;
 }
 

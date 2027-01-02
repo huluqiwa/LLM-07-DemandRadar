@@ -22,6 +22,7 @@
     python -m app.cli clusters publish <id> [<id> ...] [--dry-run] [--json]
     python -m app.cli metrics compute [--json]
     python -m app.cli search seed-terms
+    python -m app.cli tags extract [--limit N] [--no-llm]
     python -m app.cli users ensure-admin
 """
 
@@ -58,6 +59,7 @@ from app.services.clusters import (
 )
 from app.services.collection import collect_appstore_reviews
 from app.services.evidence import embed_pending, normalize_pending
+from app.services.evidence_tags import extract_evidence_tags
 from app.services.metrics import compute_metrics
 from app.services.products import seed_products
 from app.services.search_terms import seed_intent_terms
@@ -198,6 +200,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     d_status = d_sub.add_parser("status", help="查看指定业务日父任务/步骤状态")
     d_status.add_argument("--date", default=None, help="业务日 YYYY-MM-DD，缺省今天")
+
+    tags = sub.add_parser("tags", help="结构化需求标签（DR-053）")
+    t_sub = tags.add_subparsers(dest="tags_command", required=True)
+    t_extract = t_sub.add_parser(
+        "extract", help="对已发布簇冻结成员证据做规则+LLM 抽取（写 pending）"
+    )
+    t_extract.add_argument("--limit", type=int, default=50, help="最多处理多少条证据")
+    t_extract.add_argument("--no-llm", action="store_true", help="只跑规则预筛，不调用模型")
 
     users = sub.add_parser("users", help="用户与管理员维护")
     u_sub = users.add_subparsers(dest="users_command", required=True)
@@ -621,6 +631,30 @@ async def _cmd_daily(args: argparse.Namespace) -> int:
     return 1 if summary.status == "failed" else 0
 
 
+async def _cmd_tags(args: argparse.Namespace) -> int:
+    """执行 tags extract：规则预筛 + 离线 LLM；无模型配置时仍跑规则。"""
+    factory = get_session_factory()
+    if args.tags_command != "extract":
+        return 1
+    if args.limit < 1 or args.limit > 1000:
+        print("错误: --limit 必须在 1–1000 之间", file=sys.stderr)
+        return 2
+    llm: LLMClient | None = None
+    if not args.no_llm:
+        try:
+            llm = create_cluster_llm()
+        except ValueError as exc:
+            print(f"提示: 未配置模型，仅跑规则预筛（{exc}）", file=sys.stderr)
+    try:
+        async with factory() as session:
+            summary = await extract_evidence_tags(session, llm=llm, limit=args.limit)
+    finally:
+        if llm is not None:
+            await llm.aclose()
+    print(json.dumps(asdict(summary), ensure_ascii=False))
+    return 0 if summary.status == "success" else 1
+
+
 async def _dispatch(args: argparse.Namespace) -> int:
     """按子命令分发，结束时释放数据库引擎。"""
     try:
@@ -642,6 +676,8 @@ async def _dispatch(args: argparse.Namespace) -> int:
             return await _cmd_logs(args)
         if args.command == "daily":
             return await _cmd_daily(args)
+        if args.command == "tags":
+            return await _cmd_tags(args)
         return await _cmd_collect(args)
     finally:
         await get_engine().dispose()

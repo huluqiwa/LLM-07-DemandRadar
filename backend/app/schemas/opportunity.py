@@ -137,6 +137,23 @@ class OpportunityEvidenceItem(BaseModel):
     source_url: str
 
 
+class OpportunityStructuredTagItem(BaseModel):
+    """机会简报中的一条已审核结构化标签聚合。"""
+
+    tag_type: str
+    label: str
+    value: str
+    evidence_count: int
+    evidence_ids: list[int] = Field(default_factory=list)
+
+
+class OpportunityStructuredTags(BaseModel):
+    """结构化标签区；仅含 approved 标签。"""
+
+    items: list[OpportunityStructuredTagItem] = Field(default_factory=list)
+    note: str = "来自已审核证据标签"
+
+
 class OpportunityMethodology(BaseModel):
     """口径与版本说明。"""
 
@@ -162,4 +179,5 @@ class OpportunityBriefResponse(BaseModel):
     risks: OpportunityRisks
     validation: OpportunityValidation
     evidence: list[OpportunityEvidenceItem] = Field(default_factory=list)
+    structured_tags: OpportunityStructuredTags = Field(default_factory=OpportunityStructuredTags)
     methodology: OpportunityMethodology

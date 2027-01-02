@@ -24,6 +24,7 @@ from app.daily_config import get_daily_config
 from app.db import get_session_factory
 from app.demand_probe_config import get_demand_probe_config
 from app.errors import error_response, get_trace_id
+from app.evidence_tags_config import get_evidence_tags_config
 from app.feedback_config import get_feedback_config
 from app.live_probe_config import get_live_probe_config
 from app.models.users import AppUser
@@ -31,6 +32,7 @@ from app.on_demand_config import get_on_demand_config
 from app.opportunity_config import get_opportunity_config
 from app.routers import admin_catalog as admin_catalog_router
 from app.routers import admin_clusters as admin_clusters_router
+from app.routers import admin_evidence_tags as admin_evidence_tags_router
 from app.routers import admin_feedback as admin_feedback_router
 from app.routers import admin_logs as admin_logs_router
 from app.routers import admin_tasks as admin_tasks_router
@@ -93,6 +95,7 @@ app.include_router(watch_router.admin_router, prefix="/api")
 app.include_router(live_probe_router.router, prefix="/api")
 app.include_router(on_demand_router.router, prefix="/api")
 app.include_router(opportunity_router.router, prefix="/api")
+app.include_router(admin_evidence_tags_router.router, prefix="/api")
 app.include_router(admin_feedback_router.router, prefix="/api")
 app.include_router(admin_clusters_router.router, prefix="/api")
 app.include_router(admin_vocab_router.themes_router, prefix="/api")
@@ -287,6 +290,7 @@ def _bootstrap() -> None:
     get_live_probe_config()
     get_on_demand_config()
     get_opportunity_config()
+    get_evidence_tags_config()
     get_search_config()
     get_conclusion_templates()
     logging.basicConfig(

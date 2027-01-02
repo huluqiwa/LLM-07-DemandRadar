@@ -435,6 +435,30 @@
 - 验证：后端全量 **635 passed**（新增 20 项）；关键包 88%；前端 lint/tsc/24 单测/build；E2E 54 passed / 9 skipped（新增 `opportunity.spec.ts` 1 项）；迁移仍为 `0008`（无新表）。
 - 已知边界：不新增采集源、不调 LLM、不做导出/分享；JTBD/迁移意图/功能请求待 DR-053；替代候选为同品类同主题推断；标签为空时只显示缺口；`why_now` 统计同品类同主题、在架产品的 live 证据（不并入发布快照冻结成员），避免发布后“最近新增”恒为 0；**未上线**。
 
+#### DR-053 结构化需求标签（证据 → JTBD/替代/迁移/功能请求/支付意愿）
+
+**目标**：从已发布簇冻结成员证据中离线抽取结构化标签，人工审核后回填机会简报；解决“谁最痛、为什么换、具体想要什么”只能靠运营手填的问题。
+
+**验收**：
+
+- GWT-1：规则+离线 LLM 抽取 7 类标签（jtbd/trigger/workaround/switching_intent/requested_feature/willingness_to_pay/segment），每条带 evidence_id、quote_60、confidence、method、pending。
+- GWT-2：evidence_id 必须属于本批、quote 必须是摘要连续子串、类型/长度/字符合法；失败丢弃并计数。
+- GWT-3：规则预筛先落库；显式 `--no-llm`/未配置模型时规则-only 返回 success 并写 `rules_only` 标记（不阻塞后续 LLM 补抽）；已配置模型但调用/校验失败时保留规则结果并返回 partial/degraded。
+- GWT-4：后台 `/admin/tags` 可批准/拒绝/合并同义值；仅 approved 进公开简报。
+- GWT-5：机会简报新增“结构化需求标签”，按类型聚合 value/evidence_count/evidence_ids；segment 补充谁最痛，workaround/switching_intent 补充现有替代；空时明确提示。
+- GWT-6：pending/rejected 标签不公开；草稿簇不公开。
+- GWT-7：输入前 PII 脱敏；只送 summary_60，不送 body；标签表不存正文。
+- GWT-8：7 类标签为固定枚举（配置校验与 DB CHECK 一致）；批量、长度、规则/PII 正则、提示词路径、trace 路径配置化。
+- GWT-9：`evals/evidence_tags.jsonl` 20 黄金 + 3 对抗；dry-run 结构校验；live 格式/引用 100%、语义 ≥85%。
+
+**实现结果（2027-01-02，PR 待建）**：
+
+- 数据：迁移 `0009` 新增 `evidence_tag`（7 类 CHECK、value/quote 长度 CHECK、唯一键、审核人/时间、FK CASCADE/SET NULL）与 `evidence_tag_processed`（已抽取标记，避免重复调模型；规则-only 写 `rules_only` 以便 `--limit` 推进，失败批不写）。
+- 后端：`config/evidence_tags.yaml` + `evidence_tags_config.py`；`prompts/evidence_tags.md`；`services/evidence_tags.py` 规则预筛 + 离线 LLM 批处理 + 引用/quote 护栏 + 审核/合并/聚合 + `logs/evidence_tags_trace.jsonl` 观测（模型/提示词版本/耗时/拒绝数）；`GET/PATCH/POST /api/admin/evidence-tags*`；CLI `tags extract --limit N [--no-llm]`；机会简报 `structured_tags` 回填。
+- 前端：`/admin/tags` 审核工作台（列表、批准/拒绝、合并）；机会简报“结构化需求标签”区与 segment 人群补充。
+- 验证：后端全量 **664 passed**（新增 29 项）；关键包 88%；前端 lint/tsc/24 单测/build；E2E 55 passed / 9 skipped；迁移 head `0009`；eval dry-run 20 黄金 + 3 对抗。
+- 已知边界：仅用 summary_60 抽取（TD-108）；同义合并靠人工（TD-109）；标签无时效衰减（TD-110）；不新增采集源、不调用在线 LLM；**未上线**。
+
 ---
 
 ## 3. 决策记录

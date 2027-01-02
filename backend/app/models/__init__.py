@@ -2,6 +2,7 @@
 
 from app.models.base import Base
 from app.models.catalog import Category, DemandProbe, Evidence, Product, RawReview, SuggestTerm
+from app.models.evidence_tags import EvidenceTag, EvidenceTagProcessed
 from app.models.metrics import Snapshot
 from app.models.search import IntentTerm
 from app.models.tasks import DailyUpdateLog, NotificationChannel, TaskRun, TaskState
@@ -29,6 +30,8 @@ __all__ = [
     "ClusterVersion",
     "DemandProbe",
     "Evidence",
+    "EvidenceTag",
+    "EvidenceTagProcessed",
     "ExportLog",
     "Favorite",
     "Feedback",

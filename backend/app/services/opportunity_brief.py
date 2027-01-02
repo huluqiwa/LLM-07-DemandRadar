@@ -25,6 +25,7 @@ from app.repositories.public_cluster_detail import (
     count_cluster_evidence_between,
     count_recent_theme_evidence,
     get_category_coverage,
+    list_cluster_evidence_ids,
     list_cluster_top_evidence,
 )
 from app.repositories.public_products import PeerProductRow
@@ -39,12 +40,15 @@ from app.schemas.opportunity import (
     OpportunityEvidenceItem,
     OpportunityMethodology,
     OpportunityRisks,
+    OpportunityStructuredTagItem,
+    OpportunityStructuredTags,
     OpportunitySummary,
     OpportunityValidation,
     OpportunityVerdict,
     OpportunityWedge,
     OpportunityWhyNow,
 )
+from app.services.evidence_tags import get_approved_tag_summary
 from app.services.public_cluster_detail import (
     fetch_public_cluster_detail_bundle,
     snapshot_evidence_ids,
@@ -442,6 +446,11 @@ async def fetch_opportunity_brief(
         )
         for item in detail.reference_products[: cfg.alternative_limit]
     ]
+    tag_evidence_ids = (
+        evidence_ids
+        if evidence_ids is not None
+        else await list_cluster_evidence_ids(session, cluster_id)
+    )
     return OpportunityBriefResponse(
         cluster_id=cluster_id,
         version=detail.cluster.version,
@@ -523,6 +532,19 @@ async def fetch_opportunity_brief(
             note="验证动作模板，需结合团队资源裁剪",
         ),
         evidence=[_evidence_item(row) for row in evidence_rows],
+        structured_tags=OpportunityStructuredTags(
+            items=[
+                OpportunityStructuredTagItem(
+                    tag_type=item.tag_type,
+                    label=item.label,
+                    value=item.value,
+                    evidence_count=item.evidence_count,
+                    evidence_ids=item.evidence_ids,
+                )
+                for item in await get_approved_tag_summary(session, evidence_ids=tag_evidence_ids)
+            ],
+            note="来自已审核证据标签；未审核/已拒绝不展示",
+        ),
         methodology=OpportunityMethodology(
             gap_score_note=cfg.methodology_gap_note,
             sample_note=cfg.methodology_sample_note,

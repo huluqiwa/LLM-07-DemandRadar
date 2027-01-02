@@ -31,6 +31,8 @@ EXPECTED_TABLES = {
     "daily_update_log",
     "demand_probe",
     "evidence",
+    "evidence_tag",
+    "evidence_tag_processed",
     "export_log",
     "favorite",
     "feedback",
@@ -69,7 +71,7 @@ def _tables() -> set[str]:
 
 
 def test_upgrade_head_on_empty_db(migrated_db: str) -> None:
-    """GWT-1：空库 upgrade head 一次成功，28 张业务表 + alembic_version 齐备。"""
+    """GWT-1：空库 upgrade head 一次成功，30 张业务表 + alembic_version 齐备。"""
     assert _tables() == EXPECTED_TABLES
 
 
@@ -504,3 +506,65 @@ def test_dr051_on_demand_objects(migrated_db: str) -> None:
     )
     assert len(fk_rules) == 2
     assert {row["confdeltype"] for row in fk_rules} == {b"c"}
+
+
+def test_dr053_evidence_tag_objects(migrated_db: str) -> None:
+    """迁移 0009：结构化标签列、CHECK、唯一约束、索引与 CASCADE 齐备。"""
+    cols = asyncio.run(
+        _fetch(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'evidence_tag'"
+        )
+    )
+    assert {
+        "evidence_id",
+        "tag_type",
+        "value",
+        "quote_60",
+        "confidence",
+        "method",
+        "status",
+        "reviewed_by",
+        "reviewed_at",
+    } <= {row["column_name"] for row in cols}
+    constraints = asyncio.run(
+        _fetch("SELECT conname FROM pg_constraint WHERE conrelid = 'evidence_tag'::regclass")
+    )
+    names = {row["conname"] for row in constraints}
+    assert {
+        "uq_evidence_tag_value",
+        "ck_evidence_tag_type",
+        "ck_evidence_tag_value_len",
+        "ck_evidence_tag_quote_len",
+        "ck_evidence_tag_confidence",
+        "ck_evidence_tag_method",
+        "ck_evidence_tag_status",
+    } <= names
+    indexes = asyncio.run(
+        _fetch("SELECT indexname FROM pg_indexes WHERE tablename = 'evidence_tag'")
+    )
+    assert {"idx_evidence_tag_status_type", "idx_evidence_tag_evidence"} <= {
+        row["indexname"] for row in indexes
+    }
+    fk_rules = asyncio.run(
+        _fetch(
+            "SELECT confdeltype FROM pg_constraint "
+            "WHERE conrelid = 'evidence_tag'::regclass AND contype = 'f'"
+        )
+    )
+    assert len(fk_rules) == 2
+    assert {row["confdeltype"] for row in fk_rules} == {b"c", b"n"}
+    processed_cols = asyncio.run(
+        _fetch(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name = 'evidence_tag_processed'"
+        )
+    )
+    assert {"evidence_id", "status", "tag_count", "processed_at"} <= {
+        row["column_name"] for row in processed_cols
+    }
+    processed_constraints = asyncio.run(
+        _fetch(
+            "SELECT conname FROM pg_constraint WHERE conrelid = 'evidence_tag_processed'::regclass"
+        )
+    )
+    assert "ck_evidence_tag_processed_status" in {row["conname"] for row in processed_constraints}
