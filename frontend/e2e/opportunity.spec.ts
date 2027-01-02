@@ -69,6 +69,14 @@ test.describe("机会简报（DR-052）", () => {
         "暂无反证记录",
       );
     }
+    await expect(page.getByTestId("opportunity-structured-tags")).toBeVisible();
+    if (brief.structured_tags.items.length === 0) {
+      await expect(page.getByTestId("opportunity-tags-empty")).toContainText(
+        "暂无结构化标签",
+      );
+    } else {
+      await expect(page.getByTestId("opportunity-tag-item").first()).toBeVisible();
+    }
     await expectSiteCopyWithoutForbiddenWords(page);
 
     await page.setViewportSize({ width: 375, height: 812 });

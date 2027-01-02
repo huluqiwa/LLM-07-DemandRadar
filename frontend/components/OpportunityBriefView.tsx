@@ -96,6 +96,11 @@ export function OpportunityBriefView({
   updateLog?: UpdateLogItem | null;
 }) {
   const { verdict, summary, why_now, audience, alternatives, competitor_gap } = dataset;
+  const structuredTags = dataset.structured_tags?.items ?? [];
+  const segmentTags = structuredTags.filter((item) => item.tag_type === "segment");
+  const alternativeTags = structuredTags.filter((item) =>
+    ["workaround", "switching_intent"].includes(item.tag_type),
+  );
   const style = VERDICT_STYLE[verdict.code];
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
@@ -261,6 +266,58 @@ export function OpportunityBriefView({
                 </>
               )}
             </div>
+            {segmentTags.length > 0 ? (
+              <p className="mt-3 text-xs text-slate-600">
+                结构化人群：{segmentTags.map((item) => item.value).join("、")}
+              </p>
+            ) : null}
+          </section>
+
+          <section
+            data-testid="opportunity-structured-tags"
+            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-lg font-semibold tracking-tight text-slate-900">结构化需求标签</h2>
+              <span className="text-xs text-slate-500">{dataset.structured_tags?.note ?? "来自已审核证据标签"}</span>
+            </div>
+            {structuredTags.length === 0 ? (
+              <p
+                data-testid="opportunity-tags-empty"
+                className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-sm text-slate-500"
+              >
+                暂无结构化标签（待抽取/审核）
+              </p>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {Array.from(new Set(structuredTags.map((item) => item.label))).map((label) => (
+                  <div key={label}>
+                    <p className="text-xs font-semibold text-slate-500">{label}</p>
+                    <div className="mt-1.5 flex flex-wrap gap-2">
+                      {structuredTags
+                        .filter((item) => item.label === label)
+                        .map((item) => (
+                          <span
+                            key={`${item.tag_type}-${item.value}`}
+                            data-testid="opportunity-tag-item"
+                            className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700"
+                          >
+                            {item.value} · {item.evidence_count} 条
+                            {item.evidence_ids.length > 0 ? (
+                              <a
+                                href={`/cluster/${dataset.cluster_id}`}
+                                className="ml-1 underline underline-offset-2"
+                              >
+                                证据 #{item.evidence_ids.join("、#")}
+                              </a>
+                            ) : null}
+                          </span>
+                        ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           <section
@@ -269,6 +326,24 @@ export function OpportunityBriefView({
           >
             <h2 className="text-lg font-semibold tracking-tight text-slate-900">现有替代（推断）</h2>
             <p className="mt-2 text-xs text-slate-500">{alternatives.note}</p>
+            {alternativeTags.length > 0 ? (
+              <div
+                data-testid="opportunity-alternative-tags"
+                className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+              >
+                <p className="text-xs font-semibold text-slate-500">来自已审核证据标签</p>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {alternativeTags.map((item) => (
+                    <span
+                      key={`${item.tag_type}-${item.value}`}
+                      className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700"
+                    >
+                      {item.label}：{item.value} · {item.evidence_count} 条
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             {alternatives.items.length === 0 ? (
               <p className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-sm text-slate-500">
                 暂无同主题替代候选

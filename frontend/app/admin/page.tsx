@@ -113,6 +113,13 @@ export default async function AdminPage() {
           >
             进入采集目录 →
           </Link>
+          <Link
+            href="/admin/tags"
+            data-testid="admin-tags-link"
+            className="text-sm font-medium text-slate-900 underline"
+          >
+            进入结构化标签 →
+          </Link>
           <Link href="/" className="text-sm font-medium text-slate-900 underline">
             返回榜单首页
           </Link>

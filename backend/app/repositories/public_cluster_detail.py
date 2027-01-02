@@ -416,6 +416,18 @@ async def get_cluster_rating_counts(
     return counts
 
 
+async def list_cluster_evidence_ids(session: AsyncSession, cluster_id: int) -> list[int]:
+    """旧快照缺 evidence_ids 时，回退读取 cluster_evidence 实时成员证据 ID。"""
+    rows = (
+        await session.execute(
+            select(ClusterEvidence.evidence_id)
+            .where(ClusterEvidence.cluster_id == cluster_id)
+            .order_by(ClusterEvidence.evidence_id.asc())
+        )
+    ).scalars()
+    return sorted({int(item) for item in rows if int(item) > 0})
+
+
 async def list_cluster_member_product_ids(
     session: AsyncSession,
     cluster_id: int,

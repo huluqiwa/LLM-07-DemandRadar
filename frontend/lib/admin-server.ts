@@ -619,3 +619,69 @@ export async function fetchAdminLogs(
   }
   return { kind: "ok", data: result.data };
 }
+
+/** DR-053 后台结构化标签类型。 */
+export type AdminEvidenceTagItem = {
+  id: number;
+  evidence_id: number;
+  tag_type: string;
+  tag_label: string;
+  value: string;
+  quote_60: string;
+  confidence: string;
+  method: string;
+  status: string;
+  product_name: string;
+  summary_60: string;
+  rating: number | null;
+  review_date: string;
+  created_at: string;
+};
+
+export type AdminEvidenceTagListResult =
+  | { kind: "ok"; items: AdminEvidenceTagItem[]; total: number }
+  | { kind: "error" };
+
+function isAdminEvidenceTag(value: unknown): value is AdminEvidenceTagItem {
+  if (typeof value !== "object" || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.id === "number" &&
+    typeof item.evidence_id === "number" &&
+    typeof item.tag_type === "string" &&
+    typeof item.tag_label === "string" &&
+    typeof item.value === "string" &&
+    typeof item.quote_60 === "string" &&
+    typeof item.confidence === "string" &&
+    typeof item.method === "string" &&
+    typeof item.status === "string" &&
+    typeof item.product_name === "string" &&
+    typeof item.summary_60 === "string" &&
+    (item.rating === null || typeof item.rating === "number") &&
+    typeof item.review_date === "string" &&
+    typeof item.created_at === "string"
+  );
+}
+
+/** 拉取后台结构化标签列表（默认 pending）。 */
+export async function fetchAdminEvidenceTags(
+  cookieHeader: string,
+  status = "pending",
+): Promise<AdminEvidenceTagListResult> {
+  const result = await fetchAdminJson(
+    cookieHeader,
+    "/api/admin/evidence-tags?status=" + encodeURIComponent(status) + "&limit=100",
+  );
+  if (result.kind !== "ok") return { kind: "error" };
+  const body = result.data as Record<string, unknown>;
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    !Array.isArray(body.items) ||
+    !body.items.every(isAdminEvidenceTag) ||
+    typeof body.total !== "number"
+  ) {
+    return { kind: "error" };
+  }
+  return { kind: "ok", items: body.items, total: body.total };
+}

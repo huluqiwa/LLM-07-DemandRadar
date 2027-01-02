@@ -11,7 +11,7 @@ import {
 } from "@/lib/engagement-proxy";
 
 const SEGMENT_PATTERN = /^[A-Za-z0-9_-]+$/;
-const ALLOWED_SECTIONS = new Set(["clusters", "themes", "intent-terms", "tasks", "logs", "catalog"]);
+const ALLOWED_SECTIONS = new Set(["clusters", "themes", "intent-terms", "tasks", "logs", "catalog", "evidence-tags"]);
 
 async function buildBackendPath(
   request: Request,
